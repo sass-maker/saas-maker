@@ -270,8 +270,8 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     challengeSecret: "OPENAI_CHALLENGE_RESEARCH_PAPERS",
     app: hostedResearchPapers,
   },
-  // Native learning-record server in the product. Write tools stay hidden and
-  // unreachable until MCP_ENABLED_WRITE_PRODUCTS includes "swe-interview-prep".
+  // Native learning-record server in the product. Write tools are reachable
+  // only while MCP_ENABLED_WRITE_PRODUCTS includes "swe-interview-prep".
   "/swe-interview-prep/mcp": {
     id: "swe-interview-prep",
     kind: "native",

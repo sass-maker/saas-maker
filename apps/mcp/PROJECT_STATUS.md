@@ -25,7 +25,7 @@ notifications without a request ID. Tool responses retain strict JSON filtering;
 202 acknowledgements carrying content or a request ID are rejected. This
 repairs the discovery failure observed after successful OAuth sign-in.
 
-This source sets the nonsecret `MCP_ENABLED_WRITE_PRODUCTS` binding to `anchor,anime-list`. The release
+This source sets the nonsecret `MCP_ENABLED_WRITE_PRODUCTS` binding to `anchor,anime-list,swe-interview-prep`. The release
 operator verifies the product Worker’s published tool manifest before merging and
 deploying this gateway. The deployment script enforces clean main and current
 MCP CI. Removing `anime-list` disables mutations through the gateway while
@@ -36,6 +36,9 @@ initialization still returns the OAuth challenge; tool access requires Auth0
 authorization, exact resource/scopes and independent product account isolation.
 Removing `anchor` from the binding or restoring the previous disabled Worker
 version closes authenticated tool access without changing account data.
+Removing `swe-interview-prep` hides and blocks its 13 learning-record write
+tools while its read tools keep working; the product independently requires
+`swe-interview-prep.write` in the delegated scope for every mutation.
 
 Public Mac build 32 remains notarized. Installed local build 33 uses the merged
 PersonalSyncKit affiliation repair: repeated native polls preserve unchanged
