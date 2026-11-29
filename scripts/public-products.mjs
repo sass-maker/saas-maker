@@ -332,7 +332,7 @@ export function buildPublicProducts(catalog) {
     }
     const output = {
       ...outputBase,
-      group: directoryGroup(project),
+      group: 'current',
       makerNote: metadata.makerNote ?? outputBase.description,
       ...(safePurposeContract && Object.keys(safePurposeContract).length === 4
         ? { purposeContract: safePurposeContract }
