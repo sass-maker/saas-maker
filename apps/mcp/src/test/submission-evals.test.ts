@@ -61,6 +61,7 @@ const evaluationFetch: typeof fetch = async (input, init) => {
   }
   const empty = argumentsValue.q === "zzz-no-review-match-zzz" ||
     argumentsValue.offset === 1_000_000 || argumentsValue.since === "2099-12-31";
+  const sparseNewsPage = name === "list_news" && !empty && argumentsValue.cursor === undefined;
   const detail = (name.startsWith("get_") && name !== "get_daily_signals") ||
     name === "preview_project";
   if (route.id === "anime-list-public") {
@@ -84,10 +85,13 @@ const evaluationFetch: typeof fetch = async (input, init) => {
         schemaVersion: "1",
         ok: true,
         tool: name,
-        ...(name === "list_news" ? { nextCursor: empty || argumentsValue.cursor ? null : "next-page" } : {}),
+        ...(name === "list_news" ? {
+          nextCursor: sparseNewsPage ? "next-page" : null,
+          hasMore: sparseNewsPage,
+        } : {}),
         ...(detail
           ? { item: { id: 42, slug: "fixture", password: "must-never-enter-receipt" } }
-          : { items: empty ? [] : [{ id: name === "list_news" ? "record-42" : 42, slug: "fixture", password: "must-never-enter-receipt" }] }),
+          : { items: empty || sparseNewsPage ? [] : [{ id: name === "list_news" ? "record-42" : 42, slug: "fixture", password: "must-never-enter-receipt" }] }),
       },
     },
   });

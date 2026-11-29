@@ -533,7 +533,7 @@ const highSignal: AppDefinition = {
     },
     get_news: {
       title: "Get news record",
-      description: "Retrieve a stable record by ID with up to 12,000 characters of retained document text, source references, and publication, ingestion, and capture timestamps.",
+      description: "Retrieve a stable record by ID with High Signal's bounded retained document text, source references, and publication, ingestion, and capture timestamps.",
       inputSchema: {
         id: z.string().min(1).max(160).regex(/^[a-z0-9][a-z0-9._:-]*$/i)
           .describe("A retained record ID from list_news or a Daily Brief source reference."),
