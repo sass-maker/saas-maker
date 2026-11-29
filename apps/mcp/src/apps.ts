@@ -63,6 +63,7 @@ export interface AppDefinition {
       auth?: boolean;
       baseUrl?: string;
       mode?: string;
+      invalidRequestMessage?: string;
       fallback?: {
         baseUrl: string;
         path: (args: Record<string, unknown>) => string;
@@ -479,6 +480,7 @@ const highSignal: AppDefinition = {
     },
     news: {
       baseUrl: "https://api.highsignal.app",
+      invalidRequestMessage: "Use a news source family or collector ID, set since before until, and reuse a cursor from the same filters.",
       path: (a) => queryPath("/data/news", {
         since: a.since, until: a.until, source: a.source, query: a.query,
         cursor: a.cursor, limit: a.limit,
@@ -531,7 +533,7 @@ const highSignal: AppDefinition = {
     },
     get_news: {
       title: "Get news record",
-      description: "Retrieve a stable record by ID with retained text, source references, and publication, ingestion, and source-capture timestamps.",
+      description: "Retrieve a stable record by ID with up to 12,000 characters of retained document text, source references, and publication, ingestion, and capture timestamps.",
       inputSchema: {
         id: z.string().min(1).max(160).regex(/^[a-z0-9][a-z0-9._:-]*$/i)
           .describe("A retained record ID from list_news or a Daily Brief source reference."),

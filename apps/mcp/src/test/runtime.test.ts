@@ -369,6 +369,7 @@ test("High Signal forwards news filters and preserves archive cursors through MC
         since: "2025-01-02", until: "2025-01-03T05:30:00+05:30",
         source: "news:alpha", query: "Acme 10%", limit: "1",
       });
+      if (cursor === "invalid") return Response.json({ error: "invalid_cursor" }, { status: 400 });
       if (!cursor) return Response.json({ items: [], hasMore: true, nextCursor: "continue-page" });
       assert.equal(cursor, "continue-page");
       return Response.json({
@@ -403,6 +404,7 @@ test("High Signal forwards news filters and preserves archive cursors through MC
     assert.deepEqual((await call("get_news", { id: second.items?.[0]?.id })).item, record);
     assert.equal((await call("get_news", { id: "unavailable" })).error?.code, "upstream_unavailable");
     assert.equal((await call("get_news", { id: "missing" })).error?.code, "not_found");
+    assert.equal((await call("list_news", { ...filters, cursor: "invalid" })).error?.code, "invalid_input");
   } finally {
     await client.close();
     await server.close();

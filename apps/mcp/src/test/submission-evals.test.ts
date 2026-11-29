@@ -54,8 +54,13 @@ const evaluationFetch: typeof fetch = async (input, init) => {
   if (name === "get_signal_evidence" || name === "get_experience") {
     assert.equal(typeof argumentsValue.slug, "string");
   }
+  if (name === "get_news") assert.equal(argumentsValue.id, "record-42");
+  if (name === "list_news" && argumentsValue.cursor !== undefined) {
+    assert.equal(argumentsValue.cursor, "next-page");
+    assert.equal(argumentsValue.source, "news");
+  }
   const empty = argumentsValue.q === "zzz-no-review-match-zzz" ||
-    argumentsValue.offset === 1_000_000 || argumentsValue.date === "2099-12-31";
+    argumentsValue.offset === 1_000_000 || argumentsValue.since === "2099-12-31";
   const detail = (name.startsWith("get_") && name !== "get_daily_signals") ||
     name === "preview_project";
   if (route.id === "anime-list-public") {
@@ -79,9 +84,10 @@ const evaluationFetch: typeof fetch = async (input, init) => {
         schemaVersion: "1",
         ok: true,
         tool: name,
+        ...(name === "list_news" ? { nextCursor: empty || argumentsValue.cursor ? null : "next-page" } : {}),
         ...(detail
           ? { item: { id: 42, slug: "fixture", password: "must-never-enter-receipt" } }
-          : { items: empty ? [] : [{ id: 42, slug: "fixture", password: "must-never-enter-receipt" }] }),
+          : { items: empty ? [] : [{ id: name === "list_news" ? "record-42" : 42, slug: "fixture", password: "must-never-enter-receipt" }] }),
       },
     },
   });
@@ -114,7 +120,7 @@ test("public submission evaluations retain stable failures without response bodi
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const message = await request.clone().json() as { params: { name: string } };
-    if (message.params.name === "get_signal_evidence") {
+    if (message.params.name === "get_news") {
       return new Response("private upstream failure details", { status: 503 });
     }
     return evaluationFetch(request);
@@ -123,7 +129,7 @@ test("public submission evaluations retain stable failures without response bodi
   assert.equal(receipt.ok, false);
   assert.equal(receipt.summary.failed, 1);
   const failure = receipt.checks.find(({ plugin, kind, case: caseNumber }) =>
-    plugin === "high-signal" && kind === "positive" && caseNumber === 2
+    plugin === "high-signal" && kind === "positive" && caseNumber === 3
   );
   assert.equal(failure?.errorCode, "tool_call_status_invalid");
   assert.equal(JSON.stringify(receipt).includes("private upstream failure details"), false);

@@ -12,6 +12,7 @@ interface Dependency {
   argument?: string;
   arguments: Record<string, unknown>;
   fields: readonly string[];
+  resultField?: boolean;
   tool: string;
 }
 
@@ -79,20 +80,31 @@ const PUBLIC_EVALUATIONS: Readonly<Record<string, PublicEvaluationDefinition>> =
   },
   "high-signal": {
     positive: [
-      { tool: "get_daily_signals", arguments: { limit: 1, offset: 0 }, shape: "page" },
+      { tool: "get_daily_brief", arguments: {}, shape: "item" },
+      { tool: "list_news", arguments: { source: "news", limit: 1 }, shape: "page" },
       {
-        tool: "get_signal_evidence",
+        tool: "get_news",
         arguments: {},
         dependency: {
-          tool: "get_daily_signals",
-          arguments: { limit: 1, offset: 0 },
-          fields: ["slug", "id"],
+          tool: "list_news",
+          arguments: { source: "news", limit: 1 },
+          fields: ["id"],
         },
         shape: "item",
       },
-      { tool: "get_daily_signals", arguments: { date: "2026-08-23", limit: 1, offset: 0 }, shape: "page" },
-      { tool: "get_daily_signals", arguments: { date: "2099-12-31", limit: 1, offset: 0 }, shape: "empty-page" },
-      { tool: "get_daily_signals", arguments: { limit: 1, offset: 1 }, shape: "page" },
+      {
+        tool: "list_news",
+        arguments: { source: "news", limit: 1 },
+        dependency: {
+          argument: "cursor",
+          tool: "list_news",
+          arguments: { source: "news", limit: 1 },
+          fields: ["nextCursor"],
+          resultField: true,
+        },
+        shape: "page",
+      },
+      { tool: "list_news", arguments: { since: "2099-12-31", limit: 1 }, shape: "empty-page" },
     ],
     negativeTools: ["add_to_watchlist", "refresh_providers", "get_admin_queue"],
   },
@@ -279,9 +291,9 @@ async function mcpCall(
 function firstDependencyValue(
   content: Record<string, unknown>,
   fields: readonly string[],
+  resultField = false,
 ): { field: string; value: number | string } {
-  const items = contentItems(content);
-  const first = items[0];
+  const first = resultField ? content : contentItems(content)[0];
   const item = first && typeof first === "object" && !Array.isArray(first)
     ? first as Record<string, unknown>
     : undefined;
@@ -343,7 +355,11 @@ async function runPositive(
       evaluation.dependency.arguments,
     );
     if (dependency.isError) throw new EvaluationError("dependency_call_failed");
-    const { field, value } = firstDependencyValue(dependency.content, evaluation.dependency.fields);
+    const { field, value } = firstDependencyValue(
+      dependency.content,
+      evaluation.dependency.fields,
+      evaluation.dependency.resultField,
+    );
     argumentsValue[evaluation.dependency.argument ?? field] = value;
   }
   const result = await mcpCall(fetchImpl, listing.mcpUrl, id, evaluation.tool, argumentsValue);

@@ -6,6 +6,7 @@ export interface ReadOperation<Args extends Record<string, unknown>> {
   auth?: boolean;
   baseUrl?: string;
   mode?: string;
+  invalidRequestMessage?: string;
   fallback?: {
     baseUrl: string;
     path: (args: Args) => string;
@@ -105,7 +106,9 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
           redirect: "manual",
         });
         if (!response.ok) {
-          const mapped = errorFromStatus(response.status);
+          const mapped = response.status === 400 && operation.invalidRequestMessage
+            ? new ConnectionError("invalid_input", operation.invalidRequestMessage)
+            : errorFromStatus(response.status);
           if (mapped.retryable && attempt === 0) {
             lastError = mapped;
             continue;

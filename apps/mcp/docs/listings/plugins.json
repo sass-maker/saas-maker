@@ -303,29 +303,29 @@
       "tests": {
         "positive": [
           {
-            "prompt": "Give me today's High Signal signals.",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "A bounded page from the current UTC daily dump."
+            "prompt": "What's in today's High Signal Daily Brief?",
+            "expectedTool": "get_daily_brief",
+            "expectedResult": "The current edition and publication metadata."
           },
           {
-            "prompt": "Show the evidence behind the first signal from those results.",
-            "expectedTool": "get_signal_evidence",
-            "expectedResult": "The exact signal metadata and its canonical linked evidence events."
+            "prompt": "List one story from the news source family.",
+            "expectedTool": "list_news",
+            "expectedResult": "One retained source record and its continuation cursor."
           },
           {
-            "prompt": "What signals did High Signal publish on 2026-08-23?",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "Only evidence-qualified signals from the requested UTC date."
+            "prompt": "Show the retained source text and links for the first story.",
+            "expectedTool": "get_news",
+            "expectedResult": "The exact retained record and its source references."
           },
           {
-            "prompt": "Show High Signal signals for 2099-12-31.",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "A successful empty page without fabricated signals."
+            "prompt": "Continue the news search with the next cursor.",
+            "expectedTool": "list_news",
+            "expectedResult": "The next page under the same source filter."
           },
           {
-            "prompt": "Continue today's High Signal signals from the next offset.",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "The next bounded page from the same UTC daily dump."
+            "prompt": "List collected news since 2099-12-31.",
+            "expectedTool": "list_news",
+            "expectedResult": "An empty page."
           }
         ],
         "negative": [
