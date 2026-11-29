@@ -5,7 +5,7 @@ This is the review map for every upstream operation. Anything absent is unavaila
 | App | Approved source routes | Explicit exclusions |
 | --- | --- | --- |
 | Starboard | `GET /api/discover`, `/api/repos/:id?catalogOnly=1`, `/api/project-preview`, `/api/tools` | private GitHub data, saved projects, recommendations that require owner context, discussions/jobs/admin |
-| High Signal | `GET https://api.highsignal.app/data/news`, `/data/records/:id`, `/brief/daily`, `/data/daily`, `/signals/:slug/evidence` | watchlists, private records, review/delivery/admin/ingest/refresh/provider operations |
+| High Signal | `GET https://api.highsignal.app/data/news`, `/data/records/:id`, `/brief/daily`, `/data/daily`, `/signals/:slug/evidence`, `/entities/:id` | watchlists, private records, review/delivery/admin/ingest/refresh/provider operations |
 | TechData | `GET https://data.highsignal.app/api/collections`, `/api/search`; Food public catalog `/api/products`, `/api/products/:id`, `/api/recipes` | private data, source ingestion, admin, unbounded exports, Product Hunt search |
 | Calorie | `GET /api/mcp/daily`, `/history`, `/foods`, `/cycles` | all `/api/app` mutations; medication and weight tables/fields |
 | My Anime List | Native fixed catalog/detail/stats/random and owner-watchlist operations inside `/api/mcp` | every nonregistered route; browser cookie/JWT auth; watchlist mutations |

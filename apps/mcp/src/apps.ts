@@ -503,6 +503,10 @@ const highSignal: AppDefinition = {
       baseUrl: "https://api.highsignal.app",
       path: (a) => `/signals/${encodeURIComponent(String(a.slug))}/evidence`,
     },
+    entity: {
+      baseUrl: "https://api.highsignal.app",
+      path: (a) => `/entities/${encodeURIComponent(String(a.entity_id))}`,
+    },
   },
   tools: {
     // Keep installed connector schemas working when the preferred catalog changes.
@@ -575,6 +579,18 @@ const highSignal: AppDefinition = {
         "Retrieve the canonical evidence events linked to one exact published signal slug.",
       inputSchema: { slug },
       operation: "evidence",
+      mode: "public-api",
+      detail: true,
+    },
+    get_entity: {
+      title: "Get entity detail",
+      description:
+        "Return one tracked entity with its supplier/customer/peer relationships, recent published signals, and market quotes. Use for drill-down from a signal or for mapping the spillover graph.",
+      inputSchema: {
+        entity_id: z.string().trim().min(1).max(160)
+          .describe("The canonical High Signal entity ID (e.g. OPENAI, AMZN)."),
+      },
+      operation: "entity",
       mode: "public-api",
       detail: true,
     },

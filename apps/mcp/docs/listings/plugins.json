@@ -283,7 +283,7 @@
       "id": "high-signal",
       "name": "High Signal",
       "shortDescription": "Read the Daily Brief and browse collected news with source links.",
-      "longDescription": "Read the latest High Signal Daily Brief and its edition metadata. Browse the retained news archive by date, source, or topic. Retrieve a specific record's available source text, original links, and capture timestamps. Published signals and their public evidence are also available.",
+      "longDescription": "Read the latest High Signal Daily Brief and its edition metadata. Browse the retained news archive by date, source, or topic. Retrieve a specific record's available source text, original links, and capture timestamps. Published signals, their public evidence, and tracked entity relationships, recent signals, and market quotes are also available.",
       "category": "News",
       "website": "https://highsignal.app",
       "support": "https://github.com/High-Signal-App/high-signal/issues",
@@ -296,9 +296,10 @@
       "starterPrompts": [
         "What's in today's High Signal Daily Brief?",
         "Find collected news about semiconductors from the past two days.",
-        "Show me the retained source text and links for the first story."
+        "Show me the retained source text and links for the first story.",
+        "Map suppliers, customers, peers, recent signals, and market quotes for OPENAI."
       ],
-      "releaseNotes": "Adds a cursor-paginated news archive and exact record lookup with retained text and provenance.",
+      "releaseNotes": "Adds a cursor-paginated news archive, exact record lookup with retained text and provenance, and tracked entity detail with relationships, signals, and market quotes.",
       "reviewFixture": "No account required. News and signal tools read High Signal's public API.",
       "tests": {
         "positive": [
