@@ -48,7 +48,7 @@ hosts; the planned-hostnames section below remains separate.
 | Calorie | `https://calorie-mcp.significanthobbies.com/calorie/mcp` | OAuth, `calorie.read` | Calorie verifies the caller token and resolves its Auth0 subject to that user's account |
 | My Anime List | `https://anime-mcp.significanthobbies.com/anime-list/mcp` | OAuth, `anime-list.read` and optional `anime-list.write` | Scoped catalog, library and discovery tools. Writes require both delegated scopes. |
 | Starboard | `https://starboard-mcp.codevetter.com/starboard/mcp` | None | Approved anonymous product APIs; live tool calls and pagination verified 2026-09-07 |
-| High Signal | `https://mcp.highsignal.app/high-signal/mcp` | None | Daily signals and evidence, plus compatible brief/search/signal/ledger methods |
+| High Signal | `https://mcp.highsignal.app/high-signal/mcp` | None | Daily Brief, paginated news archive, retained story detail, and published signals |
 | Significant Hobbies | `https://hobbies-mcp.significanthobbies.com/significant-hobbies/mcp` | None | Public hobby, experience, and PUBLIC-timeline projections only |
 | Research Papers | `https://papers-mcp.highsignal.app/research-papers/mcp` | None | Approved public hot, sleeper, and reading-path exports only |
 | SWE Interview Prep | `https://learn-mcp.significanthobbies.com/swe-interview-prep/mcp` | OAuth, `swe-interview-prep.read`; writes `swe-interview-prep.write` after activation | Native learning-record server: adaptive daily priority, curriculum search, profile, knowledge state, courses, sessions, resources, assessments and curriculum gaps |

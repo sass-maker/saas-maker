@@ -22,7 +22,7 @@ other capabilities outside the read-only publication boundary.
 | My Anime List | 34 | The signed-in route declares each tool’s required scopes in `src/hosted.ts`. Branded discovery requires OAuth. |
 | Anime List | 6 | Gateway tests enforce the exact anonymous native allowlist; activation pending |
 | Starboard | 4 | Live catalog equality holds, but every tool *call* currently fails: Starboard's edge worker 404s all `GET /api/*`. See "Known outages" in the README |
-| High Signal | 2 | Local contract is intentionally reduced to daily signals plus exact signal evidence, and production now serves the same 2 (`get_daily_signals`, `get_signal_evidence`) since the reduction shipped in `ef11d519`. Its live dataset is currently empty; that is tracked separately |
+| High Signal | 8 | Daily Brief, cursor-paginated news, exact records with bounded retained text, and published signals. News retrieval uses High Signal's public API |
 | Significant Hobbies | 5 | Manual production monitor enforces exact live catalog equality |
 | Research Papers | 3 | Manual production monitor enforces exact live catalog equality |
 | SWE Interview Prep | 32 | Gateway tests enforce the native per-tool scope allowlist and write activation; product tests enforce user scoping, write scope, idempotent retries and answer-free checks |

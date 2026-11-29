@@ -282,8 +282,8 @@
     {
       "id": "high-signal",
       "name": "High Signal",
-      "shortDescription": "Read daily public signals and inspect evidence for one signal.",
-      "longDescription": "Retrieve High Signal's evidence-qualified published signals for one UTC day, then inspect the canonical evidence events linked to an exact signal when further proof is needed. Per-source browsing, raw article bodies, watchlists, delivery state, admin tools, provider controls, ingest, and refresh operations are unavailable.",
+      "shortDescription": "Read the Daily Brief and browse collected news with source links.",
+      "longDescription": "Read the latest High Signal Daily Brief and its edition metadata. Browse the retained news archive by date, source, or topic. Retrieve a specific record's available source text, original links, and capture timestamps. Published signals and their public evidence are also available.",
       "category": "News",
       "website": "https://highsignal.app",
       "support": "https://github.com/High-Signal-App/high-signal/issues",
@@ -294,38 +294,38 @@
       "authentication": "None",
       "challengeSecret": "OPENAI_CHALLENGE_HIGH_SIGNAL",
       "starterPrompts": [
-        "Give me today's High Signal signals.",
-        "Show the evidence behind the first signal.",
-        "What signals did High Signal publish yesterday?"
+        "What's in today's High Signal Daily Brief?",
+        "Find collected news about semiconductors from the past two days.",
+        "Show me the retained source text and links for the first story."
       ],
-      "releaseNotes": "Simplifies High Signal to daily signals and exact per-signal evidence backed by one stable daily dump API.",
-      "reviewFixture": "No account required; tests use the public daily signals and evidence APIs.",
+      "releaseNotes": "Adds a cursor-paginated news archive and exact record lookup with retained text and provenance.",
+      "reviewFixture": "No account required. News and signal tools read High Signal's public API.",
       "tests": {
         "positive": [
           {
-            "prompt": "Give me today's High Signal signals.",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "A bounded page from the current UTC daily dump."
+            "prompt": "What's in today's High Signal Daily Brief?",
+            "expectedTool": "get_daily_brief",
+            "expectedResult": "The current edition and publication metadata."
           },
           {
-            "prompt": "Show the evidence behind the first signal from those results.",
-            "expectedTool": "get_signal_evidence",
-            "expectedResult": "The exact signal metadata and its canonical linked evidence events."
+            "prompt": "List one story from the news source family.",
+            "expectedTool": "list_news",
+            "expectedResult": "One retained source record and its continuation cursor."
           },
           {
-            "prompt": "What signals did High Signal publish on 2026-08-23?",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "Only evidence-qualified signals from the requested UTC date."
+            "prompt": "Show the retained source text and links for the first story.",
+            "expectedTool": "get_news",
+            "expectedResult": "The exact retained record and its source references."
           },
           {
-            "prompt": "Show High Signal signals for 2099-12-31.",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "A successful empty page without fabricated signals."
+            "prompt": "Continue the news search with the next cursor.",
+            "expectedTool": "list_news",
+            "expectedResult": "The next page under the same source filter."
           },
           {
-            "prompt": "Continue today's High Signal signals from the next offset.",
-            "expectedTool": "get_daily_signals",
-            "expectedResult": "The next bounded page from the same UTC daily dump."
+            "prompt": "List collected news since 2099-12-31.",
+            "expectedTool": "list_news",
+            "expectedResult": "An empty page."
           }
         ],
         "negative": [
