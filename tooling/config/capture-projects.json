@@ -525,7 +525,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "purpose.audience",
@@ -595,7 +595,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "presentation.directory.purposeContract.nextAction",
@@ -711,7 +711,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "presentation.directory.form",

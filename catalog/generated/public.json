@@ -2424,7 +2424,7 @@
         "Cloudflare Workers",
         "D1"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I wanted a link-in-bio surface that could grow into something more personal: a greeting card, profile, and small agent.",
       "purposeContract": {
         "purpose": "Karte gives a creator or independent operator a public profile that answers visitor questions and preserves context for better inbound.",
@@ -2446,7 +2446,7 @@
       },
       "kind": "product",
       "category": "utility",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -2728,7 +2728,7 @@
         "Three.js",
         "Cloudflare"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I wanted to create a long-running world where AI characters remember, form grudges, make choices, and live through open-ended conflict.",
       "purposeContract": {
         "purpose": "AliveVille explores a playable world where AI characters remember, form relationships and grudges, and act through persistent conflict.",
@@ -3241,7 +3241,7 @@
         "Cloudflare Pages",
         "IssuePages"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I maintain a personal website because I need one durable, accurate public record of my work and professional identity.",
       "purposeContract": {
         "purpose": "Sarthak Agrawal’s personal site is the durable public record of his work, writing, résumé, and professional identity.",
@@ -3263,7 +3263,7 @@
       },
       "kind": "product",
       "category": "media",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -4780,6 +4780,41 @@
       }
     },
     {
+      "id": "karte",
+      "name": "Karte",
+      "description": "A creator-owned public profile that answers visitor questions and preserves context for better inbound.",
+      "url": "https://karte.cc",
+      "tier": "secondary",
+      "category": "utility",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "public-ready",
+      "changelogUrl": "https://karte.cc/changelog",
+      "repositoryUrl": "https://github.com/Significant-Hobbies/karte",
+      "roadmapUrl": "https://github.com/Significant-Hobbies/karte/issues",
+      "pillarId": "build",
+      "purposeContract": {
+        "purpose": "Karte gives a creator or independent operator a public profile that answers visitor questions and preserves context for better inbound.",
+        "audience": "An individual or small company that wants visitors to understand and explore who they are through one compact page.",
+        "outcome": "Help a visitor find relevant links, context, and answers instead of scanning an undifferentiated list.",
+        "mechanism": "A designed profile combines greeting-card presentation, owner-published context, structured links, visitor questions, contact handoff, and a small grounded agent.",
+        "proof": "The individual profile and conversational foundation are strong; company positioning and repeated company use remain the next validation.",
+        "nextAction": "Explore the existing profile experience; company adoption should wait for a focused workflow and a real company test."
+      },
+      "footerArt": {
+        "src": "/footer-art/karte.webp",
+        "width": 2170,
+        "height": 725,
+        "alt": "Karte: A creator-owned welcome alcove centers a portfolio folio and visitor-question envelope. A restrained gold doorway opens toward public work while a closed drawer keeps private notes separate.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for Karte",
+        "sha256": "82a259b668d1e6507173483dd10368d0304b6923099a8afeb1b5d2850ca134fb"
+      }
+    },
+    {
       "id": "posttrainllm",
       "name": "PostTrainLLM",
       "description": "A Mac-local specialist-model lab for training, evaluation and packaging, with a public browser playground.",
@@ -4812,6 +4847,41 @@
         "focalY": 50,
         "credit": "Original illustration for PostTrainLLM",
         "sha256": "63c2514f2a3e4e225277cda029a8cc990836ca91c53e213b418b0f4a12040f7c"
+      }
+    },
+    {
+      "id": "sarthakagrawal-personal",
+      "name": "Sarthak Agrawal",
+      "description": "Selected engineering case studies, technical writing and working project demonstrations.",
+      "url": "https://sarthakagrawal.dev",
+      "tier": "secondary",
+      "category": "media",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "experiment",
+      "changelogUrl": "https://sarthakagrawal.dev/changelog",
+      "repositoryUrl": "https://github.com/Significant-Hobbies/portfolio",
+      "roadmapUrl": "https://github.com/Significant-Hobbies/portfolio/issues",
+      "pillarId": "personal",
+      "purposeContract": {
+        "purpose": "Sarthak Agrawal’s personal site is the durable public record of his work, writing, résumé, and professional identity.",
+        "audience": "People evaluating Sarthak as an AI infrastructure and product engineer, collaborator, or builder.",
+        "outcome": "Understand what he works on, what he has built, and how to verify or contact him.",
+        "mechanism": "A maintained portfolio connects current positioning to selected projects, writing, résumé evidence, and public profiles.",
+        "proof": "The public site is complete and satisfactory as the canonical professional record; updates follow changes in the underlying work.",
+        "nextAction": "Explore the current work and résumé or use the listed contact paths; do not infer stale focus areas from older copy."
+      },
+      "footerArt": {
+        "src": "/footer-art/sarthakagrawal-personal.webp",
+        "width": 2171,
+        "height": 724,
+        "alt": "Sarthak Agrawal: A personal maker's workroom centers a selected-work folio and writing notebook. A few original project studies, a restrained bookshelf and useful craft tools show work without inventing a portrait or biography.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for Sarthak Agrawal",
+        "sha256": "cfb1f34a025880332ad02bbbb617ce8ccd427073391e203ac92bcb56d6d72462"
       }
     },
     {
@@ -5087,41 +5157,6 @@
         "focalY": 50,
         "credit": "Original illustration for High Signal",
         "sha256": "073b92cd7e9d6e90a77f21c46aad762544406b606019fc4c40ecb898ae528bf2"
-      }
-    },
-    {
-      "id": "karte",
-      "name": "Karte",
-      "description": "A creator-owned public profile that answers visitor questions and preserves context for better inbound.",
-      "url": "https://karte.cc",
-      "tier": "secondary",
-      "category": "utility",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "public-ready",
-      "changelogUrl": "https://karte.cc/changelog",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/karte",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/karte/issues",
-      "pillarId": "build",
-      "purposeContract": {
-        "purpose": "Karte gives a creator or independent operator a public profile that answers visitor questions and preserves context for better inbound.",
-        "audience": "An individual or small company that wants visitors to understand and explore who they are through one compact page.",
-        "outcome": "Help a visitor find relevant links, context, and answers instead of scanning an undifferentiated list.",
-        "mechanism": "A designed profile combines greeting-card presentation, owner-published context, structured links, visitor questions, contact handoff, and a small grounded agent.",
-        "proof": "The individual profile and conversational foundation are strong; company positioning and repeated company use remain the next validation.",
-        "nextAction": "Explore the existing profile experience; company adoption should wait for a focused workflow and a real company test."
-      },
-      "footerArt": {
-        "src": "/footer-art/karte.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "Karte: A creator-owned welcome alcove centers a portfolio folio and visitor-question envelope. A restrained gold doorway opens toward public work while a closed drawer keeps private notes separate.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Karte",
-        "sha256": "82a259b668d1e6507173483dd10368d0304b6923099a8afeb1b5d2850ca134fb"
       }
     },
     {
@@ -5426,41 +5461,6 @@
         "focalY": 50,
         "credit": "Original illustration for SaaS Maker",
         "sha256": "f2a322b87d983ad130458cf2bb1117fd4caa91aca7686988265eaf5d605ed528"
-      }
-    },
-    {
-      "id": "sarthakagrawal-personal",
-      "name": "Sarthak Agrawal",
-      "description": "Selected engineering case studies, technical writing and working project demonstrations.",
-      "url": "https://sarthakagrawal.dev",
-      "tier": "secondary",
-      "category": "media",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "experiment",
-      "changelogUrl": "https://sarthakagrawal.dev/changelog",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/portfolio",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/portfolio/issues",
-      "pillarId": "personal",
-      "purposeContract": {
-        "purpose": "Sarthak Agrawal’s personal site is the durable public record of his work, writing, résumé, and professional identity.",
-        "audience": "People evaluating Sarthak as an AI infrastructure and product engineer, collaborator, or builder.",
-        "outcome": "Understand what he works on, what he has built, and how to verify or contact him.",
-        "mechanism": "A maintained portfolio connects current positioning to selected projects, writing, résumé evidence, and public profiles.",
-        "proof": "The public site is complete and satisfactory as the canonical professional record; updates follow changes in the underlying work.",
-        "nextAction": "Explore the current work and résumé or use the listed contact paths; do not infer stale focus areas from older copy."
-      },
-      "footerArt": {
-        "src": "/footer-art/sarthakagrawal-personal.webp",
-        "width": 2171,
-        "height": 724,
-        "alt": "Sarthak Agrawal: A personal maker's workroom centers a selected-work folio and writing notebook. A few original project studies, a restrained bookshelf and useful craft tools show work without inventing a portrait or biography.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Sarthak Agrawal",
-        "sha256": "cfb1f34a025880332ad02bbbb617ce8ccd427073391e203ac92bcb56d6d72462"
       }
     },
     {
