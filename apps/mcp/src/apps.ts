@@ -286,6 +286,14 @@ export function normalizeToolResult(options: {
     provenance: [{ label: app.name, url: sourceUrl }],
   };
 
+  const collectionKeys = toolCollectionKeys(
+    tool.detail && tool.detailCollectionKeys ? { ...tool, collectionKeys: tool.detailCollectionKeys } : tool,
+    args,
+  );
+  if (tool.requireCollection && !hasCollection(payload, collectionKeys)) {
+    throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
+  }
+
   if (tool.detail) {
     let candidate =
       objectValue(payload, "item") ??
@@ -294,16 +302,9 @@ export function normalizeToolResult(options: {
       payload;
     if (tool.detailCollectionKeys && tool.detailArgument && tool.detailFields) {
       const expected = String(args[tool.detailArgument]);
-      const collectionKeys = toolCollectionKeys(
-        { ...tool, collectionKeys: tool.detailCollectionKeys },
-        args,
-      );
       const collection = tool.mergeCollections
         ? findCollections(payload, collectionKeys)
         : findCollection(payload, collectionKeys);
-      if (tool.requireCollection && !hasCollection(payload, collectionKeys)) {
-        throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
-      }
       candidate = collection.find((item) =>
         tool.detailFields!.some((field) => String(objectValue(item, field)) === expected),
       );
@@ -319,10 +320,6 @@ export function normalizeToolResult(options: {
 
   const offset = readOffset(args);
   const limit = readLimit(args);
-  const collectionKeys = toolCollectionKeys(tool, args);
-  if (tool.requireCollection && !hasCollection(payload, collectionKeys)) {
-    throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
-  }
   let source = tool.mergeCollections
     ? findCollections(payload, collectionKeys)
     : findCollection(payload, collectionKeys);
@@ -584,15 +581,25 @@ const highSignal: AppDefinition = {
   },
 };
 
-const techdataFood: AppDefinition = {
+const techdataOrigin = "https://data.highsignal.app";
+
+const techdata: AppDefinition = {
   id: "techdata",
   name: "TechData",
   serverName: "fleet-techdata-readonly",
   baseUrl: "https://food.significanthobbies.com",
   baseUrlEnv: "FOOD_API_URL",
   instructions:
-    "Read-only access to TechData's packaged-food catalog and curated vegetarian recipes. Product nutrition values retain their source basis (usually per 100 g), observation date, verification status, and source links; do not treat missing or unverified values as zero or verified. Recipe nutrition is a publisher-stated estimate for the publisher's stated serving. The result generatedAt is gateway retrieval time, not data freshness. Recipe collectedAt and each product's nutrition.observedAt describe source-record freshness.",
+    "Read-only access to TechData's public collections, cross-collection search, packaged foods and vegetarian recipes. Search is bounded and reports per-collection availability and provenance. Product nutrition values retain their source basis (usually per 100 g), observation date, verification status, and source links; do not treat missing or unverified values as zero or verified. Recipe nutrition is a publisher-stated estimate for the publisher's stated serving. The result generatedAt is gateway retrieval time, not data freshness. Recipe collectedAt and each product's nutrition.observedAt describe source-record freshness.",
   operations: {
+    collections: {
+      baseUrl: techdataOrigin,
+      path: () => "/api/collections",
+    },
+    search: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/search", { q: args.q, collection: args.collection, limit: args.limit }),
+    },
     products: {
       path: foodProductSearchPath,
     },
@@ -611,6 +618,31 @@ const techdataFood: AppDefinition = {
     },
   },
   tools: {
+    list_techdata_collections: {
+      title: "List TechData collections",
+      description:
+        "List public datasets, their published provenance and any unavailable collection. Product Hunt is listed, but its search currently runs in the browser.",
+      inputSchema: {},
+      operation: "collections",
+      mode: "public-api",
+      collectionKeys: ["collections"],
+      requireCollection: true,
+    },
+    search_techdata: {
+      title: "Search TechData",
+      description:
+        "Search Nomad Atlas, Podcasts, Reddit snapshots, Research Papers and Food. Returns a bounded ranked sample with per-collection status and source provenance. Resolve relative record links against https://data.highsignal.app.",
+      inputSchema: {
+        q: z.string().trim().min(1).max(120),
+        collection: z.enum(["nomad", "podcasts", "reddit", "papers", "food"]).optional(),
+        limit: z.number().int().min(1).max(20).default(10),
+      },
+      operation: "search",
+      mode: "public-api",
+      detail: true,
+      collectionKeys: ["hits"],
+      requireCollection: true,
+    },
     search_food_products: {
       title: "Search packaged foods",
       description:
@@ -1266,7 +1298,7 @@ const drank: AppDefinition = {
 export const APP_DEFINITIONS: Record<AppId, AppDefinition> = {
   starboard,
   "high-signal": highSignal,
-  techdata: techdataFood,
+  techdata,
   calorie,
   "significant-hobbies": significantHobbies,
   "research-papers": researchPapers,

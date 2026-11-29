@@ -593,6 +593,47 @@ test("High Signal installed methods retain their original response semantics", (
   assert.equal(app.operations.trackRecord!.path({}), "/track-record?cohort=live");
 });
 
+test("TechData discovery uses the public workbench and preserves partial search evidence", async () => {
+  const podcasts = { id: "podcasts", ok: true, count: 1 };
+  const papers = { id: "papers", ok: false, count: 0, reason: "timeout" };
+  const provenance = { podcasts: { source: "High Signal Podcasts", sourceUrl: "https://podcasts.highsignal.app" } };
+  const hits = [{ id: "episode-1", collection: "podcasts", title: "Python", href: "/podcasts/episodes/episode-1/" }];
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://data.highsignal.app");
+    if (url.pathname === "/api/collections") {
+      return Response.json({ collections: [{ id: "podcasts", provenance: provenance.podcasts }, { id: "ph" }] });
+    }
+    assert.equal(url.pathname, "/api/search");
+    assert.equal(url.searchParams.get("limit"), "1");
+    if (url.searchParams.get("q") === "malformed") return Response.json({ collections: [podcasts] });
+    assert.equal(url.searchParams.get("q"), "python & rust");
+    return Response.json({ hits, collections: [podcasts, papers], provenance });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-discovery-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    for (const name of ["list_techdata_collections", "search_techdata", "search_food_products"]) {
+      assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+    }
+    const collections = await client.callTool({ name: "list_techdata_collections", arguments: {} });
+    const result = collections.structuredContent as { items?: Array<{ id: string }> };
+    assert.deepEqual(result.items?.map(({ id }) => id), ["podcasts", "ph"]);
+    const search = await client.callTool({ name: "search_techdata", arguments: { q: "python & rust", limit: 1 } });
+    assert.deepEqual((search.structuredContent as { item?: unknown }).item,
+      { hits, collections: [podcasts, papers], provenance });
+    const malformed = await client.callTool({ name: "search_techdata", arguments: { q: "malformed", limit: 1 } });
+    assert.equal(malformed.isError, true);
+    assert.equal((malformed.structuredContent as { error?: { code?: string } }).error?.code, "invalid_upstream_response");
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData Food preserves bounded API paths, exact recipe lookup, and source basis", () => {
   const app = APP_DEFINITIONS.techdata;
   const querySchema = app.tools.search_food_products!.inputSchema.q!;
