@@ -44,6 +44,9 @@ export interface ToolDefinition {
   localPagination?: boolean;
   cursorPagination?: boolean;
   requireAvailable?: boolean;
+  nestedCollection?: string;
+  preserveSourceEvidence?: boolean;
+  boundedSourceCollection?: boolean;
 }
 
 export interface AppDefinition {
@@ -284,13 +287,21 @@ export function normalizeToolResult(options: {
     hasMore: false,
     truncated: false,
     provenance: [{ label: app.name, url: sourceUrl }],
+    ...(tool.preserveSourceEvidence && objectValue(payload, "provenance") && typeof objectValue(payload, "provenance") === "object"
+      ? { sourceEvidence: asRecord(sanitize({
+          provenance: objectValue(payload, "provenance"),
+          ...(objectValue(payload, "freshness") === undefined ? {} : { freshness: objectValue(payload, "freshness") }),
+          ...(objectValue(payload, "missing") === undefined ? {} : { missing: objectValue(payload, "missing") }),
+        })) }
+      : {}),
   };
 
   const collectionKeys = toolCollectionKeys(
     tool.detail && tool.detailCollectionKeys ? { ...tool, collectionKeys: tool.detailCollectionKeys } : tool,
     args,
   );
-  if (tool.requireCollection && !hasCollection(payload, collectionKeys)) {
+  const collectionPayload = tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
+  if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
   }
 
@@ -320,9 +331,10 @@ export function normalizeToolResult(options: {
 
   const offset = readOffset(args);
   const limit = readLimit(args);
+  const nestedPayload = tool.nestedCollection ? objectValue(payload, "data") : undefined;
   let source = tool.mergeCollections
-    ? findCollections(payload, collectionKeys)
-    : findCollection(payload, collectionKeys);
+    ? findCollections(collectionPayload, collectionKeys)
+    : findCollection(collectionPayload, collectionKeys);
   if (tool.cursorPagination) {
     const nextCursor = objectValue(payload, "nextCursor");
     const validCursor = typeof nextCursor === "string" && nextCursor.length > 0 && nextCursor.length <= 512;
@@ -352,8 +364,14 @@ export function normalizeToolResult(options: {
     );
   }
 
-  const upstreamPage = explicitPage(payload);
-  const upstreamTotal = upstreamPage ? upstreamPage.total : explicitTotal(payload);
+  if (tool.boundedSourceCollection) {
+    const bounded = source.slice(0, MAX_COLLECTION_LIMIT);
+    const items = sanitize(bounded) as Sanitized[];
+    return { ...base, items: items.map((item) => asRecord(item)), truncated: source.length > bounded.length || bounded.some((item) => sanitizationTruncated(item)) };
+  }
+  const pagePayload = nestedPayload ?? payload;
+  const upstreamPage = explicitPage(pagePayload);
+  const upstreamTotal = upstreamPage ? upstreamPage.total : explicitTotal(pagePayload);
   const alreadyPaginated = upstreamPage !== undefined || (upstreamTotal !== undefined && !tool.localPagination);
   const page = alreadyPaginated ? source.slice(0, limit) : source.slice(offset, offset + limit);
   const total = upstreamTotal ?? (alreadyPaginated ? undefined : source.length);
@@ -616,6 +634,27 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/search", { q: args.q, collection: args.collection, limit: args.limit }),
     },
+    papers: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/papers/papers", {
+        q: args.q, list: args.list, category: args.category, year: args.year,
+        limit: args.limit, offset: args.offset,
+      }),
+    },
+    paper: {
+      baseUrl: techdataOrigin,
+      path: (args) => `/api/papers/papers/${encodeURIComponent(String(args.id))}`,
+    },
+    podcastClaims: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/podcasts/claims", {
+        q: args.q, person: args.person, type: args.type, from: args.from, to: args.to,
+      }),
+    },
+    podcastClaim: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath(`/api/podcasts/claims/${encodeURIComponent(String(args.id))}`, { context: args.context ? 1 : undefined }),
+    },
     products: {
       path: foodProductSearchPath,
     },
@@ -714,6 +753,43 @@ const techdata: AppDefinition = {
       detailArgument: "id",
       detailFields: ["id"],
       requireCollection: true,
+    },
+    search_public_papers: {
+      title: "Search curated public papers",
+      description: "Search the curated public Research Papers export with source provenance and upstream freshness. This is not the full operator corpus; citation edges are absent from the public export. Use offset/limit for the upstream page.",
+      inputSchema: {
+        q: optionalQuery,
+        list: z.enum(["top_papers", "hot", "sleepers", "review_top_papers"]).optional(),
+        category: z.string().trim().min(1).max(80).optional(),
+        year: z.string().regex(/^\d{4}(?:\.\.\d{4})?$/).optional(),
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "papers", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
+      requireCollection: true, preserveSourceEvidence: true,
+    },
+    get_public_paper: {
+      title: "Get curated public paper",
+      description: "Retrieve one exact paper record from the curated public export, including available paths and markdown. Public export provenance and its citation-edge limitation are retained.",
+      inputSchema: { id: stableId }, operation: "paper", mode: "public-api", detail: true,
+      preserveSourceEvidence: true,
+    },
+    search_podcast_claims: {
+      title: "Search podcast claims",
+      description: "Search up to 50 newest public podcast claims using the source API's filters. This endpoint does not expose pagination or total counts. Speaker names are provided only when attributionStatus is verified_speaker; preserve speaker_unverified labels.",
+      inputSchema: {
+        q: optionalQuery, person: z.string().trim().min(1).max(120).optional(),
+        type: z.enum(["belief", "prediction", "recommendation", "evaluation", "observation", "preference", "commitment", "disagreement", "uncertainty"]).optional(),
+        from: z.string().date().optional(), to: z.string().date().optional(),
+      },
+      operation: "podcastClaims", mode: "public-api", collectionKeys: ["claims"], nestedCollection: "data",
+      requireCollection: true, preserveSourceEvidence: true, boundedSourceCollection: true,
+    },
+    get_podcast_claim: {
+      title: "Get podcast claim and evidence",
+      description: "Retrieve a claim by exact public ID with its evidence, references and optional surrounding context. Attribution status is source-authored; do not infer unverified speakers.",
+      inputSchema: { id: stableId, context: z.boolean().default(true) },
+      operation: "podcastClaim", mode: "public-api", detail: true, preserveSourceEvidence: true,
     },
   },
 };

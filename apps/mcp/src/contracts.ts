@@ -39,6 +39,7 @@ export const toolResultSchema = z.object({
   hasMore: z.boolean(),
   truncated: z.boolean(),
   provenance: z.array(provenanceSchema),
+  sourceEvidence: z.record(z.string(), z.unknown()).optional(),
   error: z
     .object({
       code: errorCodeSchema,

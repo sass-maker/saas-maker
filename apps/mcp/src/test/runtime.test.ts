@@ -727,6 +727,39 @@ test("TechData Food preserves bounded API paths, exact recipe lookup, and source
   assert.equal(lastRecipePage.nextOffset, null);
 });
 
+test("TechData paper and podcast collection tools preserve bounded source evidence", () => {
+  const app = APP_DEFINITIONS.techdata;
+  assert.equal(app.operations.papers!.path({ q: "distributed systems", list: "hot", year: "2020..2024", limit: 5, offset: 10 }),
+    "/api/papers/papers?q=distributed+systems&list=hot&year=2020..2024&limit=5&offset=10");
+  assert.equal(app.operations.paper!.path({ id: "arxiv:1603.04467" }), "/api/papers/papers/arxiv%3A1603.04467");
+  assert.equal(app.operations.podcastClaims!.path({ q: "model", person: "Ada", type: "prediction", from: "2026-01-01", to: "2026-02-01" }),
+    "/api/podcasts/claims?q=model&person=Ada&type=prediction&from=2026-01-01&to=2026-02-01");
+  assert.equal(app.operations.podcastClaim!.path({ id: "claim-1", context: true }), "/api/podcasts/claims/claim-1?context=1");
+  assert.equal(app.tools.search_public_papers!.inputSchema.year!.safeParse("2020..2024").success, true);
+  assert.equal(app.tools.search_public_papers!.inputSchema.year!.safeParse("2020/2024").success, false);
+  assert.equal(app.tools.search_podcast_claims!.inputSchema.type!.safeParse("prediction").success, true);
+  assert.equal(app.tools.search_podcast_claims!.inputSchema.type!.safeParse("invented").success, false);
+
+  const sourceEvidence = { provenance: { source: "Research Papers (High Signal), CC-BY 4.0", sourceUrl: "https://papers.highsignal.app/data", via: "public site JSON exports", viaUrl: "https://papers.highsignal.app/data/top_papers.json" }, freshness: { topPapers: "2026-11-29" }, missing: [] };
+  const paper = normalizeToolResult({ app, toolName: "search_public_papers", tool: app.tools.search_public_papers!,
+    payload: { data: { rows: [{ id: "arxiv:1603.04467" }], total: 3, limit: 1, offset: 0 }, ...sourceEvidence },
+    args: { limit: 1, offset: 0 }, sourceUrl: "https://data.highsignal.app/api/papers/papers?limit=1&offset=0" });
+  assert.deepEqual(paper.items, [{ id: "arxiv:1603.04467" }]);
+  assert.equal(paper.total, 3);
+  assert.equal(paper.nextOffset, 1);
+  assert.deepEqual(paper.sourceEvidence, sourceEvidence);
+
+  const podcastEvidence = { provenance: { source: "High Signal Podcasts public API", sourceUrl: "https://podcasts.highsignal.app" } };
+  const claims = normalizeToolResult({ app, toolName: "search_podcast_claims", tool: app.tools.search_podcast_claims!,
+    payload: { data: { claims: [{ id: "claim-1", attributionStatus: "speaker_unverified", personName: null }] }, ...podcastEvidence },
+    args: {}, sourceUrl: "https://data.highsignal.app/api/podcasts/claims" });
+  assert.deepEqual(claims.items, [{ id: "claim-1", attributionStatus: "speaker_unverified", personName: null }]);
+  assert.equal(claims.total, undefined);
+  assert.equal(claims.nextOffset, undefined);
+  assert.deepEqual(claims.sourceEvidence, podcastEvidence);
+  assert.equal(toolResultSchema.safeParse(claims).success, true);
+});
+
 
 test("installed High Signal connector methods execute through MCP transport", async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
