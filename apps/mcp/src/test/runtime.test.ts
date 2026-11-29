@@ -326,6 +326,10 @@ test("operation routes stay on their verified surfaces", () => {
     "/data/daily?date=2026-08-24",
   );
   assert.equal(evidence.path({ slug: "daily-signal" }), "/signals/daily-signal/evidence");
+  const entity = APP_DEFINITIONS["high-signal"].operations.entity!;
+  assert.equal(entity.baseUrl, "https://api.highsignal.app");
+  assert.equal(entity.path({ entity_id: "OPENAI" }), "/entities/OPENAI");
+  assert.equal(entity.path({ entity_id: "ACME/CLASS-A" }), "/entities/ACME%2FCLASS-A");
   assert.equal(APP_DEFINITIONS["swe-interview-prep"].operations.curriculum!.path({}), "/curriculum/catalog.json");
   assert.equal(APP_DEFINITIONS["swe-interview-prep"].operations.daily!.path({}), "/api/mcp/daily");
   assert.equal(APP_DEFINITIONS["swe-interview-prep"].operations.daily!.auth, true);
@@ -341,12 +345,50 @@ test("operation routes stay on their verified surfaces", () => {
   assert.throws(() => APP_DEFINITIONS.drank.tools.get_domain_rating!.inputSchema.domain!.parse("[::1]"));
 });
 
-test("High Signal preserves installed tool names alongside the news tools", () => {
+test("High Signal preserves installed tool names and adds entity detail", () => {
   const app = APP_DEFINITIONS["high-signal"];
   assert.deepEqual(Object.keys(app.tools), [
     "get_daily_brief", "list_news", "get_news", "search_signals", "get_signal",
-    "get_track_record", "get_daily_signals", "get_signal_evidence",
+    "get_track_record", "get_daily_signals", "get_signal_evidence", "get_entity",
   ]);
+  const input = app.tools.get_entity!.inputSchema.entity_id!;
+  assert.equal(input.parse(" OPENAI "), "OPENAI");
+  assert.throws(() => input.parse(""));
+  assert.throws(() => input.parse("x".repeat(161)));
+});
+
+test("High Signal get_entity calls the exact public entity route and preserves detail", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const entityDetail = {
+    entity: { id: "OPENAI", name: "OpenAI", kind: "company" },
+    marketQuotes: [{ symbol: "OPENAI", price: 42, source: "example" }],
+    relationships: [{ from: "OPENAI", to: "MSFT", kind: "partner" }],
+    signals: [{ slug: "openai-example-signal" }],
+  };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://api.highsignal.app");
+    assert.equal(url.pathname, "/entities/OPENAI");
+    return Response.json(entityDetail);
+  };
+  const server = buildServer("high-signal", fetchImpl);
+  const client = new Client({ name: "high-signal-entity-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const response = await client.callTool({
+      name: "get_entity",
+      arguments: { entity_id: "OPENAI" },
+    });
+    const result = toolResultSchema.parse(response.structuredContent);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.item, entityDetail);
+    assert.deepEqual(result.provenance, [
+      { label: "High Signal", url: "https://api.highsignal.app/entities/OPENAI" },
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test("High Signal forwards news filters and preserves archive cursors through MCP", async () => {
