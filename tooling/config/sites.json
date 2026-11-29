@@ -67,11 +67,6 @@
       "probePath": "/"
     },
     {
-      "id": "reader",
-      "url": "https://read.significanthobbies.com",
-      "probePath": "/"
-    },
-    {
       "id": "rolepatch",
       "url": "https://rolepatch.com",
       "probePath": "/"

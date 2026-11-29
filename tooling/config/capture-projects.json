@@ -370,26 +370,6 @@
       ]
     },
     {
-      "id": "reader",
-      "applicability": "newsletter",
-      "confidence": "high",
-      "rationale": "An explicit newsletter form exists at reader/landing-astro/src/pages/index.astro. The live public page renders the form. This is product-update capture, not a launch waitlist.",
-      "evidence": [
-        {
-          "field": "lifecycle.status",
-          "value": "active"
-        },
-        {
-          "field": "presentation.directory.purposeContract.nextAction",
-          "value": "Explore the finished experiment; no ongoing roadmap or maintenance promise."
-        },
-        {
-          "field": "sharing.evidence.reason",
-          "value": "Source 90bc39768fcb773f91ecde87549aa3e5a4b3cb51 is deployed at 100% as Worker f5e1f86a-a051-4bc1-a6a2-cd91af8b2be9 after CI34273051317, Docs34273051412 and Deploy34273454449. Independent concurrent notes merge atomically; conflicting same-note edits retain the draft with 409. Seven synthetic-account browser/handler cases cover board editing, save retry, reload and isolation. Fresh September 9 ordinary 390px guest URL-import flow reaches Google's normal credential entry without redirect_uri_mismatch; no credentials or article/PDF writes occurred. Completed Google callback/session and real-account cloud URL/PDF import, reading, annotation, reopen and account recovery remain unqualified under #55. Synthetic account checks and guest handoff do not establish that journey. Concurrent board-document and AI-conversation merging are outside the note-merge guarantee."
-        }
-      ]
-    },
-    {
       "id": "swe-interview-prep",
       "applicability": "newsletter",
       "confidence": "medium",

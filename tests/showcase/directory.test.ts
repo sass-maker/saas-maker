@@ -431,7 +431,11 @@ describe('verified public Fleet directory', () => {
         publicUrlLabel: 'Visit website',
       });
     }
-    for (const id of ['reader', 'ai-game']) {
+    expect(ids).not.toContain('reader');
+    expect(
+      catalog.archivedDirectory.find((project: { id: string }) => project.id === 'reader')
+    ).toMatchObject({ roster: 'archived', availability: 'archived' });
+    for (const id of ['ai-game']) {
       expect(catalog.directory.find((project: { id: string }) => project.id === id)).toMatchObject({
         availability: 'preview-not-qualified',
         publicUrlLabel: 'Preview site',

@@ -312,28 +312,6 @@
       ]
     },
     {
-      "id": "reader",
-      "name": "Reader",
-      "repo": "reader",
-      "clarityId": "y6budslpbi",
-      "hostname": "read.significanthobbies.com",
-      "tag": "reader",
-      "wiredFiles": [
-        "reader/app.html",
-        "reader/landing-astro/src/components/Head.astro"
-      ],
-      "browserSurfaces": [
-        {
-          "kind": "combined",
-          "file": "reader/app.html"
-        },
-        {
-          "kind": "landing",
-          "file": "reader/landing-astro/src/components/Head.astro"
-        }
-      ]
-    },
-    {
       "id": "swe-interview-prep",
       "name": "SWE Interview Prep",
       "repo": "swe-interview-prep",

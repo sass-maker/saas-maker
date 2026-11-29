@@ -1691,34 +1691,6 @@
       }
     },
     {
-      "id": "reader",
-      "name": "Reader",
-      "description": "A saved-link inbox for ChatGPT: save links, search them, track read state, and connect through MCP.",
-      "form": "Saved-link inbox web app",
-      "platforms": [
-        "Web",
-        "API"
-      ],
-      "technologies": [
-        "React",
-        "Hono",
-        "Cloudflare Workers",
-        "D1"
-      ],
-      "group": "current",
-      "makerNote": "I wanted any article or PDF to become a focused reading and research surface instead of another forgotten browser tab.",
-      "purposeContract": {
-        "purpose": "Reader is a saved-link inbox for use with ChatGPT: save a link, search it later, keep read state, and let ChatGPT find and fetch it over MCP.",
-        "audience": "People who save serious reading but lose it among browser tabs and undifferentiated bookmarks.",
-        "outcome": "Move from saved links to ChatGPT-assisted retrieval of what was saved, with read and unread state kept in one place.",
-        "mechanism": "A web app and Chrome extension capture links; a Hono Worker on D1 stores them and exposes search, fetch, and set_read tools over an MCP endpoint."
-      },
-      "roster": "current",
-      "availability": "preview-not-qualified",
-      "publicUrl": "https://read.significanthobbies.com",
-      "publicUrlLabel": "Preview site"
-    },
-    {
       "id": "swe-interview-prep",
       "name": "SWE Interview Prep",
       "description": "A learning OS for software-engineering interview practice.",
@@ -4197,6 +4169,25 @@
       "roster": "archived",
       "availability": "archived",
       "profileUrl": "https://sassmaker.com/p/chess"
+    },
+    {
+      "id": "reader",
+      "name": "Reader",
+      "description": "A saved-link inbox for ChatGPT: save links, search them, track read state, and connect through MCP.",
+      "form": "Saved-link inbox web app",
+      "platforms": [
+        "Web",
+        "API"
+      ],
+      "technologies": [
+        "React",
+        "Hono",
+        "Cloudflare Workers",
+        "D1"
+      ],
+      "roster": "archived",
+      "availability": "archived",
+      "profileUrl": "https://sassmaker.com/p/reader"
     },
     {
       "id": "journal",

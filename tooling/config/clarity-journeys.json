@@ -149,22 +149,6 @@
       }
     },
     {
-      "id": "reader",
-      "state": "ready",
-      "event": {
-        "name": "sign_in_opened",
-        "text": "Sign in to your inbox",
-        "href": "/login"
-      },
-      "funnel": {
-        "name": "discover_to_sign_in",
-        "steps": [
-          "page:/",
-          "event:sign_in_opened"
-        ]
-      }
-    },
-    {
       "id": "swe-interview-prep",
       "state": "ready",
       "event": {
