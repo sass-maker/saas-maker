@@ -2497,7 +2497,7 @@
         "notes": "Bounded local source inspection; Live rendered behavior was not exercised. Source revision 4e0a45fc1cac4418a5d563e53e41d60de053e7e6. Landing/app attribution and default theme have not been render-qualified. Theme declarations found: dark.",
         "checkedAt": "2026-10-14",
         "evidence": [
-          "reader/landing-astro/src/styles/landing.css:3"
+          "../fleet-archive/reader/landing-astro/src/styles/landing.css:3"
         ],
         "libraryVersion": {
           "state": "source-observed",
@@ -2505,7 +2505,7 @@
           "notes": "Dependency specifications from local package manifests; this does not prove installed or live asset versions. Surface attribution remains unknown.",
           "checkedAt": "2026-10-14",
           "evidence": [
-            "reader/landing-astro/package.json"
+            "../fleet-archive/reader/landing-astro/package.json"
           ]
         },
         "loading": {
@@ -2513,14 +2513,14 @@
           "notes": "No loading-state signal was found in the bounded source inspection; completeness and runtime states remain unverified.",
           "checkedAt": "2026-10-14",
           "evidence": [
-            "reader/package.json",
-            "reader/landing-astro/package.json",
-            "reader/packages/chrome-extension/package.json",
-            "reader/app.html",
-            "reader/src/main.tsx",
-            "reader/src/RootLayout.tsx",
-            "reader/src/styles/globals.css",
-            "reader/src/pages/LoginPage.tsx"
+            "../fleet-archive/reader/package.json",
+            "../fleet-archive/reader/landing-astro/package.json",
+            "../fleet-archive/reader/packages/chrome-extension/package.json",
+            "../fleet-archive/reader/app.html",
+            "../fleet-archive/reader/src/main.tsx",
+            "../fleet-archive/reader/src/RootLayout.tsx",
+            "../fleet-archive/reader/src/styles/globals.css",
+            "../fleet-archive/reader/src/pages/LoginPage.tsx"
           ]
         }
       },
@@ -2530,7 +2530,7 @@
         "notes": "Bounded local source inspection; Live rendered behavior was not exercised. Source revision 4e0a45fc1cac4418a5d563e53e41d60de053e7e6. Landing/app attribution and default theme have not been render-qualified. Theme declarations found: dark.",
         "checkedAt": "2026-10-14",
         "evidence": [
-          "reader/landing-astro/src/styles/landing.css:3"
+          "../fleet-archive/reader/landing-astro/src/styles/landing.css:3"
         ],
         "libraryVersion": {
           "state": "source-observed",
@@ -2538,7 +2538,7 @@
           "notes": "Dependency specifications from local package manifests; this does not prove installed or live asset versions. Surface attribution remains unknown.",
           "checkedAt": "2026-10-14",
           "evidence": [
-            "reader/landing-astro/package.json"
+            "../fleet-archive/reader/landing-astro/package.json"
           ]
         },
         "loading": {
@@ -2546,14 +2546,14 @@
           "notes": "No loading-state signal was found in the bounded source inspection; completeness and runtime states remain unverified.",
           "checkedAt": "2026-10-14",
           "evidence": [
-            "reader/package.json",
-            "reader/landing-astro/package.json",
-            "reader/packages/chrome-extension/package.json",
-            "reader/app.html",
-            "reader/src/main.tsx",
-            "reader/src/RootLayout.tsx",
-            "reader/src/styles/globals.css",
-            "reader/src/pages/LoginPage.tsx"
+            "../fleet-archive/reader/package.json",
+            "../fleet-archive/reader/landing-astro/package.json",
+            "../fleet-archive/reader/packages/chrome-extension/package.json",
+            "../fleet-archive/reader/app.html",
+            "../fleet-archive/reader/src/main.tsx",
+            "../fleet-archive/reader/src/RootLayout.tsx",
+            "../fleet-archive/reader/src/styles/globals.css",
+            "../fleet-archive/reader/src/pages/LoginPage.tsx"
           ]
         }
       },
@@ -2563,14 +2563,14 @@
         "notes": "Landing/app continuity requires paired rendered evidence; source inspection does not establish a score.",
         "checkedAt": "2026-10-14",
         "evidence": [
-          "reader/package.json",
-          "reader/landing-astro/package.json",
-          "reader/packages/chrome-extension/package.json",
-          "reader/app.html",
-          "reader/src/main.tsx",
-          "reader/src/RootLayout.tsx",
-          "reader/src/styles/globals.css",
-          "reader/src/pages/LoginPage.tsx"
+          "../fleet-archive/reader/package.json",
+          "../fleet-archive/reader/landing-astro/package.json",
+          "../fleet-archive/reader/packages/chrome-extension/package.json",
+          "../fleet-archive/reader/app.html",
+          "../fleet-archive/reader/src/main.tsx",
+          "../fleet-archive/reader/src/RootLayout.tsx",
+          "../fleet-archive/reader/src/styles/globals.css",
+          "../fleet-archive/reader/src/pages/LoginPage.tsx"
         ]
       }
     },
