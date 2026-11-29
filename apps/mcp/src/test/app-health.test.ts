@@ -15,11 +15,20 @@ import {
 } from "../app-health.js";
 import type { HostedWorkerEnv } from "../oauth.js";
 import worker from "../worker-entry.js";
+import { techDataEventForTool } from "../techdata-usage.js";
 
 const baseEnv = {
   AUTH0_ISSUER: "https://fleet-test.us.auth0.com/",
   AUTH0_OWNER_USER_ID: "google-oauth2|owner123456",
 } as HostedWorkerEnv;
+
+test("TechData collection tools map to distinct bounded usage events", () => {
+  assert.equal(techDataEventForTool("search_public_papers"), "papers.search_succeeded");
+  assert.equal(techDataEventForTool("get_public_paper"), "papers.lookup_succeeded");
+  assert.equal(techDataEventForTool("search_podcast_claims"), "podcasts.claims_search_succeeded");
+  assert.equal(techDataEventForTool("get_podcast_claim"), "podcasts.claim_lookup_succeeded");
+  assert.equal(techDataEventForTool("unknown_tool"), undefined);
+});
 
 function clientSpy(options: { rejectFlush?: boolean } = {}) {
   const events: EventInput[] = [];

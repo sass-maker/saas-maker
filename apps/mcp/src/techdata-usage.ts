@@ -7,6 +7,10 @@ const techDataEventByTool = {
   get_food_product: "food.product_lookup_succeeded",
   search_vegetarian_recipes: "food.recipes_search_succeeded",
   get_vegetarian_recipe: "food.recipe_lookup_succeeded",
+  search_public_papers: "papers.search_succeeded",
+  get_public_paper: "papers.lookup_succeeded",
+  search_podcast_claims: "podcasts.claims_search_succeeded",
+  get_podcast_claim: "podcasts.claim_lookup_succeeded",
 } as const;
 
 type TechDataTool = keyof typeof techDataEventByTool;
