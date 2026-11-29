@@ -35,6 +35,7 @@ export const toolResultSchema = z.object({
   item: z.record(z.string(), z.unknown()).optional(),
   total: z.number().int().nonnegative().optional(),
   nextOffset: z.number().int().nonnegative().nullable().optional(),
+  nextCursor: z.string().min(1).max(512).nullable().optional(),
   hasMore: z.boolean(),
   truncated: z.boolean(),
   provenance: z.array(provenanceSchema),

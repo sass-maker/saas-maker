@@ -5,6 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
 import { APP_DEFINITIONS, type AppId, normalizeToolResult } from "../apps.js";
+import { toolResultSchema } from "../contracts.js";
 import { ConnectionError } from "../errors.js";
 import { ReadClient } from "../http.js";
 import { sanitize, sanitizationTruncated } from "../sanitize.js";
@@ -340,9 +341,72 @@ test("operation routes stay on their verified surfaces", () => {
   assert.throws(() => APP_DEFINITIONS.drank.tools.get_domain_rating!.inputSchema.domain!.parse("[::1]"));
 });
 
-test("High Signal preserves installed tool names alongside the daily and evidence tools", () => {
+test("High Signal preserves installed tool names alongside the news tools", () => {
   const app = APP_DEFINITIONS["high-signal"];
-  assert.deepEqual(Object.keys(app.tools), ["get_daily_brief", "search_signals", "get_signal", "get_track_record", "get_daily_signals", "get_signal_evidence"]);
+  assert.deepEqual(Object.keys(app.tools), [
+    "get_daily_brief", "list_news", "get_news", "search_signals", "get_signal",
+    "get_track_record", "get_daily_signals", "get_signal_evidence",
+  ]);
+});
+
+test("High Signal forwards news filters and preserves archive cursors through MCP", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const record = {
+    id: "story-001",
+    available: true,
+    storyKey: "https://alpha.test/article",
+    retainedText: "Original retained document text",
+    sourceReferences: [{ role: "source", url: "https://alpha.test/article" }],
+    publishedAt: 1735776000, ingestedAt: 1735862400, documentFetchedAt: 1735862420,
+    documentHash: "body-v2",
+  };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, "api.highsignal.app");
+    if (url.pathname === "/data/news") {
+      const { cursor, ...filters } = Object.fromEntries(url.searchParams);
+      assert.deepEqual(filters, {
+        since: "2025-01-02", until: "2025-01-03T05:30:00+05:30",
+        source: "news:alpha", query: "Acme 10%", limit: "1",
+      });
+      if (!cursor) return Response.json({ items: [], hasMore: true, nextCursor: "continue-page" });
+      assert.equal(cursor, "continue-page");
+      return Response.json({
+        items: [{ id: record.id, storyKey: record.storyKey }], hasMore: false, nextCursor: null,
+      });
+    }
+    if (url.pathname === "/data/records/story-001") return Response.json(record);
+    if (url.pathname === "/data/records/unavailable") return Response.json({ available: false });
+    return Response.json({ error: "not_found" }, { status: 404 });
+  };
+  const server = buildServer("high-signal", fetchImpl);
+  const client = new Client({ name: "news-connector-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await client.callTool({ name, arguments: args });
+      return toolResultSchema.parse(response.structuredContent);
+    };
+    const filters = {
+      since: "2025-01-02", until: "2025-01-03T05:30:00+05:30",
+      source: "news:alpha", query: "Acme 10%", limit: 1,
+    };
+    const first = await call("list_news", filters);
+    assert.deepEqual(first.items, []);
+    assert.equal(first.hasMore, true);
+    assert.equal(first.nextCursor, "continue-page");
+    assert.equal(first.nextOffset, undefined);
+    const second = await call("list_news", { ...filters, cursor: first.nextCursor });
+    assert.equal(second.hasMore, false);
+    assert.equal(second.nextCursor, null);
+    assert.deepEqual(second.items, [{ id: record.id, storyKey: record.storyKey }]);
+    assert.deepEqual((await call("get_news", { id: second.items?.[0]?.id })).item, record);
+    assert.equal((await call("get_news", { id: "unavailable" })).error?.code, "upstream_unavailable");
+    assert.equal((await call("get_news", { id: "missing" })).error?.code, "not_found");
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test("High Signal daily tool normalizes one API-owned daily dump", () => {

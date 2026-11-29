@@ -42,6 +42,8 @@ export interface ToolDefinition {
   detailFields?: readonly string[];
   localFilters?: Record<string, readonly string[]>;
   localPagination?: boolean;
+  cursorPagination?: boolean;
+  requireAvailable?: boolean;
 }
 
 export interface AppDefinition {
@@ -308,6 +310,9 @@ export function normalizeToolResult(options: {
         throw new ConnectionError("not_found", `${tool.title} was not found.`);
       }
     }
+    if (tool.requireAvailable && objectValue(candidate, "available") !== true) {
+      throw new ConnectionError("upstream_unavailable", "The public record is temporarily unavailable.");
+    }
     return { ...base, item: asRecord(candidate), truncated: sanitizationTruncated(candidate) };
   }
 
@@ -320,6 +325,21 @@ export function normalizeToolResult(options: {
   let source = tool.mergeCollections
     ? findCollections(payload, collectionKeys)
     : findCollection(payload, collectionKeys);
+  if (tool.cursorPagination) {
+    const nextCursor = objectValue(payload, "nextCursor");
+    const validCursor = typeof nextCursor === "string" && nextCursor.length > 0 && nextCursor.length <= 512;
+    const hasMore = objectValue(payload, "hasMore");
+    if ((nextCursor !== null && !validCursor) || hasMore !== validCursor || source.length > limit) {
+      throw new ConnectionError("invalid_upstream_response", "Application response has invalid cursor pagination.");
+    }
+    return {
+      ...base,
+      items: source.map(asRecord),
+      nextCursor: validCursor ? nextCursor : null,
+      hasMore: validCursor,
+      truncated: source.some((item) => sanitizationTruncated(item)),
+    };
+  }
   const query = typeof args.q === "string" ? args.q.trim() : "";
   if (tool.localQuery && query) source = source.filter((item) => textMatches(item, query));
   for (const [argument, fields] of Object.entries(tool.localFilters ?? {})) {
@@ -442,6 +462,8 @@ const starboard: AppDefinition = {
   },
 };
 
+const highSignalNewsDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).optional();
+
 const highSignal: AppDefinition = {
   id: "high-signal",
   name: "High Signal",
@@ -449,11 +471,22 @@ const highSignal: AppDefinition = {
   baseUrl: "https://highsignal.app",
   baseUrlEnv: "HIGH_SIGNAL_API_URL",
   instructions:
-    "Read-only daily High Signal data. Retrieve one India Standard Time (IST) day of published signals, then fetch one signal's linked evidence only when further proof is needed.",
+    "Read-only High Signal data. Use get_daily_brief for the current edition, list_news for the archive, and get_news for retained text and provenance. Stable record IDs and UTC Unix timestamps identify records and source captures.",
   operations: {
     brief: {
       baseUrl: "https://api.highsignal.app",
       path: (a) => queryPath("/brief/daily", { region: a.region }),
+    },
+    news: {
+      baseUrl: "https://api.highsignal.app",
+      path: (a) => queryPath("/data/news", {
+        since: a.since, until: a.until, source: a.source, query: a.query,
+        cursor: a.cursor, limit: a.limit,
+      }),
+    },
+    newsRecord: {
+      baseUrl: "https://api.highsignal.app",
+      path: (a) => `/data/records/${encodeURIComponent(String(a.id))}`,
     },
     feed: { path: () => "/signals.json" },
     trackRecord: {
@@ -479,6 +512,31 @@ const highSignal: AppDefinition = {
       description: "Retrieve the current public Daily Brief, including its edition date and publication state.",
       inputSchema: { region: boundedText.optional() },
       operation: "brief", mode: "public-api", detail: true,
+    },
+    list_news: {
+      title: "List collected news",
+      description: "Browse retained news newest first, filtered by publication time, source, or literal topic/entity text. Continue with nextCursor until it is null, including after an empty page.",
+      inputSchema: {
+        since: highSignalNewsDate.describe("Inclusive publication time, as a UTC calendar date or an ISO timestamp with a timezone."),
+        until: highSignalNewsDate.describe("Exclusive publication time, as a UTC calendar date or an ISO timestamp with a timezone."),
+        source: z.string().trim().min(1).max(160).regex(/^[a-z0-9._:-]+$/i).optional()
+          .describe("Source family or exact collector ID, such as news or news:bbc."),
+        query: z.string().trim().min(1).max(160).optional()
+          .describe("Literal text in the headline, collected excerpt, or entity ID/name."),
+        cursor: z.string().min(1).max(512).optional()
+          .describe("Pass nextCursor from the previous page with the same filters."),
+        limit: z.number().int().min(1).max(MAX_COLLECTION_LIMIT).default(MAX_COLLECTION_LIMIT),
+      },
+      operation: "news", mode: "public-api", requireCollection: true, cursorPagination: true,
+    },
+    get_news: {
+      title: "Get news record",
+      description: "Retrieve a stable record by ID with retained text, source references, and publication, ingestion, and source-capture timestamps.",
+      inputSchema: {
+        id: z.string().min(1).max(160).regex(/^[a-z0-9][a-z0-9._:-]*$/i)
+          .describe("A retained record ID from list_news or a Daily Brief source reference."),
+      },
+      operation: "newsRecord", mode: "public-api", detail: true, requireAvailable: true,
     },
     search_signals: {
       title: "Search signals",
