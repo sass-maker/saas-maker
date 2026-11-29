@@ -79,7 +79,7 @@ and branded endpoint hosts remain unchanged. The additional Anchor branded
 endpoint is `https://anchor-mcp.significanthobbies.com/anchor/mcp`.
 
 Setline remains available only on the compatibility endpoint and is not one of
-the eleven listing packages. It retains the existing owner-only token bridge
+the ten listing packages. It retains the existing owner-only token bridge
 until its separate account boundary is ready.
 
 Research Papers' local corpus search, detail, similarity, RAG, PDFs, and ingest
@@ -157,10 +157,8 @@ and every other hosted product must not be added to Codex.
 | SaaS Maker | Public agent projection live | Gateway route implemented; not deployed | No auth | Activation pending |
 | Drank | Public validated lookup live | Gateway route implemented; not deployed | No auth | Activation pending |
 
-No OAuth KV is required. The existing workers.dev gateway remains active. The
-three federated product releases and seven branded custom domains are live from
-reviewed, green `main` revisions. Credential-free OAuth activation and
-representative public live calls pass. OpenAI portal drafts, per-draft domain
+No OAuth KV is required. Deployment evidence for each federated connection is
+listed above. OpenAI portal drafts, per-draft domain
 challenge secrets, reviewer-account fixtures, retained ChatGPT evaluations,
 review, and publication remain; Setline is not part of this publication.
 
@@ -230,10 +228,9 @@ Generated binding types come from `wrangler types`; rerun
 ## Production monitoring
 
 `pnpm monitor:production` runs the credential-free production contract suite.
-Once the prepared routes are activated, it verifies all eleven health and
-hostname-isolation boundaries; public MCP
-initialization, read-only tool catalogs, representative bounded reads, and
-mutation rejection. Collection tools additionally verify non-overlapping
+It checks health and hostname isolation for each monitored route. Public routes
+also verify MCP initialization, read-only tool catalogs, representative bounded
+reads, and mutation rejection. Collection tools additionally verify non-overlapping
 first, middle, and terminal pages with one stable exact total and valid
 continuation state. Private routes verify OAuth challenges and metadata. Anime List also runs a
 credential-free, one-result read against its native MCP catalog so healthy OAuth
@@ -307,9 +304,8 @@ pnpm eval:submission:public -- --output public-submission-evals.json
 With all eight anonymous listings active, this protocol suite proves 64 public
 server cases. It deliberately reports
 `private_authenticated_evaluations` and `chatgpt_model_behavior` as manual
-gates: the three OAuth plugins still require owner and non-owner browser sign-in,
-and all eleven prompt-level packages must still be exercised in ChatGPT before
-submission.
+gates: OAuth plugins still require owner and non-owner browser sign-in, and each
+listing must be exercised in ChatGPT before submission.
 
 ## Activation and revocation
 
@@ -326,7 +322,7 @@ submission.
    and Setline owner user ID as Worker bindings without exposing their values.
    Run the pre-deployment activation verifier and retain only its
    credential-free JSON result.
-3. Deploy the three product verifiers first, then run the Fleet deployment and
+3. Deploy the product verifiers first, then run the Fleet deployment and
    zero-cost guards and deploy the exact reviewed gateway Git SHA through the
    manual path.
 4. Verify product-scoped OAuth discovery, consent, refresh/revocation, product

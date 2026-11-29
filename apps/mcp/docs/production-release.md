@@ -11,9 +11,8 @@ Date: 2026-08-12
 | ChatGPT Connections | `1a9bf04f2d80a4f8d1e2af931078153c1dc2bb58` | Worker version `ea6406e6-489e-4614-a387-76046559134e` at 100% traffic; main CI `31526125176` passed |
 
 Every Worker release above was made from a clean, synced `main`. The tagged
-gateway revision serves the seven MCP URLs recorded in
-[`listings/plugins.json`](listings/plugins.json). Setline was not attached to a
-public custom domain.
+gateway revision served seven MCP URLs at the time of this release. Setline
+was deferred.
 
 ## Live acceptance
 

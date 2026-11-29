@@ -164,7 +164,7 @@ The owner approved retiring Reader on 2026-11-29. Its hosted route, listing,
 monitoring and local adapter were removed from the gateway source.
 
 - `fleet-chatgpt-connections` — Live SHA-tagged Cloudflare Worker at the
-  compatibility `workers.dev` origin and seven independent branded domains.
+  compatibility `workers.dev` origin and the branded domains in the README.
 - Private Personal Apps route at `/personal-apps/mcp`, deployed in prepared
   state with the exact `personal-apps.read` OAuth scope.
 - The original plugin set includes Calorie, Anime List, Starboard, High Signal,
