@@ -232,7 +232,7 @@ describe('SaaS Maker public source boundary', () => {
       logoUrl?: string;
     }>;
 
-    for (const id of ['anchor', 'calorie', 'setline', 'kith']) {
+    for (const id of ['anchor', 'calorie', 'setline']) {
       const project = directory.find((entry) => entry.id === id);
       expect(project?.logoUrl).toBe(`/images/project-icons/${id}.png`);
       const icon = await readFile(

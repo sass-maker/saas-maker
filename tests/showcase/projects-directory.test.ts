@@ -23,11 +23,15 @@ describe('current projects browsing boundary', () => {
     const rows = blocks.flatMap((block) => block.projects);
     expect(rows.filter((project) => project.id === 'daddyrad')).toHaveLength(1);
     expect(rows.filter((project) => previous.includes(project.id))).toHaveLength(0);
-    expect(ARCHIVED_DIRECTORY_PROJECTS.filter((project) => previous.includes(project.id))).toHaveLength(4);
+    expect(
+      ARCHIVED_DIRECTORY_PROJECTS.filter((project) => previous.includes(project.id))
+    ).toHaveLength(4);
     for (const id of previous) {
       expect(PUBLIC_ROUTES.filter((route) => route.path === '/p/' + id)).toHaveLength(1);
     }
-    expect(PROJECTS_DIRECTORY_COLLECTIONS.some((collection) => collection.id === 'daddyrad')).toBe(false);
+    expect(PROJECTS_DIRECTORY_COLLECTIONS.some((collection) => collection.id === 'daddyrad')).toBe(
+      false
+    );
   });
   it('browses the complete current roster and keeps archived identities separate', () => {
     expect(PROJECTS_DIRECTORY_COUNT).toBe(DIRECTORY_PROJECTS.length);
