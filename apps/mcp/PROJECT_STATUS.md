@@ -109,7 +109,7 @@ not establish authenticated-owner acceptance for every connection.
 
 - 2026-09-11 — Called all seven installed consumer connections directly.
   High Signal, Research Papers, Significant Hobbies and Starboard returned
-  successful read-only responses. Calorie and Anime List returned
+  successful read-only responses. Reader, Calorie and Anime List returned
   `UNAUTHORIZED` with `oauth_token_invalid_grant`, requiring reauthentication
   of their saved app grants before owner-data reads can be verified. This is
   a fresh consumer-session result, not evidence of an upstream product failure.
@@ -153,7 +153,7 @@ not establish authenticated-owner acceptance for every connection.
 - 2026-08-11 — Released the SHA-tagged gateway, verified all OAuth/resource
   metadata, initialized all eight routes, and completed representative public
   tool calls without retaining record bodies.
-- 2026-08-11 — Released the Calorie and Anime List federated verifiers;
+- 2026-08-11 — Released Reader, Calorie, and Anime List federated verifiers;
   attached seven independent branded custom domains; published seven complete
   OpenAI listing packages; and passed branded OAuth plus live read-only,
   host-isolation, and mutation-absence checks.
@@ -186,9 +186,9 @@ monitoring and local adapter were removed from the gateway source.
   third-party user grants; DCR, custom domains, and paid features stay off.
 - Production metadata/JWKS verification and status-only public/private smoke
   receipts. Setline remains fail-closed until its first owner token exists.
-- Seven unique branded hosts with isolated OpenAI plaintext-challenge bindings;
+- Branded hosts with isolated OpenAI plaintext-challenge bindings;
   absent challenge secrets fail closed until the portal creates each draft.
-- Seven portal-ready listing packages with branded icons, legal/support links,
+- Portal-ready listing packages with branded icons, legal/support links,
   starter prompts, release notes, and positive/negative review tests.
 - Reproducible public listing evaluations with no retained prompts, arguments,
   source records, upstream errors, or credentials.
