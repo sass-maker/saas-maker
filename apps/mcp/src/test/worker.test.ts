@@ -308,37 +308,47 @@ test("an unavailable owner-token product credential fails closed before upstream
   assert.match(JSON.stringify(await json(response)), /temporarily unavailable/u);
 });
 
-test("private OAuth tokens remain isolated under concurrent account calls", async () => {
-  const path = "/calorie/mcp";
-  const seen: Array<string | null> = [];
-  const fetchImpl: typeof fetch = async (_input, init) => {
-    const authorization = new Headers(init?.headers).get("authorization");
-    seen.push(authorization);
+test("private OAuth tokens remain isolated across concurrent product calls", async () => {
+  const seen: Array<{ authorization: string | null; hostname: string }> = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const hostname = new URL(request.url).hostname;
+    seen.push({ authorization: request.headers.get("authorization"), hostname });
     await Promise.resolve();
-    const title = authorization?.includes("firstHeader") ? "first-result" : "second-result";
-    return Response.json({ items: [{ title }] });
+    if (hostname === "anime.significanthobbies.com") {
+      const { id } = await request.json() as { id: number };
+      return Response.json({
+        jsonrpc: "2.0", id,
+        result: { structuredContent: { items: [{ title: "anime-result" }] } },
+      });
+    }
+    return Response.json({ items: [{ title: "calorie-result" }] });
   };
-  const call = (account: string) => {
-    const token = account + "Header.oauthPayload.oauthSignature";
-    return handleHostedRequest(
-      requestFor(path, {
-        jsonrpc: "2.0", id: 3, method: "tools/call",
-        params: { name: "search_saved_foods", arguments: { q: "safe", status: "active", limit: 1, offset: 0 } },
-      }, { authorization: "Bearer " + token }),
-      fetchImpl,
-      { ...authorizationFor(path, { subject: "google-oauth2|" + account }), upstreamToken: token },
-    );
-  };
-  const responses = await Promise.all([call("first"), call("second")]);
-  const [first, second] = await Promise.all(responses.map(async (response) => JSON.stringify(await json(response))));
-  assert.deepEqual(new Set(seen), new Set([
-    "Bearer firstHeader.oauthPayload.oauthSignature",
-    "Bearer secondHeader.oauthPayload.oauthSignature",
+
+  const caloriePath = "/calorie/mcp";
+  const animePath = "/anime-list/mcp";
+  const [calorie, anime] = await Promise.all([
+    handleHostedRequest(requestFor(caloriePath, {
+      jsonrpc: "2.0", id: 3, method: "tools/call",
+      params: { name: "search_saved_foods", arguments: { limit: 1 } },
+    }, { authorization: "Bearer client-calorie" }), fetchImpl, authorizationFor(caloriePath)),
+    handleHostedRequest(requestFor(animePath, {
+      jsonrpc: "2.0", id: 4, method: "tools/call",
+      params: { name: "list_watchlist", arguments: { limit: 1 } },
+    }, { authorization: "Bearer client-anime" }), fetchImpl, authorizationFor(animePath)),
+  ]);
+  assert.equal(calorie.status, 200);
+  assert.equal(anime.status, 200);
+  assert.deepEqual(new Map(seen.map(({ hostname, authorization }) => [hostname, authorization])), new Map([
+    ["calorie.significanthobbies.com", "Bearer calorieHeader.oauthPayload.oauthSignature"],
+    ["anime.significanthobbies.com", "Bearer animelistHeader.oauthPayload.oauthSignature"],
   ]));
-  assert.match(first!, /first-result/u);
-  assert.doesNotMatch(first!, /second-result|oauthPayload/u);
-  assert.match(second!, /second-result/u);
-  assert.doesNotMatch(second!, /first-result|oauthPayload/u);
+  assert.equal(seen.length, 2);
+  const [calorieBody, animeBody] = await Promise.all([calorie.text(), anime.text()]);
+  assert.match(calorieBody, /calorie-result/u);
+  assert.doesNotMatch(calorieBody, /anime-result|oauthPayload|client-calorie/u);
+  assert.match(animeBody, /anime-result/u);
+  assert.doesNotMatch(animeBody, /calorie-result|oauthPayload|client-anime/u);
 });
 
 test("SWE Interview Prep proxies its native learning server and gates writes on activation", async () => {
