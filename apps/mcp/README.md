@@ -155,7 +155,7 @@ and every other hosted product must not be added to Codex.
 | TechData Food | Public catalog and recipe GET APIs live | Anonymous route implemented; not deployed | No auth | Awaiting gateway release |
 | Significant Hobbies | Hobbies, experiences, and public timelines live | Anonymous branded route live | No auth | OpenAI portal draft/submission pending |
 | Research Papers | Public exports live | Export-only branded route live | No auth | OpenAI portal draft/submission pending |
-| SWE Interview Prep | Native `/api/mcp` server in the product (deployed 2026-11-28, migration 0004) | Branded route proxies natively; 13 write tools enabled via `MCP_ENABLED_WRITE_PRODUCTS` | `swe-interview-prep.read` and `swe-interview-prep.write` on the Auth0 API | Authenticated write smoke pending |
+| SWE Interview Prep | Native `/api/mcp` server in the product (deployed 2026-11-28, migration 0004) | Branded route proxies natively; 13 write tools enabled via `MCP_ENABLED_WRITE_PRODUCTS` | `swe-interview-prep.read` and `swe-interview-prep.write` on the Auth0 API and the ChatGPT client grant | Live OAuth write smoke passed 2026-11-29 through `learn-mcp.significanthobbies.com` (Worker `51d0cf16`); synthetic records removed |
 | SaaS Maker | Public agent projection live | Gateway route implemented; not deployed | No auth | Activation pending |
 | Drank | Public validated lookup live | Gateway route implemented; not deployed | No auth | Activation pending |
 
