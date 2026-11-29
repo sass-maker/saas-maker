@@ -640,62 +640,6 @@
         }
       }
     },
-    "kith": {
-      "destinations": {
-        "activesearchresults.com": {
-          "state": "submitted",
-          "recordedAt": "2026-09-22T19:24:53Z"
-        },
-        "directorywebpromotion.com": {
-          "state": "submitted",
-          "recordedAt": "2026-09-22T19:24:53Z"
-        },
-        "fivetaco.com": {
-          "state": "skipped",
-          "recordedAt": "2026-09-22T19:24:53Z",
-          "reason": "Held after account gate / unresolved prior indeterminate"
-        },
-        "lachief.io": {
-          "state": "skipped",
-          "recordedAt": "2026-09-22T19:24:53Z",
-          "reason": "Required verified 540x540 square logo unavailable"
-        },
-        "pitchwall.co": {
-          "state": "skipped",
-          "recordedAt": "2026-09-22T19:24:53Z",
-          "reason": "authentication_required"
-        },
-        "qualityinternetdirectory.com": {
-          "state": "submitted",
-          "recordedAt": "2026-09-22T19:24:53Z"
-        },
-        "startupcollections.com": {
-          "state": "submitted",
-          "recordedAt": "2026-09-22T19:24:53Z"
-        },
-        "startupplug.com.ng": {
-          "state": "skipped",
-          "recordedAt": "2026-09-22T19:24:53Z",
-          "reason": "provider_closed"
-        },
-        "startupproject.org": {
-          "state": "skipped",
-          "recordedAt": "2026-09-22T19:24:53Z",
-          "reason": "backlink_required"
-        },
-        "viesearch.com": {
-          "state": "skipped",
-          "recordedAt": "2026-09-22T19:24:53Z",
-          "reason": "email_verification_serial_gate"
-        }
-      },
-      "externalTargets": {
-        "github.com/dkhamsing/open-source-ios-apps": {
-          "state": "submitted",
-          "recordedAt": "2026-09-22T19:24:53Z"
-        }
-      }
-    },
     "knowledge-base": {
       "destinations": {
         "activesearchresults.com": {
@@ -1487,6 +1431,66 @@
     }
   },
   "retiredProjects": {
+    "kith": {
+      "retiredAt": "2026-11-29",
+      "reason": "Kith retired from the active Fleet catalog.",
+      "coverage": {
+        "destinations": {
+          "activesearchresults.com": {
+            "state": "submitted",
+            "recordedAt": "2026-09-22T19:24:53Z"
+          },
+          "directorywebpromotion.com": {
+            "state": "submitted",
+            "recordedAt": "2026-09-22T19:24:53Z"
+          },
+          "fivetaco.com": {
+            "state": "skipped",
+            "recordedAt": "2026-09-22T19:24:53Z",
+            "reason": "Held after account gate / unresolved prior indeterminate"
+          },
+          "lachief.io": {
+            "state": "skipped",
+            "recordedAt": "2026-09-22T19:24:53Z",
+            "reason": "Required verified 540x540 square logo unavailable"
+          },
+          "pitchwall.co": {
+            "state": "skipped",
+            "recordedAt": "2026-09-22T19:24:53Z",
+            "reason": "authentication_required"
+          },
+          "qualityinternetdirectory.com": {
+            "state": "submitted",
+            "recordedAt": "2026-09-22T19:24:53Z"
+          },
+          "startupcollections.com": {
+            "state": "submitted",
+            "recordedAt": "2026-09-22T19:24:53Z"
+          },
+          "startupplug.com.ng": {
+            "state": "skipped",
+            "recordedAt": "2026-09-22T19:24:53Z",
+            "reason": "provider_closed"
+          },
+          "startupproject.org": {
+            "state": "skipped",
+            "recordedAt": "2026-09-22T19:24:53Z",
+            "reason": "backlink_required"
+          },
+          "viesearch.com": {
+            "state": "skipped",
+            "recordedAt": "2026-09-22T19:24:53Z",
+            "reason": "email_verification_serial_gate"
+          }
+        },
+        "externalTargets": {
+          "github.com/dkhamsing/open-source-ios-apps": {
+            "state": "submitted",
+            "recordedAt": "2026-09-22T19:24:53Z"
+          }
+        }
+      }
+    },
     "email-manager": {
       "retiredAt": "2026-10-16",
       "reason": "Owner archived Kinetic; no further launch submissions or qualification.",
