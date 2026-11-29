@@ -12,8 +12,8 @@ Date: 2026-08-12
 | ChatGPT Connections | `1a9bf04f2d80a4f8d1e2af931078153c1dc2bb58` | Worker version `ea6406e6-489e-4614-a387-76046559134e` at 100% traffic; main CI `31526125176` passed |
 
 Every Worker release above was made from a clean, synced `main`. The tagged
-gateway revision serves the seven MCP URLs recorded in
-[`listings/plugins.json`](listings/plugins.json). Setline was not attached to a
+gateway revision served the seven MCP URLs recorded in the
+[pre-retirement listing manifest](https://github.com/sass-maker/saas-maker/blob/c86f88ab7dfc36af4a271a4945fde5c1734089da/apps/mcp/docs/listings/plugins.json). Setline was not attached to a
 public custom domain.
 
 ## Live acceptance

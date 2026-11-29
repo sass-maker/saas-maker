@@ -21,9 +21,9 @@ import worker from "../worker-entry.js";
 
 const issuer = "https://fleet-test.us.auth0.com/";
 const ownerId = "google-oauth2|owner123456";
-const resource = "https://mcp.significanthobbies.com/reader/mcp";
-const scope = "reader.read";
-const route = hostedRoute("/reader/mcp")!;
+const resource = "https://mcp.significanthobbies.com/calorie/mcp";
+const scope = "calorie.read";
+const route = hostedRoute("/calorie/mcp")!;
 const env = {
   AUTH0_ISSUER: issuer,
   AUTH0_OWNER_USER_ID: ownerId,
@@ -84,23 +84,23 @@ test("Auth0 issuer accepts only the free hosted Auth0 tenant domain", () => {
 test("federated Auth0 verification binds issuer, audience, Google subject, lifetime, and permission", async () => {
   const fixture = await signingFixture();
   const validToken = await fixture.token();
-  const request = new Request("https://reader-mcp.significanthobbies.com/reader/mcp", {
+  const request = new Request("https://calorie-mcp.significanthobbies.com/calorie/mcp", {
     headers: { Authorization: `Bearer ${validToken}` },
   });
   const grant = await verifyAuth0AccessToken(validToken, request, route, env, fixture.getKey);
   assert.deepEqual(grant, {
     subject: ownerId,
-    product: "reader",
+    product: "calorie",
     resource,
     scope,
   });
 
   const now = Math.floor(Date.now() / 1000);
   for (const overrides of [
-    { audience: "https://mcp.example/calorie/mcp" },
+    { audience: "https://mcp.example/anime-list/mcp" },
     { issuer: "https://other.us.auth0.com/" },
     { subject: "auth0|not-google" },
-    { permissions: ["calorie.read"] },
+    { permissions: ["anime-list.read"] },
     { expiresAt: now - 120 },
     { expiresAt: now + 7_200 },
   ] satisfies TokenOverrides[]) {
@@ -165,7 +165,7 @@ test("authorization classification never accepts malformed or cross-product bear
     fixture.getKey,
   );
   const crossProduct = await authorizeOAuthRequest(
-    new Request(resource, { headers: { Authorization: `Bearer ${await fixture.token({ permissions: ["calorie.read"] })}` } }),
+    new Request(resource, { headers: { Authorization: `Bearer ${await fixture.token({ permissions: ["anime-list.read"] })}` } }),
     route,
     env,
     fixture.getKey,
@@ -204,7 +204,7 @@ function authorizationServerMetadata(): Record<string, unknown> {
 
 test("protected resource metadata exposes one exact private route and Auth0 issuer", async () => {
   const response = await handleOAuthMetadataRequest(
-    new Request("https://mcp.example/.well-known/oauth-protected-resource/reader/mcp"),
+    new Request("https://mcp.example/.well-known/oauth-protected-resource/calorie/mcp"),
     env,
   );
   assert.ok(response);
@@ -215,7 +215,7 @@ test("protected resource metadata exposes one exact private route and Auth0 issu
     authorization_servers: [issuer],
     bearer_methods_supported: ["header"],
     scopes_supported: [scope],
-    resource_name: "reader read-only MCP",
+    resource_name: "calorie read-only MCP",
   });
 
   const publicRoute = await handleOAuthMetadataRequest(
@@ -224,6 +224,14 @@ test("protected resource metadata exposes one exact private route and Auth0 issu
   );
   assert.ok(publicRoute);
   assert.equal(publicRoute.status, 404);
+});
+
+test("retired Reader has no protected resource metadata on its former hostname", async () => {
+  const response = await handleOAuthMetadataRequest(
+    new Request("https://reader-mcp.significanthobbies.com/.well-known/oauth-protected-resource/reader/mcp"),
+    env,
+  );
+  assert.equal(response?.status, 404);
 });
 
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {
@@ -299,7 +307,7 @@ test("Worker entrypoint invokes the runtime fetch with its global receiver", asy
 
 test("public endpoint directory disables automatic newsletter capture", async () => {
   const response = await worker.fetch(
-    new Request("https://reader-mcp.significanthobbies.com/"),
+    new Request("https://calorie-mcp.significanthobbies.com/"),
     env as Env,
   );
   assert.equal(response.status, 200);
@@ -319,7 +327,7 @@ test("only the configured anonymous directory loads browser analytics", async ()
     APP_HEALTH_BROWSER_KEY: "pk_test_public_browser_key",
   } as HostedWorkerEnv;
   const root = await worker.fetch(
-    new Request("https://reader-mcp.significanthobbies.com/"),
+    new Request("https://calorie-mcp.significanthobbies.com/"),
     trackerEnv,
   );
   const html = await root.text();
@@ -333,10 +341,10 @@ test("only the configured anonymous directory loads browser analytics", async ()
   assert.match(policy, /script-src [^;]*https:\/\/health\.sassmaker\.com/u);
   assert.match(policy, /connect-src [^;]*https:\/\/ingest\.sassmaker\.com/u);
 
-  const health = await worker.fetch(new Request("https://reader-mcp.significanthobbies.com/health"), trackerEnv);
+  const health = await worker.fetch(new Request("https://calorie-mcp.significanthobbies.com/health"), trackerEnv);
   assert.doesNotMatch(await health.text(), /tracker\.js/u);
   const incomplete = await worker.fetch(
-    new Request("https://reader-mcp.significanthobbies.com/"),
+    new Request("https://calorie-mcp.significanthobbies.com/"),
     { ...trackerEnv, APP_HEALTH_BROWSER_KEY: "" },
   );
   assert.doesNotMatch(await incomplete.text(), /tracker\.js/u);
@@ -346,15 +354,15 @@ test("only the configured anonymous directory loads browser analytics", async ()
 test("OpenAI verification challenges are isolated by branded plugin hostname", async () => {
   const challengeEnv = {
     ...env,
-    OPENAI_CHALLENGE_READER: "reader-review-token",
     OPENAI_CHALLENGE_CALORIE: "calorie-review-token",
+    OPENAI_CHALLENGE_STARBOARD: "starboard-review-token",
   };
-  const reader = await worker.fetch(
-    new Request("https://reader-mcp.significanthobbies.com/.well-known/openai-apps-challenge"),
-    challengeEnv as HostedWorkerEnv,
-  );
   const calorie = await worker.fetch(
     new Request("https://calorie-mcp.significanthobbies.com/.well-known/openai-apps-challenge"),
+    challengeEnv as HostedWorkerEnv,
+  );
+  const starboard = await worker.fetch(
+    new Request("https://starboard-mcp.codevetter.com/.well-known/openai-apps-challenge"),
     challengeEnv as HostedWorkerEnv,
   );
   const absent = await worker.fetch(
@@ -362,11 +370,12 @@ test("OpenAI verification challenges are isolated by branded plugin hostname", a
     challengeEnv as HostedWorkerEnv,
   );
 
-  assert.equal(reader.status, 200);
-  assert.equal(await reader.text(), "reader-review-token");
+  assert.equal(calorie.status, 200);
   assert.equal(await calorie.text(), "calorie-review-token");
+  assert.equal(calorie.headers.get("cache-control"), "no-store");
+  assert.equal(starboard.status, 200);
+  assert.equal(await starboard.text(), "starboard-review-token");
   assert.equal(absent.status, 404);
-  assert.equal(reader.headers.get("cache-control"), "no-store");
 });
 
 
@@ -404,7 +413,7 @@ test("canonical Anchor discovery binds metadata to the client resource URL", asy
   assert.deepEqual(metadata.authorization_servers, [issuer]);
   assert.deepEqual(metadata.scopes_supported, ["anchor.read", "anchor.write"]);
   const foreignMetadata = await worker.fetch(new Request(
-    "https://mcp.significanthobbies.com/.well-known/oauth-protected-resource/reader/mcp",
+    "https://mcp.significanthobbies.com/.well-known/oauth-protected-resource/calorie/mcp",
   ), env as HostedWorkerEnv);
   assert.equal(foreignMetadata.status, 404);
 });

@@ -9,7 +9,6 @@ appropriate for the intended audience. Marketing pages alone do not qualify.
 
 | Product | Audience | Data source | Decision |
 |---|---|---|---|
-| Reader | Personal | Federated owner API with `reader.read` | Hosted and user-scoped |
 | Calorie | Personal | Federated owner API with `calorie.read` | Hosted and user-scoped; medication and weight history excluded |
 | My Anime List | Personal | Native MCP with `anime-list.read` | Hosted and user-scoped for watchlists |
 | Anime List | Public | Anonymous native catalog MCP | Prepared with six catalog/discovery tools; no personal data |

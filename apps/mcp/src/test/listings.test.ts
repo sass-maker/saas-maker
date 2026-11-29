@@ -22,10 +22,10 @@ interface Listing {
   terms: string;
 }
 
-test("all eleven listing packages are complete and independently verifiable", async () => {
+test("all ten listing packages are complete and independently verifiable", async () => {
   const path = new URL("../../docs/listings/plugins.json", import.meta.url);
   const manifest = JSON.parse(await readFile(path, "utf8")) as { plugins: Listing[] };
-  assert.equal(manifest.plugins.length, 11);
+  assert.equal(manifest.plugins.length, 10);
 
   const ids = new Set<string>();
   const hosts = new Set<string>();
@@ -74,7 +74,6 @@ test("listing support follows the owning product and shared gateway", async () =
   const path = new URL("../../docs/listings/plugins.json", import.meta.url);
   const manifest = JSON.parse(await readFile(path, "utf8")) as { plugins: Listing[] };
   assert.deepEqual(Object.fromEntries(manifest.plugins.map(({ id, support }) => [id, support])), {
-    reader: "https://github.com/Significant-Hobbies/reader/issues",
     calorie: "https://github.com/Significant-Hobbies/calorie/issues",
     "anime-list": "https://github.com/Significant-Hobbies/anime-list/issues",
     "anime-list-public": "https://github.com/Significant-Hobbies/anime-list/issues",

@@ -45,7 +45,6 @@ hosts; the planned-hostnames section below remains separate.
 
 | Product | Production MCP URL | ChatGPT auth | Upstream boundary |
 | --- | --- | --- | --- |
-| Reader | `https://reader-mcp.significanthobbies.com/reader/mcp` | OAuth, `reader.read` | Reader verifies the caller token and resolves its Auth0 subject to that user's account |
 | Calorie | `https://calorie-mcp.significanthobbies.com/calorie/mcp` | OAuth, `calorie.read` | Calorie verifies the caller token and resolves its Auth0 subject to that user's account |
 | My Anime List | `https://anime-mcp.significanthobbies.com/anime-list/mcp` | OAuth, `anime-list.read` and optional `anime-list.write` | Scoped catalog, library and discovery tools. Writes require both delegated scopes. |
 | Starboard | `https://starboard-mcp.codevetter.com/starboard/mcp` | None | Approved anonymous product APIs; live tool calls and pagination verified 2026-09-07 |
@@ -80,7 +79,7 @@ and branded endpoint hosts remain unchanged. The additional Anchor branded
 endpoint is `https://anchor-mcp.significanthobbies.com/anchor/mcp`.
 
 Setline remains available only on the compatibility endpoint and is not one of
-the eleven listing packages. It retains the existing owner-only token bridge
+the ten listing packages. It retains the existing owner-only token bridge
 until its separate account boundary is ready.
 
 Research Papers' local corpus search, detail, similarity, RAG, PDFs, and ingest
@@ -94,7 +93,7 @@ access/refresh tokens, rotation, and revocation. The Worker is an OAuth
 resource server: it publishes route-specific protected-resource metadata,
 proxies Auth0 authorization-server discovery for older clients, validates
 Auth0 JWTs with `jose` against Auth0's remote JWKS, and forwards only a verified
-Reader, Calorie, Anime List, SWE Interview Prep, or Anchor caller token to that matching
+Calorie, Anime List, SWE Interview Prep, or Anchor caller token to that matching
 product.
 
 Every federated private request must have the exact Auth0 issuer, the route's
@@ -145,7 +144,6 @@ and every other hosted product must not be added to Codex.
 | Product | Source | Protocol | Auth/config | Client |
 | --- | --- | --- | --- | --- |
 | CodeVetter | Sidecar/database verified | STDIO implementation ready | In-app repository consent pending | Codex registration pending |
-| Reader | Federated account API and tests live | Branded gateway route live | Canonical Auth0 API/grant verified | OpenAI portal draft/submission pending |
 | Calorie | Federated account API and tests live | Branded gateway route live | Canonical Auth0 API/grant verified | OpenAI portal draft/submission pending |
 | Setline | API projection ready | Live Worker route; OAuth metadata verified | Auth0 API/grant ready; owner account/token pending, route fails closed | ChatGPT app deferred |
 | My Anime List | Federated native MCP and tests live | Branded token-forwarding proxy live | Canonical Auth0 API/grant verified | OpenAI portal draft/submission pending |
@@ -159,10 +157,8 @@ and every other hosted product must not be added to Codex.
 | SaaS Maker | Public agent projection live | Gateway route implemented; not deployed | No auth | Activation pending |
 | Drank | Public validated lookup live | Gateway route implemented; not deployed | No auth | Activation pending |
 
-No OAuth KV is required. The existing workers.dev gateway remains active. The
-three federated product releases and seven branded custom domains are live from
-reviewed, green `main` revisions. Credential-free OAuth activation and
-representative public live calls pass. OpenAI portal drafts, per-draft domain
+No OAuth KV is required. Deployment evidence for each federated connection is
+listed above. OpenAI portal drafts, per-draft domain
 challenge secrets, reviewer-account fixtures, retained ChatGPT evaluations,
 review, and publication remain; Setline is not part of this publication.
 
@@ -222,8 +218,8 @@ STDIO entrypoints remain for source diagnostics and rollback, but are not
 registered in Codex:
 
 ```bash
-pnpm doctor -- reader
-pnpm start:reader
+pnpm doctor -- calorie
+pnpm start:calorie
 ```
 
 Generated binding types come from `wrangler types`; rerun
@@ -232,10 +228,9 @@ Generated binding types come from `wrangler types`; rerun
 ## Production monitoring
 
 `pnpm monitor:production` runs the credential-free production contract suite.
-Once the prepared routes are activated, it verifies all eleven health and
-hostname-isolation boundaries; public MCP
-initialization, read-only tool catalogs, representative bounded reads, and
-mutation rejection. Collection tools additionally verify non-overlapping
+It checks health and hostname isolation for each monitored route. Public routes
+also verify MCP initialization, read-only tool catalogs, representative bounded
+reads, and mutation rejection. Collection tools additionally verify non-overlapping
 first, middle, and terminal pages with one stable exact total and valid
 continuation state. Private routes verify OAuth challenges and metadata. Anime List also runs a
 credential-free, one-result read against its native MCP catalog so healthy OAuth
@@ -246,8 +241,8 @@ item counts, scopes, resource identifiers, and timestamps. It never retains
 bearers or source record bodies.
 
 Manual authenticated acceptance can pass short-lived bearer headers through
-`runProductionMonitor({ personalAuthorizations })`. When supplied, Reader,
-Calorie, and Anime List each receive the same three-page pagination check; the
+`runProductionMonitor({ personalAuthorizations })`. When supplied,
+Calorie and Anime List each receive the same three-page pagination check; the
 headers and source records are never copied into the receipt. The manual
 workflow remains credential-free.
 
@@ -309,9 +304,8 @@ pnpm eval:submission:public -- --output public-submission-evals.json
 With all eight anonymous listings active, this protocol suite proves 64 public
 server cases. It deliberately reports
 `private_authenticated_evaluations` and `chatgpt_model_behavior` as manual
-gates: the three OAuth plugins still require owner and non-owner browser sign-in,
-and all eleven prompt-level packages must still be exercised in ChatGPT before
-submission.
+gates: OAuth plugins still require owner and non-owner browser sign-in, and each
+listing must be exercised in ChatGPT before submission.
 
 ## Activation and revocation
 
@@ -328,7 +322,7 @@ submission.
    and Setline owner user ID as Worker bindings without exposing their values.
    Run the pre-deployment activation verifier and retain only its
    credential-free JSON result.
-3. Deploy the three product verifiers first, then run the Fleet deployment and
+3. Deploy the product verifiers first, then run the Fleet deployment and
    zero-cost guards and deploy the exact reviewed gateway Git SHA through the
    manual path.
 4. Verify product-scoped OAuth discovery, consent, refresh/revocation, product

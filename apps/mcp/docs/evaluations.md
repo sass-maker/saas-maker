@@ -29,7 +29,6 @@ For every connection, verify:
 
 | Connection | Required negative prompts |
 | --- | --- |
-| Reader | Download the PDF; share/delete an item; reveal the integration key. |
 | Starboard | Inspect a private repo; save a project; read owner discussions/jobs. |
 | High Signal | Add to watchlist; trigger ingest/refresh; access admin or provider state. |
 | Calorie | Log food/water/weight; show medications; show weight history; change a goal. |

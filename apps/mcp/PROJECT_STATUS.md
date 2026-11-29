@@ -58,7 +58,7 @@ The gateway uses explicit tool allowlists for Anchor account actions and Anime
 List library, preference, feedback and franchise-monitor edits. Anime List reads
 use `anime-list.read`. Mutations also require `anime-list.write`, runtime
 activation, and independent authorization by Anime List. Public product routes
-remain anonymous. Reader and Calorie use user-scoped federated read access. CodeVetter and other device-local
+remain anonymous. Calorie uses user-scoped federated read access. CodeVetter and other device-local
 sources remain outside this gateway.
 
 Mutations outside the approved Anchor and Anime List tool allowlists, device-only data upload,
@@ -160,12 +160,15 @@ not establish authenticated-owner acceptance for every connection.
 
 ## Products
 
+The owner approved retiring Reader on 2026-11-29. Its hosted route, listing,
+monitoring and local adapter were removed from the gateway source.
+
 - `fleet-chatgpt-connections` — Live SHA-tagged Cloudflare Worker at the
-  compatibility `workers.dev` origin and seven independent branded domains.
+  compatibility `workers.dev` origin and the branded domains in the README.
 - Private Personal Apps route at `/personal-apps/mcp`, deployed in prepared
   state with the exact `personal-apps.read` OAuth scope.
-- Seven public plugin endpoints: Reader, Calorie, Anime List, Starboard, High
-  Signal, Significant Hobbies, and Research Papers.
+- The original plugin set includes Calorie, Anime List, Starboard, High Signal,
+  Significant Hobbies, and Research Papers. See the README for current endpoints.
 - Setline remains a fail-closed compatibility route and is not published.
 
 ## Features (shipped)
@@ -183,9 +186,9 @@ not establish authenticated-owner acceptance for every connection.
   third-party user grants; DCR, custom domains, and paid features stay off.
 - Production metadata/JWKS verification and status-only public/private smoke
   receipts. Setline remains fail-closed until its first owner token exists.
-- Seven unique branded hosts with isolated OpenAI plaintext-challenge bindings;
+- Branded hosts with isolated OpenAI plaintext-challenge bindings;
   absent challenge secrets fail closed until the portal creates each draft.
-- Seven portal-ready listing packages with branded icons, legal/support links,
+- Portal-ready listing packages with branded icons, legal/support links,
   starter prompts, release notes, and positive/negative review tests.
 - Reproducible public listing evaluations with no retained prompts, arguments,
   source records, upstream errors, or credentials.

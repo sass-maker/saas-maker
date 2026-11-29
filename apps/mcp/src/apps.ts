@@ -11,7 +11,6 @@ import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./san
 import { ConnectionError } from "./errors.js";
 
 export type AppId =
-  | "reader"
   | "starboard"
   | "high-signal"
   | "techdata"
@@ -357,55 +356,6 @@ export function normalizeToolResult(options: {
       page.some((item) => sanitizationTruncated(item)),
   };
 }
-
-const reader: AppDefinition = {
-  id: "reader",
-  name: "Reader",
-  serverName: "fleet-reader-readonly",
-  baseUrl: "https://read.significanthobbies.com",
-  baseUrlEnv: "READER_API_URL",
-  tokenEnv: "READER_MCP_TOKEN",
-  tokenPrefix: "rdr_",
-  instructions:
-    "Search and retrieve saved links from the signed-in Reader inbox. The connection is read-only and fetching a link leaves its read state unchanged.",
-  operations: {
-    search: {
-      auth: true,
-      path: (a) =>
-        queryPath("/api/mcp/reading", {
-          q: a.q,
-          status: a.status ?? "all",
-          limit: a.limit,
-          offset: a.offset,
-        }),
-    },
-    item: { auth: true, path: (a) => `/api/mcp/reading/${encodeURIComponent(String(a.id))}` },
-  },
-  tools: {
-    search_saved_reading: {
-      title: "Search saved reading",
-      description: "Search saved links by title or URL. Omit the query to list links. Defaults to all read states.",
-      inputSchema: {
-        q: optionalQuery,
-        status: z.enum(["all", "unread", "read"]).optional(),
-        limit: commonLimitInput.describe("Maximum links to return. Reader pages contain at most 20 links."),
-        offset: commonOffsetInput,
-      },
-      operation: "search",
-      mode: "owner-api",
-      collectionKeys: ["items", "articles"],
-      requireCollection: true,
-    },
-    get_saved_item: {
-      title: "Get saved item",
-      description: "Retrieve one owned Reader item by an identifier returned from search.",
-      inputSchema: { id: stableId },
-      operation: "item",
-      mode: "owner-api",
-      detail: true,
-    },
-  },
-};
 
 const starboard: AppDefinition = {
   id: "starboard",
@@ -1254,7 +1204,6 @@ const drank: AppDefinition = {
 };
 
 export const APP_DEFINITIONS: Record<AppId, AppDefinition> = {
-  reader,
   starboard,
   "high-signal": highSignal,
   techdata: techdataFood,
