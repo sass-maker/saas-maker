@@ -165,20 +165,20 @@ test("production monitor retains only redacted contract evidence", async () => {
     now: () => new Date("2026-08-12T00:00:00.000Z"),
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 80, failed: 0, skipped: 0, total: 80 });
+  assert.deepEqual(receipt.summary, { passed: 75, failed: 0, skipped: 0, total: 75 });
   assert.equal(receipt.checkedAt, "2026-08-12T00:00:00.000Z");
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("must-never-enter-receipt"), false);
   assert.equal(serialized.includes("password"), false);
   assert.equal(receipt.checks.filter(({ id }) => id === "representative-read").length, 8);
   assert.equal(receipt.checks.filter(({ id }) => id === "pagination").length, 7);
-  assert.equal(receipt.checks.filter(({ id }) => id === "oauth-resource").length, 4);
-  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 12);
+  assert.equal(receipt.checks.filter(({ id }) => id === "oauth-resource").length, 3);
+  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 11);
 });
 
 test("production monitor excludes prepared routes until activation", async () => {
   const receipt = await runProductionMonitor({ fetchImpl: productionFetch });
-  assert.deepEqual(receipt.summary, { passed: 60, failed: 0, skipped: 0, total: 60 });
+  assert.deepEqual(receipt.summary, { passed: 55, failed: 0, skipped: 0, total: 55 });
   assert.deepEqual(
     receipt.checks.filter(({ plugin }) => plugin === "saas-maker").map(({ id, status }) => [id, status]),
     [
@@ -190,22 +190,21 @@ test("production monitor excludes prepared routes until activation", async () =>
   );
   assert.equal(receipt.checks.filter(({ id }) => id === "representative-read").length, 5);
   assert.equal(receipt.checks.filter(({ id }) => id === "pagination").length, 5);
-  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 9);
-  assert.equal(receipt.checks.filter(({ id }) => id === "oauth-resource").length, 4);
+  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 8);
+  assert.equal(receipt.checks.filter(({ id }) => id === "oauth-resource").length, 3);
 });
 
 test("production monitor can verify private collection pagination without retaining bearers", async () => {
   const receipt = await runProductionMonitor({
     fetchImpl: productionFetch,
     personalAuthorizations: {
-      reader: "Bearer reader-private-monitor-secret",
       calorie: "Bearer calorie-private-monitor-secret",
       "anime-list": "Bearer anime-private-monitor-secret",
     },
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 63, failed: 0, skipped: 0, total: 63 });
-  assert.equal(receipt.checks.filter(({ id }) => id === "authenticated-pagination").length, 3);
+  assert.deepEqual(receipt.summary, { passed: 57, failed: 0, skipped: 0, total: 57 });
+  assert.equal(receipt.checks.filter(({ id }) => id === "authenticated-pagination").length, 2);
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("private-monitor-secret"), false);
   assert.equal(serialized.includes("Bearer"), false);
@@ -358,7 +357,7 @@ test("a live dataset too small for three pages skips pagination instead of faili
     skipReason: "pagination_dataset_too_small",
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 59, failed: 0, skipped: 1, total: 60 });
+  assert.deepEqual(receipt.summary, { passed: 54, failed: 0, skipped: 1, total: 55 });
 });
 
 test("an empty live dataset skips pagination instead of failing", async () => {

@@ -19,7 +19,6 @@
     "monitor:production": "pnpm run build && node dist/run-monitor.js",
     "eval:submission:public": "pnpm run build && node dist/run-submission-evals.js",
     "verify:activation": "pnpm run build && node dist/verify-activation.js",
-    "start:reader": "node dist/entrypoints/reader.js",
     "start:starboard": "node dist/entrypoints/starboard.js",
     "start:high-signal": "node dist/entrypoints/high-signal.js",
     "start:calorie": "node dist/entrypoints/calorie.js",

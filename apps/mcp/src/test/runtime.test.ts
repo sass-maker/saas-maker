@@ -102,8 +102,8 @@ test("read client uses GET, applies bounded retry, and never exposes its token",
     { list: { auth: true, path: () => "/api/items" } },
     {
       baseUrl: "https://example.com",
-      token: "rdr_example-token",
-      tokenPrefix: "rdr_",
+      token: "calorie_read_example-token",
+      tokenPrefix: "calorie_read_",
       fetchImpl,
     },
   );
@@ -113,8 +113,8 @@ test("read client uses GET, applies bounded retry, and never exposes its token",
   assert.equal(calls.length, 2);
   assert.deepEqual(calls.map((call) => call.method), ["GET", "GET"]);
   assert.equal(calls.every((call) => call.redirect === "manual"), true);
-  assert.equal(calls.every((call) => call.authorization === "Bearer rdr_example-token"), true);
-  assert.equal(JSON.stringify(payload).includes("rdr_example-token"), false);
+  assert.equal(calls.every((call) => call.authorization === "Bearer calorie_read_example-token"), true);
+  assert.equal(JSON.stringify(payload).includes("calorie_read_example-token"), false);
 });
 
 test("read client stops an unbounded chunked response before buffering it", async () => {
@@ -325,13 +325,6 @@ test("operation routes stay on their verified surfaces", () => {
     "/data/daily?date=2026-08-24",
   );
   assert.equal(evidence.path({ slug: "daily-signal" }), "/signals/daily-signal/evidence");
-  const readerSearch = APP_DEFINITIONS.reader.operations.search!.path({
-    q: "paper",
-    status: "unread",
-    limit: 10,
-    offset: 0,
-  });
-  assert.equal(new URL(readerSearch, "https://reader.example").searchParams.get("status"), "unread");
   assert.equal(APP_DEFINITIONS["swe-interview-prep"].operations.curriculum!.path({}), "/curriculum/catalog.json");
   assert.equal(APP_DEFINITIONS["swe-interview-prep"].operations.daily!.path({}), "/api/mcp/daily");
   assert.equal(APP_DEFINITIONS["swe-interview-prep"].operations.daily!.auth, true);

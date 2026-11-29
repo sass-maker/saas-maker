@@ -58,7 +58,7 @@ The gateway uses explicit tool allowlists for Anchor account actions and Anime
 List library, preference, feedback and franchise-monitor edits. Anime List reads
 use `anime-list.read`. Mutations also require `anime-list.write`, runtime
 activation, and independent authorization by Anime List. Public product routes
-remain anonymous. Reader and Calorie use user-scoped federated read access. CodeVetter and other device-local
+remain anonymous. Calorie uses user-scoped federated read access. CodeVetter and other device-local
 sources remain outside this gateway.
 
 Mutations outside the approved Anchor and Anime List tool allowlists, device-only data upload,
@@ -109,7 +109,7 @@ not establish authenticated-owner acceptance for every connection.
 
 - 2026-09-11 — Called all seven installed consumer connections directly.
   High Signal, Research Papers, Significant Hobbies and Starboard returned
-  successful read-only responses. Reader, Calorie and Anime List returned
+  successful read-only responses. Calorie and Anime List returned
   `UNAUTHORIZED` with `oauth_token_invalid_grant`, requiring reauthentication
   of their saved app grants before owner-data reads can be verified. This is
   a fresh consumer-session result, not evidence of an upstream product failure.
@@ -153,19 +153,22 @@ not establish authenticated-owner acceptance for every connection.
 - 2026-08-11 — Released the SHA-tagged gateway, verified all OAuth/resource
   metadata, initialized all eight routes, and completed representative public
   tool calls without retaining record bodies.
-- 2026-08-11 — Released Reader, Calorie, and Anime List federated verifiers;
+- 2026-08-11 — Released the Calorie and Anime List federated verifiers;
   attached seven independent branded custom domains; published seven complete
   OpenAI listing packages; and passed branded OAuth plus live read-only,
   host-isolation, and mutation-absence checks.
 
 ## Products
 
+The owner approved retiring Reader on 2026-11-29. Its hosted route, listing,
+monitoring and local adapter were removed from the gateway source.
+
 - `fleet-chatgpt-connections` — Live SHA-tagged Cloudflare Worker at the
   compatibility `workers.dev` origin and seven independent branded domains.
 - Private Personal Apps route at `/personal-apps/mcp`, deployed in prepared
   state with the exact `personal-apps.read` OAuth scope.
-- Seven public plugin endpoints: Reader, Calorie, Anime List, Starboard, High
-  Signal, Significant Hobbies, and Research Papers.
+- The original plugin set includes Calorie, Anime List, Starboard, High Signal,
+  Significant Hobbies, and Research Papers. See the README for current endpoints.
 - Setline remains a fail-closed compatibility route and is not published.
 
 ## Features (shipped)

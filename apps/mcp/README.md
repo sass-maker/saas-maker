@@ -45,7 +45,6 @@ hosts; the planned-hostnames section below remains separate.
 
 | Product | Production MCP URL | ChatGPT auth | Upstream boundary |
 | --- | --- | --- | --- |
-| Reader | `https://reader-mcp.significanthobbies.com/reader/mcp` | OAuth, `reader.read` | Reader verifies the caller token and resolves its Auth0 subject to that user's account |
 | Calorie | `https://calorie-mcp.significanthobbies.com/calorie/mcp` | OAuth, `calorie.read` | Calorie verifies the caller token and resolves its Auth0 subject to that user's account |
 | My Anime List | `https://anime-mcp.significanthobbies.com/anime-list/mcp` | OAuth, `anime-list.read` and optional `anime-list.write` | Scoped catalog, library and discovery tools. Writes require both delegated scopes. |
 | Starboard | `https://starboard-mcp.codevetter.com/starboard/mcp` | None | Approved anonymous product APIs; live tool calls and pagination verified 2026-09-07 |
@@ -94,7 +93,7 @@ access/refresh tokens, rotation, and revocation. The Worker is an OAuth
 resource server: it publishes route-specific protected-resource metadata,
 proxies Auth0 authorization-server discovery for older clients, validates
 Auth0 JWTs with `jose` against Auth0's remote JWKS, and forwards only a verified
-Reader, Calorie, Anime List, SWE Interview Prep, or Anchor caller token to that matching
+Calorie, Anime List, SWE Interview Prep, or Anchor caller token to that matching
 product.
 
 Every federated private request must have the exact Auth0 issuer, the route's
@@ -145,7 +144,6 @@ and every other hosted product must not be added to Codex.
 | Product | Source | Protocol | Auth/config | Client |
 | --- | --- | --- | --- | --- |
 | CodeVetter | Sidecar/database verified | STDIO implementation ready | In-app repository consent pending | Codex registration pending |
-| Reader | Federated account API and tests live | Branded gateway route live | Canonical Auth0 API/grant verified | OpenAI portal draft/submission pending |
 | Calorie | Federated account API and tests live | Branded gateway route live | Canonical Auth0 API/grant verified | OpenAI portal draft/submission pending |
 | Setline | API projection ready | Live Worker route; OAuth metadata verified | Auth0 API/grant ready; owner account/token pending, route fails closed | ChatGPT app deferred |
 | My Anime List | Federated native MCP and tests live | Branded token-forwarding proxy live | Canonical Auth0 API/grant verified | OpenAI portal draft/submission pending |
@@ -222,8 +220,8 @@ STDIO entrypoints remain for source diagnostics and rollback, but are not
 registered in Codex:
 
 ```bash
-pnpm doctor -- reader
-pnpm start:reader
+pnpm doctor -- calorie
+pnpm start:calorie
 ```
 
 Generated binding types come from `wrangler types`; rerun
@@ -246,8 +244,8 @@ item counts, scopes, resource identifiers, and timestamps. It never retains
 bearers or source record bodies.
 
 Manual authenticated acceptance can pass short-lived bearer headers through
-`runProductionMonitor({ personalAuthorizations })`. When supplied, Reader,
-Calorie, and Anime List each receive the same three-page pagination check; the
+`runProductionMonitor({ personalAuthorizations })`. When supplied,
+Calorie and Anime List each receive the same three-page pagination check; the
 headers and source records are never copied into the receipt. The manual
 workflow remains credential-free.
 

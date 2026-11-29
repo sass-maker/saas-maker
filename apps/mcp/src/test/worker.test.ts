@@ -174,7 +174,6 @@ const routeFetch: typeof fetch = async (input, init) => {
 test("hosted route registry is fixed and public Research Papers exposes only exports", () => {
   assert.deepEqual(Object.keys(HOSTED_ROUTES), [
     "/anchor/mcp",
-    "/reader/mcp",
     "/calorie/mcp",
     "/setline/mcp",
     "/personal-apps/mcp",
@@ -246,10 +245,19 @@ for (const [path, route] of Object.entries(HOSTED_ROUTES)) {
   });
 }
 
+test("the retired Reader MCP route returns 404", async () => {
+  const noUpstream: typeof fetch = async () => { throw new Error("Retired routes must not reach upstream"); };
+  for (const hostname of ["mcp.significanthobbies.com", "reader-mcp.significanthobbies.com"]) {
+    const endpoint = new Request("https://" + hostname + "/reader/mcp", requestFor("/reader/mcp", initializeRequest()));
+    const mcp = await handleHostedRequest(endpoint, noUpstream);
+    assert.equal(mcp.status, 404, hostname);
+  }
+});
+
 test("private routes reject direct product PATs and emit an OAuth challenge", async () => {
   let called = false;
   const response = await handleHostedRequest(
-    requestFor("/reader/mcp", initializeRequest(), { authorization: "Bearer rdr_direct-pat" }),
+    requestFor("/calorie/mcp", initializeRequest(), { authorization: "Bearer calorie_read_direct-pat" }),
     async () => {
       called = true;
       return Response.json({ items: [] });
@@ -258,26 +266,26 @@ test("private routes reject direct product PATs and emit an OAuth challenge", as
   assert.equal(response.status, 401);
   assert.equal(called, false);
   const challenge = response.headers.get("www-authenticate") ?? "";
-  assert.match(challenge, /oauth-protected-resource\/reader\/mcp/u);
-  assert.match(challenge, /scope="reader\.read"/u);
-  assert.equal(challenge.includes("rdr_direct-pat"), false);
+  assert.match(challenge, /oauth-protected-resource\/calorie\/mcp/u);
+  assert.match(challenge, /scope="calorie\.read"/u);
+  assert.equal(challenge.includes("calorie_read_direct-pat"), false);
 });
 
 test("OAuth grants are bound to one exact product, scope, and resource", async () => {
   const wrongProduct = await handleHostedRequest(
-    requestFor("/reader/mcp", initializeRequest()),
+    requestFor("/calorie/mcp", initializeRequest()),
     routeFetch,
-    authorizationFor("/reader/mcp", { product: "calorie" }),
+    authorizationFor("/calorie/mcp", { product: "anime-list" }),
   );
   const wrongScope = await handleHostedRequest(
-    requestFor("/reader/mcp", initializeRequest()),
+    requestFor("/calorie/mcp", initializeRequest()),
     routeFetch,
-    authorizationFor("/reader/mcp", { scope: "calorie.read" }),
+    authorizationFor("/calorie/mcp", { scope: "anime-list.read" }),
   );
   const wrongResource = await handleHostedRequest(
-    requestFor("/reader/mcp", initializeRequest()),
+    requestFor("/calorie/mcp", initializeRequest()),
     routeFetch,
-    authorizationFor("/reader/mcp", { resource: "https://mcp.example/calorie/mcp" }),
+    authorizationFor("/calorie/mcp", { resource: "https://mcp.example/anime-list/mcp" }),
   );
   assert.deepEqual([wrongProduct.status, wrongScope.status, wrongResource.status], [401, 401, 401]);
 });
@@ -300,104 +308,37 @@ test("an unavailable owner-token product credential fails closed before upstream
   assert.match(JSON.stringify(await json(response)), /temporarily unavailable/u);
 });
 
-test("private OAuth tokens remain isolated under concurrent calls and propagate end to end", async () => {
-  const seen: Array<{ authorization: string | null; url: string }> = [];
-  const fetchImpl: typeof fetch = async (input, init) => {
+test("private OAuth tokens remain isolated under concurrent account calls", async () => {
+  const path = "/calorie/mcp";
+  const seen: Array<string | null> = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
     const authorization = new Headers(init?.headers).get("authorization");
-    const url = String(input);
-    seen.push({ authorization, url });
+    seen.push(authorization);
     await Promise.resolve();
-    return Response.json({
-      items: [{ title: authorization?.includes("readerHeader") ? "reader-result" : "calorie-result" }],
-    });
+    const title = authorization?.includes("firstHeader") ? "first-result" : "second-result";
+    return Response.json({ items: [{ title }] });
   };
-  const readerCall = {
-    jsonrpc: "2.0", id: 3, method: "tools/call",
-    params: { name: "search_saved_reading", arguments: { q: "safe", limit: 1, offset: 0 } },
-  };
-  const calorieCall = {
-    jsonrpc: "2.0", id: 4, method: "tools/call",
-    params: { name: "search_saved_foods", arguments: { q: "safe", status: "active", limit: 1, offset: 0 } },
-  };
-  const [reader, calorie] = await Promise.all([
-    handleHostedRequest(
-      requestFor("/reader/mcp", readerCall, { authorization: "Bearer oauth-reader" }),
-      fetchImpl,
-      authorizationFor("/reader/mcp"),
-    ),
-    handleHostedRequest(
-      requestFor("/calorie/mcp", calorieCall, { authorization: "Bearer oauth-calorie" }),
-      fetchImpl,
-      authorizationFor("/calorie/mcp"),
-    ),
-  ]);
-  const bodies = [JSON.stringify(await json(reader)), JSON.stringify(await json(calorie))];
-  assert.deepEqual(new Set(seen.map((item) => item.authorization)), new Set([
-    "Bearer readerHeader.oauthPayload.oauthSignature",
-    "Bearer calorieHeader.oauthPayload.oauthSignature",
-  ]));
-  assert.equal(bodies[0]!.includes("reader-result"), true);
-  assert.equal(bodies[0]!.includes("calorie-result"), false);
-  assert.equal(bodies[1]!.includes("calorie-result"), true);
-  assert.equal(bodies[1]!.includes("reader-result"), false);
-  assert.equal(bodies.some((body) => body.includes("oauthPayload") || body.includes("oauth-")), false);
-});
-
-test("Reader advertises saved-link search and fetch and pages across read states", async () => {
-  const path = "/reader/mcp";
-  const authorization = authorizationFor(path);
-  const seen: URL[] = [];
-  const items = [
-    { id: "unread-one", status: "unread" },
-    { id: "read-one", status: "read" },
-    { id: "read-two", status: "read" },
-  ];
-  const fetchImpl: typeof fetch = async (input) => {
-    const url = new URL(String(input));
-    seen.push(url);
-    const status = url.searchParams.get("status");
-    const offset = Number(url.searchParams.get("offset") ?? 0);
-    const matching = items.filter((item) => status === "all" || item.status === status);
-    return Response.json({ items: matching.slice(offset), total: matching.length, nextOffset: null });
-  };
-
-  const listing = await handleHostedRequest(
-    requestFor(path, { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
-    fetchImpl,
-    authorization,
-  );
-  const tools = ((await json(listing)).result as {
-    tools: Array<{ name: string; inputSchema: { properties: Record<string, unknown> } }>;
-  }).tools;
-  assert.deepEqual(tools.map((tool) => tool.name).sort(), ["get_saved_item", "search_saved_reading"]);
-  const search = tools.find((tool) => tool.name === "search_saved_reading")!;
-  assert.deepEqual(Object.keys(search.inputSchema.properties).sort(), ["limit", "offset", "q", "status"]);
-
-  const searchPage = async (args: Record<string, unknown>) => {
-    const response = await handleHostedRequest(
+  const call = (account: string) => {
+    const token = account + "Header.oauthPayload.oauthSignature";
+    return handleHostedRequest(
       requestFor(path, {
-        jsonrpc: "2.0", id: 2, method: "tools/call",
-        params: { name: "search_saved_reading", arguments: args },
-      }),
+        jsonrpc: "2.0", id: 3, method: "tools/call",
+        params: { name: "search_saved_foods", arguments: { q: "safe", status: "active", limit: 1, offset: 0 } },
+      }, { authorization: "Bearer " + token }),
       fetchImpl,
-      authorization,
+      { ...authorizationFor(path, { subject: "google-oauth2|" + account }), upstreamToken: token },
     );
-    const result = (await json(response)).result as { structuredContent: Record<string, unknown> };
-    return result.structuredContent;
   };
-
-  const first = await searchPage({ q: "safe", limit: 1 });
-  assert.deepEqual(first.items, [items[0]]);
-  assert.equal(first.nextOffset, 1);
-  const second = await searchPage({ q: "safe", limit: 1, offset: 1 });
-  assert.deepEqual(second.items, [items[1]]);
-  assert.equal(second.nextOffset, 2);
-  const read = await searchPage({ status: "read" });
-  assert.deepEqual(read.items, items.slice(1));
-  assert.equal(read.nextOffset, null);
-  assert.deepEqual(seen.map((url) => url.pathname), Array(3).fill("/api/mcp/reading"));
-  assert.deepEqual(seen.map((url) => url.searchParams.get("status")), ["all", "all", "read"]);
-  assert.deepEqual(seen.map((url) => url.searchParams.get("q")), ["safe", "safe", null]);
+  const responses = await Promise.all([call("first"), call("second")]);
+  const [first, second] = await Promise.all(responses.map(async (response) => JSON.stringify(await json(response))));
+  assert.deepEqual(new Set(seen), new Set([
+    "Bearer firstHeader.oauthPayload.oauthSignature",
+    "Bearer secondHeader.oauthPayload.oauthSignature",
+  ]));
+  assert.match(first!, /first-result/u);
+  assert.doesNotMatch(first!, /second-result|oauthPayload/u);
+  assert.match(second!, /second-result/u);
+  assert.doesNotMatch(second!, /first-result|oauthPayload/u);
 });
 
 test("SWE Interview Prep proxies its native learning server and gates writes on activation", async () => {
@@ -598,12 +539,12 @@ test("canonical Anchor hostname exposes only the Anchor route", async () => {
 });
 
 test("Studio landing preserves endpoint cards and adds bundled footer navigation", async () => {
-  const response = await handleHostedRequest(new Request("https://reader-mcp.significanthobbies.com/"));
+  const response = await handleHostedRequest(new Request("https://calorie-mcp.significanthobbies.com/"));
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.match(html, /<studio-footer data-mode="dark">/u);
   assert.match(html, /<footer data-fleet-footer="studio" data-catalog-id="chatgpt-connections"/u);
-  assert.match(html, /src="https:\/\/reader-mcp\.significanthobbies\.com\/footer-art\/chatgpt-connections\.webp"/u);
+  assert.match(html, /src="https:\/\/calorie-mcp\.significanthobbies\.com\/footer-art\/chatgpt-connections\.webp"/u);
   assert.match(html, /<link rel="stylesheet" href="\/footer.css">/u);
   assert.match(html, /<script type="module" src="\/footer.js"><\/script>/u);
   assert.doesNotMatch(html, /fleet-footer-extension|sassmaker\.com\/project-strip\.js|ai-chat-footer\.js|data-subscribe/u);
@@ -647,7 +588,7 @@ for (const [name, contentType] of [
 
 test("Connections original art route serves the approved WebP bytes with safe headers", async () => {
   const response = await handleHostedRequest(
-    new Request("https://reader-mcp.significanthobbies.com/footer-art/chatgpt-connections.webp"),
+    new Request("https://calorie-mcp.significanthobbies.com/footer-art/chatgpt-connections.webp"),
   );
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("content-type"), "image/webp");
@@ -660,7 +601,7 @@ test("Connections original art route serves the approved WebP bytes with safe he
   );
 
   const head = await handleHostedRequest(
-    new Request("https://reader-mcp.significanthobbies.com/footer-art/chatgpt-connections.webp", { method: "HEAD" }),
+    new Request("https://calorie-mcp.significanthobbies.com/footer-art/chatgpt-connections.webp", { method: "HEAD" }),
   );
   assert.equal(head.status, 200);
   assert.equal(head.headers.get("content-length"), "176184");
@@ -681,7 +622,7 @@ test("Precise local font assets include exact source bytes, licenses, and proven
   for (const [name, contentType, sha256] of expected) {
     const path = `/fonts/fleet-footer-precise-v1/${name}`;
     const response = await handleHostedRequest(
-      new Request(`https://reader-mcp.significanthobbies.com${path}`),
+      new Request(`https://calorie-mcp.significanthobbies.com${path}`),
     );
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get("content-type")?.split(";", 1)[0], contentType, path);
@@ -695,18 +636,18 @@ test("Precise local font assets include exact source bytes, licenses, and proven
   }
 
   const head = await handleHostedRequest(
-    new Request("https://reader-mcp.significanthobbies.com/fonts/fleet-footer-precise-v1/geist.woff2", { method: "HEAD" }),
+    new Request("https://calorie-mcp.significanthobbies.com/fonts/fleet-footer-precise-v1/geist.woff2", { method: "HEAD" }),
   );
   assert.equal(head.status, 200);
   assert.equal(head.headers.get("content-length"), "29400");
   assert.equal(await head.text(), "");
 
   const unknown = await handleHostedRequest(
-    new Request("https://reader-mcp.significanthobbies.com/fonts/fleet-footer-precise-v1/other.woff2"),
+    new Request("https://calorie-mcp.significanthobbies.com/fonts/fleet-footer-precise-v1/other.woff2"),
   );
   assert.equal(unknown.status, 404);
   const post = await handleHostedRequest(
-    new Request("https://reader-mcp.significanthobbies.com/fonts/fleet-footer-precise-v1/geist.woff2", { method: "POST" }),
+    new Request("https://calorie-mcp.significanthobbies.com/fonts/fleet-footer-precise-v1/geist.woff2", { method: "POST" }),
   );
   assert.equal(post.status, 405);
   assert.equal(post.headers.get("allow"), "GET, HEAD");
@@ -911,7 +852,7 @@ test("prepared write connections require explicit runtime activation", async () 
     assert.equal(response.headers.get("cache-control"), "no-store");
   }
   assert.equal(calls, 0);
-  const readOnly = await handleProductionRequest(requestFor("/reader/mcp", initializeRequest()), routeFetch, authorizationFor("/reader/mcp"));
+  const readOnly = await handleProductionRequest(requestFor("/calorie/mcp", initializeRequest()), routeFetch, authorizationFor("/calorie/mcp"));
   assert.equal(readOnly.status, 200);
 });
 

@@ -52,7 +52,6 @@ const PAGINATION_CALLS: Readonly<Record<string, PaginationCall>> = Object.freeze
 });
 
 const PERSONAL_PAGINATION_CALLS: Readonly<Record<string, PaginationCall>> = Object.freeze({
-  "reader": { name: "search_saved_reading", arguments: {} },
   "calorie": { name: "search_saved_foods", arguments: {} },
   "anime-list": { name: "list_watchlist", arguments: {} },
 });
@@ -653,7 +652,7 @@ export async function runProductionMonitor(
   const fetchImpl = options.fetchImpl ?? fetch;
   const issuer = options.issuer ?? PRODUCTION_AUTH0_ISSUER;
   const entries = publishedRoutes(options.includePrepared);
-  const expectedRouteCount = options.includePrepared ? 12 : 9;
+  const expectedRouteCount = options.includePrepared ? 11 : 8;
   if (entries.length !== expectedRouteCount) throw new MonitorError("published_route_count_invalid");
   const hostedChecks = entries.map((entry) => {
     const hostname = new URL(entry.origin).hostname;

@@ -47,7 +47,7 @@ test("public HEAD, preflight and errors cannot expose private MCP content", asyn
     assert.equal(missing.headers.get("Content-Type"), "text/markdown; charset=utf-8");
   }
   // The existing MCP method boundary remains in charge of actual endpoints.
-  assert.equal((await request("/reader/mcp")).status, 405);
+  assert.equal((await request("/calorie/mcp")).status, 405);
   const robots = await (await request("/robots.txt")).text();
   for (const bot of ["GPTBot", "ClaudeBot", "Google-Extended", "Applebot-Extended", "CCBot", "Bytespider"]) assert.ok(robots.includes(`User-agent: ${bot}\nAllow: /`));
   assert.ok(robots.includes("Disallow: /personal-apps/mcp"));

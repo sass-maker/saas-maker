@@ -21,7 +21,6 @@ interface HostedRouteBase {
 export type PrivateTokenSecret = "SETLINE_MCP_TOKEN";
 
 export type OpenAIChallengeSecret =
-  | "OPENAI_CHALLENGE_READER"
   | "OPENAI_CHALLENGE_CALORIE"
   | "OPENAI_CHALLENGE_ANIME_LIST"
   | "OPENAI_CHALLENGE_ANIME_LIST_PUBLIC"
@@ -117,17 +116,6 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
       anchor_queue_focus_command: ["anchor.read", "anchor.write"],
       anchor_queue_planner_command: ["anchor.read", "anchor.write"],
     },
-  },
-  "/reader/mcp": {
-    id: "reader",
-    kind: "adapter",
-    audience: "personal",
-    hosts: ["reader-mcp.significanthobbies.com"],
-    challengeSecret: "OPENAI_CHALLENGE_READER",
-    authMode: "federated",
-    oauthAudience: "https://mcp.significanthobbies.com/reader/mcp",
-    scope: "reader.read",
-    app: APP_DEFINITIONS.reader,
   },
   "/calorie/mcp": {
     id: "calorie",

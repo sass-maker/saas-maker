@@ -50,23 +50,23 @@ function clientSpy(options: { rejectFlush?: boolean } = {}) {
 
 test("App Health route identity comes only from fixed gateway routes", () => {
   assert.equal(
-    appHealthRoute(new Request("https://reader-mcp.significanthobbies.com/reader/mcp?token=secret")),
-    "/reader/mcp",
+    appHealthRoute(new Request("https://calorie-mcp.significanthobbies.com/calorie/mcp?token=secret")),
+    "/calorie/mcp",
   );
   assert.equal(
-    appHealthRoute(new Request("https://reader-mcp.significanthobbies.com/.well-known/oauth-protected-resource/reader/mcp")),
-    "/.well-known/oauth-protected-resource/reader/mcp",
+    appHealthRoute(new Request("https://calorie-mcp.significanthobbies.com/.well-known/oauth-protected-resource/calorie/mcp")),
+    "/.well-known/oauth-protected-resource/calorie/mcp",
   );
   assert.equal(
-    appHealthRoute(new Request("https://reader-mcp.significanthobbies.com/.well-known/openai-apps-challenge")),
+    appHealthRoute(new Request("https://calorie-mcp.significanthobbies.com/.well-known/openai-apps-challenge")),
     "/.well-known/openai-apps-challenge",
   );
   assert.equal(
-    appHealthRoute(new Request("https://reader-mcp.significanthobbies.com/private/user-123?token=secret")),
+    appHealthRoute(new Request("https://calorie-mcp.significanthobbies.com/private/user-123?token=secret")),
     undefined,
   );
   assert.equal(
-    appHealthRoute(new Request("https://wrong.example/reader/mcp")),
+    appHealthRoute(new Request("https://wrong.example/calorie/mcp")),
     undefined,
   );
 });
@@ -83,7 +83,7 @@ test("monitor records an allowlisted route without request values", async () => 
   const { client, events, logs } = clientSpy();
   const waits: Promise<unknown>[] = [];
   const request = new Request(
-    "https://reader-mcp.significanthobbies.com/reader/mcp?token=secret",
+    "https://calorie-mcp.significanthobbies.com/calorie/mcp?token=secret",
     { method: "POST", headers: { Authorization: "Bearer private" } },
   );
 
@@ -99,7 +99,7 @@ test("monitor records an allowlisted route without request values", async () => 
   assert.equal(response.status, 202);
   assert.equal(events.length, 1);
   assert.equal(events[0]?.method, "POST");
-  assert.equal(events[0]?.route, "/reader/mcp");
+  assert.equal(events[0]?.route, "/calorie/mcp");
   assert.equal(events[0]?.status_code, 202);
   assert.doesNotMatch(JSON.stringify(events), /secret|private/u);
   assert.equal(logs.length, 1);
@@ -109,7 +109,7 @@ test("monitor records an allowlisted route without request values", async () => 
 test("stage log has only bounded schema props and shares the record flush", async () => {
   const spy = clientSpy();
   const waits: Promise<unknown>[] = [];
-  const request = new Request("https://mcp.example/reader/mcp?token=secret");
+  const request = new Request("https://mcp.example/calorie/mcp?token=secret");
   Object.defineProperty(request, "cf", { value: { colo: "SIN" } });
   const response = await monitorAppHealthRequest(
     request,
@@ -129,7 +129,7 @@ test("stage log has only bounded schema props and shares the record flush", asyn
   assert.equal(log.input?.level, "debug");
   const props = log.input!.props!;
   assert.deepEqual(props, {
-    route: "/reader/mcp", status: 202, total_ms: props.total_ms,
+    route: "/calorie/mcp", status: 202, total_ms: props.total_ms,
     edge_cache: "NONE", inner_cache: "NONE", colo: "SIN", cold: 0,
     release: "test.1", auth_ms: 2, upstream_ms: 8,
   });
@@ -198,9 +198,9 @@ test("worker measures OAuth and upstream only when they run and excludes other r
   }), baseEnv);
   assert.equal(upstream.status, 200);
   assert.match(upstream.headers.get("server-timing")!, /^total;dur=\d+, upstream;dur=\d+$/);
-  const auth = await worker.fetch(new Request("https://mcp.example/reader/mcp"), baseEnv);
+  const auth = await worker.fetch(new Request("https://mcp.example/calorie/mcp"), baseEnv);
   assert.match(auth.headers.get("server-timing")!, /^total;dur=\d+, auth;dur=\d+$/);
-  for (const path of ["/", "/.well-known/oauth-protected-resource/reader/mcp", "/unknown/mcp"]) {
+  for (const path of ["/", "/.well-known/oauth-protected-resource/calorie/mcp", "/unknown/mcp"]) {
     const response = await worker.fetch(new Request(`https://mcp.example${path}`), baseEnv);
     assert.equal(response.headers.has("server-timing"), false, path);
   }
@@ -309,7 +309,7 @@ test("successful Food tools emit named App Health events while errors and QA cal
 test("unknown paths emit nothing and collector failure preserves the response", async () => {
   const unknown = clientSpy();
   const unknownResponse = await monitorAppHealthRequest(
-    new Request("https://reader-mcp.significanthobbies.com/private/user-123"),
+    new Request("https://calorie-mcp.significanthobbies.com/private/user-123"),
     baseEnv,
     undefined,
     async () => new Response("not found", { status: 404 }),

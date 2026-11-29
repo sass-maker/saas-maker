@@ -109,7 +109,6 @@ test("activation verifier proves Auth0 metadata, JWKS, and every exact private r
   ]);
   assert.deepEqual(receipt.resources.map(({ id, path, scope }) => ({ id, path, scope })), [
     { id: "anchor", path: "/anchor/mcp", scope: "anchor.read" },
-    { id: "reader", path: "/reader/mcp", scope: "reader.read" },
     { id: "calorie", path: "/calorie/mcp", scope: "calorie.read" },
     { id: "setline", path: "/setline/mcp", scope: "setline.read" },
     { id: "personal-apps", path: "/personal-apps/mcp", scope: "personal-apps.read" },
@@ -136,19 +135,17 @@ test("activation verifier proves each published private plugin on its branded ho
   const seen: string[] = [];
   const receipt = await verifyActivation({ issuer, brandedOrigins: true, fetchImpl: successfulBrandedFetch(seen) });
   assert.deepEqual(receipt.gatewayOrigins, [
-    "https://reader-mcp.significanthobbies.com",
     "https://calorie-mcp.significanthobbies.com",
     "https://anime-mcp.significanthobbies.com",
     "https://learn-mcp.significanthobbies.com",
   ]);
   assert.deepEqual(receipt.resources.map(({ id, origin }) => ({ id, origin })), [
-    { id: "reader", origin: "https://reader-mcp.significanthobbies.com" },
     { id: "calorie", origin: "https://calorie-mcp.significanthobbies.com" },
     { id: "anime-list", origin: "https://anime-mcp.significanthobbies.com" },
     { id: "swe-interview-prep", origin: "https://learn-mcp.significanthobbies.com" },
   ]);
   assert.equal(receipt.resources.some(({ id }) => id === "setline"), false);
-  assert.equal(seen.length, 10);
+  assert.equal(seen.length, 8);
 });
 
 test("activation verifier rejects non-Auth0 domains and malformed gateway origins before fetching", async () => {
@@ -213,18 +210,18 @@ test("activation verifier rejects a cross-product resource and oversized metadat
       gatewayOrigin: gateway,
       fetchImpl: async (input, init) => {
         const url = new URL(String(input));
-        if (url.pathname.endsWith("/reader/mcp")) {
+        if (url.pathname.endsWith("/calorie/mcp")) {
           return json({
-            resource: `${gateway}/calorie/mcp`,
+            resource: `${gateway}/anime-list/mcp`,
             authorization_servers: [issuer],
             bearer_methods_supported: ["header"],
-            scopes_supported: ["reader.read"],
+            scopes_supported: ["calorie.read"],
           }, true);
         }
         return fetchImpl(input, init);
       },
     }),
-    "resource_reader_metadata_incompatible",
+    "resource_calorie_metadata_incompatible",
   );
 
   await rejectsWithCode(

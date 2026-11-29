@@ -6,7 +6,6 @@ Inspector: `@modelcontextprotocol/inspector` 2.1.0 CLI, local discovery only. No
 
 | Server | Transport exercised | Tools | Read-only / non-destructive annotations |
 | --- | --- | ---: | --- |
-| `fleet-reader-readonly` | stdio | 3 | pass |
 | `fleet-starboard-readonly` | stdio | 4 | pass |
 | `fleet-high-signal-readonly` | stdio | 4 | pass |
 | `fleet-calorie-readonly` | stdio | 4 | pass |
