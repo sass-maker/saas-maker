@@ -85,12 +85,6 @@
       "serverRequests": "not-applicable"
     },
     {
-      "id": "reader",
-      "nativeSessions": "not-applicable",
-      "browserVisitors": "applicable",
-      "serverRequests": "applicable"
-    },
-    {
       "id": "swe-interview-prep",
       "nativeSessions": "not-applicable",
       "browserVisitors": "applicable",
