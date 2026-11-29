@@ -5,7 +5,7 @@ import {
 } from "@saas-maker/app-health";
 
 import { HOSTED_ROUTES, hostedRoute, openAiChallengeSecret } from "./hosted.js";
-import type { FoodUsageEvent } from "./food-usage.js";
+import type { TechDataUsageEvent } from "./techdata-usage.js";
 import type { HostedWorkerEnv } from "./oauth.js";
 
 const APP_HEALTH_INGEST_ENDPOINT = "https://ingest.sassmaker.com/v1/ingest";
@@ -19,10 +19,10 @@ export type AppHealthClientFactory = (env: HostedWorkerEnv) => AppHealthClient |
 export interface RequestStageTiming {
   auth_ms?: number;
   upstream_ms?: number;
-  foodEvents?: FoodUsageEvent[];
+  techDataEvents?: TechDataUsageEvent[];
 }
 
-async function sendFoodUsageEvents(env: HostedWorkerEnv, names: FoodUsageEvent[]): Promise<void> {
+async function sendTechDataUsageEvents(env: HostedWorkerEnv, names: TechDataUsageEvent[]): Promise<void> {
   const key = env.APP_HEALTH_TECHDATA_INGEST_KEY?.trim();
   const environmentId = env.APP_HEALTH_TECHDATA_ENVIRONMENT_ID?.trim();
   if (!key || !environmentId) return;
@@ -49,13 +49,13 @@ async function sendFoodUsageEvents(env: HostedWorkerEnv, names: FoodUsageEvent[]
   });
   if (response.status !== 202) {
     await response.body?.cancel();
-    console.warn("TechData Food usage rejected by App Health", response.status);
+    console.warn("TechData usage rejected by App Health", response.status);
     return;
   }
   const receipt = await response.json() as { accepted?: unknown; duplicates?: unknown } | null;
   if (typeof receipt?.accepted !== "number" || typeof receipt.duplicates !== "number" ||
       receipt.accepted + receipt.duplicates !== names.length) {
-    console.warn("TechData Food usage received an incomplete App Health receipt");
+    console.warn("TechData usage received an incomplete App Health receipt");
   }
 }
 
@@ -148,10 +148,10 @@ export async function monitorAppHealthRequest(
     return response;
   } finally {
     try {
-      if (status === 200 && stages.foodEvents?.length) {
-        const usageDelivery = sendFoodUsageEvents(env, stages.foodEvents).catch(() => {
+      if (status === 200 && stages.techDataEvents?.length) {
+        const usageDelivery = sendTechDataUsageEvents(env, stages.techDataEvents).catch(() => {
           // Product metrics must not change tool behavior on collector failure.
-          console.warn("TechData Food usage delivery to App Health failed");
+          console.warn("TechData usage delivery to App Health failed");
         });
         ctx?.waitUntil(usageDelivery);
       }

@@ -19,7 +19,7 @@ This is the review map for every upstream operation. Anything absent is unavaila
 
 The shared runtime enforces GET, relative fixed paths, configured origins, a 10-second default timeout, at most one retry, a one-megabyte upstream bound, structured output bounds, credential-key redaction, and per-app credentials that are never accepted as tool input.
 
-TechData's four Food tools emit first-party App Health usage events after successful
+TechData's collection discovery, search, and Food tools emit first-party App Health usage events after successful
 reads. The event contains a fixed operation name and route, a timestamp, and random
 delivery identifiers. Queries, source records, and caller identity are excluded.
 These server events use a TechData-scoped `APP_HEALTH_TECHDATA_INGEST_KEY` and the

@@ -206,7 +206,7 @@ test("worker measures OAuth and upstream only when they run and excludes other r
   }
 });
 
-test("successful Food tools emit named App Health events while errors and QA calls do not", async (t) => {
+test("successful TechData tools emit named App Health events while errors and QA calls do not", async (t) => {
   const productBatches: unknown[] = [];
   const warnings: unknown[][] = [];
   t.mock.method(console, "warn", (...args: unknown[]) => { warnings.push(args); });
@@ -219,11 +219,13 @@ test("successful Food tools emit named App Health events while errors and QA cal
         assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-techdata-ingest-key");
         if (productBatches.length === 3) return new Response(null, { status: 503 });
         if (productBatches.length === 4) throw new Error("synthetic credential-bearing transport error");
-        return Response.json({ accepted: productBatches.length === 1 ? 1 : 0, duplicates: 0 }, { status: 202 });
+        return Response.json({ accepted: productBatches.length === 2 ? 0 : 1, duplicates: 0 }, { status: 202 });
       }
       return Response.json({ accepted: 1 }, { status: 202 });
     }
     if (url.searchParams.get("q") === "failed-query") return new Response("Unavailable", { status: 503 });
+    if (url.pathname === "/api/search") return Response.json({ hits: [{ id: "search-result-id" }] });
+    if (url.pathname === "/api/collections") return Response.json({ collections: [{ id: "food" }] });
     return Response.json({
       products: [{ id: "food-result-id" }],
       pagination: { page: 1, pageSize: 20, total: 1, pages: 1 },
@@ -234,7 +236,10 @@ test("successful Food tools emit named App Health events while errors and QA cal
     APP_HEALTH_TECHDATA_INGEST_KEY: "test-techdata-ingest-key",
     APP_HEALTH_TECHDATA_ENVIRONMENT_ID: "env-techdata-test",
   };
-  const callTool = async (q: string, qa: boolean, scope: Partial<typeof techDataScope> = techDataScope) => {
+  const callTool = async (
+    q: string, qa: boolean, scope: Partial<typeof techDataScope> = techDataScope,
+    name = "search_food_products",
+  ) => {
     const response = await worker.fetch(
       new Request("https://mcp.highsignal.app/techdata/mcp", {
         method: "POST",
@@ -245,7 +250,7 @@ test("successful Food tools emit named App Health events while errors and QA cal
         },
         body: JSON.stringify({
           jsonrpc: "2.0", id: 1, method: "tools/call",
-          params: { name: "search_food_products", arguments: { q } },
+          params: { name, arguments: name === "list_techdata_collections" ? {} : { q } },
         }),
       }),
       {
@@ -281,9 +286,9 @@ test("successful Food tools emit named App Health events while errors and QA cal
   assert.ok(upstream.mock.callCount() >= 3);
   assert.equal(productBatches.length, 4);
   assert.deepEqual(warnings, [
-    ["TechData Food usage received an incomplete App Health receipt"],
-    ["TechData Food usage rejected by App Health", 503],
-    ["TechData Food usage delivery to App Health failed"],
+    ["TechData usage received an incomplete App Health receipt"],
+    ["TechData usage rejected by App Health", 503],
+    ["TechData usage delivery to App Health failed"],
   ]);
   const batch = productBatches[0] as {
     batch_id: string; schema_version: number; environment_id: string;
@@ -304,6 +309,16 @@ test("successful Food tools emit named App Health events while errors and QA cal
     name: "food.products_search_succeeded",
   });
   assert.doesNotMatch(JSON.stringify(batch), /sample-query|food-result-id|ingest-key/u);
+
+  assert.equal(await callTool("search-query", false, techDataScope, "search_techdata"), true);
+  assert.equal(await callTool("", false, techDataScope, "list_techdata_collections"), true);
+  assert.equal(await callTool("qa-search", true, techDataScope, "search_techdata"), true);
+  await Promise.all(waits);
+  const discoveryBatches = productBatches.slice(4) as Array<typeof batch>;
+  assert.deepEqual(discoveryBatches.flatMap(({ events }) => events.map(({ name }) => name)), [
+    "techdata.search_succeeded", "techdata.collections_list_succeeded",
+  ]);
+  assert.doesNotMatch(JSON.stringify(discoveryBatches), /search-query|search-result-id|qa-search|ingest-key/u);
 });
 
 test("unknown paths emit nothing and collector failure preserves the response", async () => {

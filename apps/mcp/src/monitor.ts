@@ -1,5 +1,5 @@
 import { APP_DEFINITIONS } from "./apps.js";
-import { FLEET_QA_HEADER } from "./food-usage.js";
+import { FLEET_QA_HEADER } from "./techdata-usage.js";
 import { HOSTED_ROUTES, hostedRoute, initialOAuthScope, oauthResource, type HostedRouteDefinition } from "./hosted.js";
 
 const SAAS_MAKER_FIRST_PARTY_MCP_URL = "https://sassmaker.com/mcp";

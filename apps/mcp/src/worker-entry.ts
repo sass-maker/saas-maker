@@ -1,5 +1,5 @@
 import { monitorAppHealthRequest, type RequestStageTiming } from "./app-health.js";
-import { FLEET_QA_HEADER, foodEventForTool } from "./food-usage.js";
+import { FLEET_QA_HEADER, techDataEventForTool } from "./techdata-usage.js";
 import { hostedRoute, openAiChallengeSecret } from "./hosted.js";
 import {
   authorizeOAuthRequest,
@@ -74,9 +74,9 @@ async function handleRequest(request: Request, env: HostedWorkerEnv, stages: Req
   if (!route || route.audience === "public") {
     const onFoodToolSuccess = route?.id === "techdata" && request.headers.get(FLEET_QA_HEADER) !== "1"
       ? (toolName: string) => {
-          const event = foodEventForTool(toolName);
+          const event = techDataEventForTool(toolName);
           if (!event) return;
-          const events = stages.foodEvents ??= [];
+          const events = stages.techDataEvents ??= [];
           if (events.length < 100) events.push(event);
         }
       : undefined;
