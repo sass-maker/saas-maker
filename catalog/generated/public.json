@@ -2728,7 +2728,7 @@
         "Three.js",
         "Cloudflare"
       ],
-      "group": "featured",
+      "group": "current",
       "makerNote": "I wanted to create a long-running world where AI characters remember, form grudges, make choices, and live through open-ended conflict.",
       "purposeContract": {
         "purpose": "AliveVille explores a playable world where AI characters remember, form relationships and grudges, and act through persistent conflict.",
