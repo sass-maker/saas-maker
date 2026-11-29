@@ -355,6 +355,7 @@ describe('daily PII-free capture receipts', () => {
       'reddit-insights',
       'nomad-data-adventure',
       'ios-landings',
+      'kith',
     ]) {
       expect(catalogIds).not.toContain(id);
       expect(result.applicabilityByCatalogId[id]).toBeUndefined();
@@ -362,16 +363,8 @@ describe('daily PII-free capture receipts', () => {
       expect(result.nativeSessionsApplicabilityByCatalogId[id]).toBeUndefined();
       expect(result.browserVisitorsApplicabilityByCatalogId[id]).toBeUndefined();
     }
-    const nativeProducts = [
-      'codevetter',
-      'pace',
-      'calorie',
-      'setline',
-      'kith',
-      'anchor',
-      'daddyrad',
-    ];
-    expect(nativeProducts).toHaveLength(7);
+    const nativeProducts = ['codevetter', 'pace', 'calorie', 'setline', 'anchor', 'daddyrad'];
+    expect(nativeProducts).toHaveLength(6);
     for (const id of nativeProducts) {
       expect(result.nativeSessionsApplicabilityByCatalogId[id]).toBe('not_applicable');
     }

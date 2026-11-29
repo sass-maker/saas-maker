@@ -321,7 +321,7 @@ describe('verified public Fleet directory', () => {
     expect(
       catalog.archivedDirectory.find((project: { id: string }) => project.id === 'protein-index')
     ).toMatchObject({ name: 'Food', roster: 'archived', availability: 'archived' });
-    for (const id of ['chatgpt-connections', 'unified-portfolio']) {
+    for (const id of ['chatgpt-connections', 'unified-portfolio', 'kith']) {
       expect(ids).not.toContain(id);
       const archived = catalog.archivedDirectory.find(
         (project: { id: string }) => project.id === id
@@ -362,10 +362,10 @@ describe('verified public Fleet directory', () => {
     }
     const daddyrad = catalog.directory.find((project: { id: string }) => project.id === 'daddyrad');
     expect(daddyrad).toMatchObject({
-      lifecycle: 'active',
+      lifecycle: 'primary',
       shareable: true,
       category: 'utility',
-      group: 'current',
+      group: 'featured',
       form: 'macOS app',
       domains: ['daddyrad.com', 'www.daddyrad.com'],
     });
@@ -378,7 +378,7 @@ describe('verified public Fleet directory', () => {
     const rolepatch = catalog.directory.find(
       (project: { id: string }) => project.id === 'rolepatch'
     );
-    expect(rolepatch).toMatchObject({ lifecycle: 'active', shareable: true, group: 'current' });
+    expect(rolepatch).toMatchObject({ lifecycle: 'primary', shareable: true, group: 'featured' });
     expect(rolepatch.description).toContain('guest resume-tailoring experiment');
     expect(rolepatch.purposeContract.proof).toContain(
       'Account sync and broader application tools remain unqualified'

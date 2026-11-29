@@ -172,7 +172,7 @@
         "Astro",
         "Cloudflare Pages"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I wanted a fast, privacy-first Mac assistant that could understand what is on my screen while keeping the work local.",
       "purposeContract": {
         "purpose": "HeyPace is a private Mac assistant for fast voice-driven help grounded in what is currently on screen.",
@@ -194,7 +194,7 @@
       },
       "kind": "product",
       "category": "experimental",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -474,7 +474,7 @@
         "Cloudflare Workers",
         "D1"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I wanted a product that helps people live more intentionally through goals, possibilities, and things worth anticipating.",
       "purposeContract": {
         "purpose": "Live helps a person turn passive wanting into a life they can deliberately imagine, plan, and experience.",
@@ -496,7 +496,7 @@
       },
       "kind": "product",
       "category": "media",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -628,7 +628,7 @@
         "IssuePages",
         "MCP"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I use SaaS Maker as the public home for Fleet and as a workshop for launch research, reusable feedback, workflow, and automation tools.",
       "purposeContract": {
         "purpose": "SaaS Maker is the public product studio and reusable tooling workshop for the Fleet portfolio.",
@@ -650,7 +650,7 @@
       },
       "kind": "product",
       "category": "media",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -1106,7 +1106,7 @@
         "Hono",
         "Cloudflare"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I built High Signal to combine scattered news and data sources and extract the signals that are actually useful.",
       "purposeContract": {
         "purpose": "High Signal turns scattered technology, startup, finance, and market sources into an evidence-backed daily intelligence brief.",
@@ -1128,7 +1128,7 @@
       },
       "kind": "product",
       "category": "media",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -2120,144 +2120,6 @@
       }
     },
     {
-      "id": "kith",
-      "name": "Kith",
-      "description": "A private iPhone app for the people you actually want to stay close to — closeness-weighted constellation home, standing notes, and a chronological log per person.",
-      "form": "iOS app",
-      "platforms": [
-        "iOS"
-      ],
-      "technologies": [
-        "SwiftUI",
-        "CloudKit",
-        "PersonalSyncKit"
-      ],
-      "group": "current",
-      "makerNote": "I wanted a beautiful personal relationship-memory app that helps me stay more thoughtful about the people in my life.",
-      "logoUrl": "/images/project-icons/kith.png",
-      "purposeContract": {
-        "purpose": "Kith helps a person remember the people they genuinely want to stay close to and act with more thoughtfulness.",
-        "audience": "An iPhone user who values a small set of relationships and dislikes treating them like a sales CRM.",
-        "outcome": "Retain meaningful context, notice who needs attention, and show up better in important relationships.",
-        "mechanism": "A private constellation home organizes closeness, standing notes, and a chronological memory log for each person.",
-        "proof": "The device-first native product is built around a distinctive constellation model and is in active personal use validation.",
-        "nextAction": "Use Kith with real relationships and let recurring memory and follow-through needs guide improvements."
-      },
-      "footerArt": {
-        "src": "/footer-art/kith.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "Kith: A warm relationship courtyard centers a blank note and the nearest pair of chairs. Additional chosen chairs sit at different comfortable distances; discreet keepsake boxes suggest remembered moments without a social feed.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Kith",
-        "sha256": "c765483ebe2957edea7c90b5abd7e3db585433e3b7895be8c983070474fd905f"
-      },
-      "kind": "product",
-      "category": "utility",
-      "lifecycle": "active",
-      "shareable": true,
-      "deployed": true,
-      "deploymentProviders": [
-        "Cloudflare Pages",
-        "Apple App Store Connect"
-      ],
-      "domains": [
-        "kith.significanthobbies.com"
-      ],
-      "url": "https://kith.significanthobbies.com",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/kith",
-      "changelogUrl": "https://kith.significanthobbies.com/changelog",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/kith/issues",
-      "firstCommitAt": "2026-08-16",
-      "latestCommitAt": "2026-09-19",
-      "roster": "current",
-      "availability": "public-link",
-      "publicUrl": "https://kith.significanthobbies.com",
-      "publicUrlLabel": "Visit website",
-      "submission": {
-        "tagline": "Keep context for the people you care about",
-        "shortDescription": "A private iPhone app with a closeness-weighted home, standing notes and a chronological log per person.",
-        "categoryWords": [
-          "relationships",
-          "personal CRM",
-          "iOS"
-        ],
-        "longDescription": "A private iPhone app for the people you actually want to stay close to — closeness-weighted constellation home, standing notes, and a chronological log per person.",
-        "assets": [
-          {
-            "id": "logo-png",
-            "kind": "logo",
-            "label": "Square app icon (PNG)",
-            "url": "/product-assets/kith/logo.png",
-            "filename": "logo.png",
-            "mimeType": "image/png",
-            "width": 1024,
-            "height": 1024,
-            "byteSize": 865010,
-            "checkedAt": "2026-11-08",
-            "sourceUrl": "https://github.com/Significant-Hobbies/kith/blob/571b897f36ff35deedba9197d79dbf021d974faa/ios/Sources/Kith/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
-            "sourceRevision": "571b897f36ff35deedba9197d79dbf021d974faa"
-          },
-          {
-            "id": "screenshot-1-png",
-            "kind": "screenshot",
-            "label": "constellation (captured 2026-10-25)",
-            "url": "/product-assets/kith/screenshot-1.png",
-            "filename": "screenshot-1.png",
-            "mimeType": "image/png",
-            "width": 883,
-            "height": 1920,
-            "byteSize": 656959,
-            "checkedAt": "2026-10-25",
-            "sourceUrl": "https://kith.significanthobbies.com"
-          },
-          {
-            "id": "screenshot-2-png",
-            "kind": "screenshot",
-            "label": "person (captured 2026-10-25)",
-            "url": "/product-assets/kith/screenshot-2.png",
-            "filename": "screenshot-2.png",
-            "mimeType": "image/png",
-            "width": 883,
-            "height": 1920,
-            "byteSize": 385740,
-            "checkedAt": "2026-10-25",
-            "sourceUrl": "https://kith.significanthobbies.com"
-          },
-          {
-            "id": "launch-landscape",
-            "kind": "video",
-            "label": "Launch film, landscape (October 2026)",
-            "url": "https://assets.sassmaker.com/kith-launch-landscape.mp4?download=1",
-            "viewUrl": "https://assets.sassmaker.com/kith-launch-landscape.mp4",
-            "posterUrl": "/product-assets/kith/kith-launch-landscape-poster.jpg",
-            "filename": "kith-launch-landscape.mp4",
-            "mimeType": "video/mp4",
-            "width": 1920,
-            "height": 1080,
-            "byteSize": 2494167,
-            "checkedAt": "2026-11-08"
-          },
-          {
-            "id": "launch-portrait",
-            "kind": "video",
-            "label": "Launch film, portrait (October 2026)",
-            "url": "https://assets.sassmaker.com/kith-launch-portrait.mp4?download=1",
-            "viewUrl": "https://assets.sassmaker.com/kith-launch-portrait.mp4",
-            "posterUrl": "/product-assets/kith/kith-launch-portrait-poster.jpg",
-            "filename": "kith-launch-portrait.mp4",
-            "mimeType": "video/mp4",
-            "width": 1080,
-            "height": 1920,
-            "byteSize": 2510673,
-            "checkedAt": "2026-11-08"
-          }
-        ],
-        "checkedAt": "2026-11-08"
-      }
-    },
-    {
       "id": "rolepatch",
       "name": "RolePatch",
       "description": "A guest resume-tailoring experiment with a reviewable diff and browser-local document exports.",
@@ -2272,7 +2134,7 @@
         "Cloudflare Workers",
         "D1"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I wanted a focused way to tailor a resume and its supporting material to the actual job description.",
       "purposeContract": {
         "purpose": "RolePatch tailors a resume and supporting application material to the evidence and language of a specific job.",
@@ -2294,7 +2156,7 @@
       },
       "kind": "product",
       "category": "utility",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [
@@ -3659,7 +3521,7 @@
         "AppKit",
         "Swift Package Manager"
       ],
-      "group": "current",
+      "group": "featured",
       "makerNote": "I want to open one app, find the largest storage or memory culprits, and review what I can clean.",
       "purposeContract": {
         "purpose": "A native Mac workspace for storage cleanup, performance diagnosis, coding agents and browser activity.",
@@ -3681,7 +3543,7 @@
       },
       "kind": "product",
       "category": "utility",
-      "lifecycle": "active",
+      "lifecycle": "primary",
       "shareable": true,
       "deployed": true,
       "deploymentProviders": [],
@@ -4206,6 +4068,23 @@
       "roster": "archived",
       "availability": "archived",
       "profileUrl": "https://sassmaker.com/p/journal"
+    },
+    {
+      "id": "kith",
+      "name": "Kith",
+      "description": "A private iPhone app for the people you actually want to stay close to — closeness-weighted constellation home, standing notes, and a chronological log per person.",
+      "form": "iOS app",
+      "platforms": [
+        "iOS"
+      ],
+      "technologies": [
+        "SwiftUI",
+        "CloudKit",
+        "PersonalSyncKit"
+      ],
+      "roster": "archived",
+      "availability": "archived",
+      "profileUrl": "https://sassmaker.com/p/kith"
     },
     {
       "id": "ios-landings",
@@ -4780,6 +4659,108 @@
       }
     },
     {
+      "id": "daddyrad",
+      "name": "daddyrad",
+      "description": "A native Mac workspace for storage cleanup, performance diagnosis, coding agents and browser activity.",
+      "url": "https://daddyrad.com/",
+      "tier": "active",
+      "category": "utility",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "beta",
+      "pillarId": "build",
+      "purposeContract": {
+        "purpose": "A native Mac workspace for storage cleanup, performance diagnosis, coding agents and browser activity.",
+        "audience": "Mac users and developers.",
+        "outcome": "Find resource-heavy workloads and review measured cleanup options in one application.",
+        "mechanism": "Four native modules share one SwiftUI host.",
+        "proof": "Installed native application and retained component histories.",
+        "nextAction": "Open daddyrad and choose a workspace."
+      },
+      "footerArt": {
+        "src": "/footer-art/daddyrad.webp",
+        "width": 2170,
+        "height": 725,
+        "alt": "DaddyRad: A local utility courtyard centers one shared entrance surrounded by four distinct small inspection bays: storage parcels, browsing folios, performance instruments and context cards. Each bay remains bounded and original.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for DaddyRad",
+        "sha256": "ca705e3d83cb8847aad25b07b61996392b1cdf72c845158a1e5134b39345edc8"
+      }
+    },
+    {
+      "id": "pace",
+      "name": "HeyPace",
+      "description": "An experimental macOS voice-agent preview; installation and permission-dependent workflows are still being qualified.",
+      "url": "https://heypace.app",
+      "tier": "core",
+      "category": "experimental",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "experiment",
+      "changelogUrl": "https://heypace.app/changelog",
+      "repositoryUrl": "https://github.com/HeyPace/pace",
+      "roadmapUrl": "https://github.com/HeyPace/pace/issues",
+      "pillarId": "build",
+      "purposeContract": {
+        "purpose": "HeyPace is a private Mac assistant for fast voice-driven help grounded in what is currently on screen.",
+        "audience": "A Mac user who wants contextual assistance without sending their desktop workflow to a hosted service.",
+        "outcome": "Get useful help in the moment with less typing and less context switching.",
+        "mechanism": "A local macOS agent combines voice interaction, screen context, and device-side tools.",
+        "proof": "The public 0.3.19 preview is downloadable and the native implementation includes voice, screen context, local planning, and macOS actions; signed-release hardware smoke and sustained daily use remain unproven.",
+        "nextAction": "Download the current Mac preview, test one recurring voice-and-screen workflow, and judge it against Pace's visible local and off-device trust boundary."
+      },
+      "footerArt": {
+        "src": "/footer-art/pace.webp",
+        "width": 2170,
+        "height": 725,
+        "alt": "HeyPace: A quiet personal voice-assistance desk centers a microphone beside an unbranded monitor and empty chair. A short blue physical ribbon links voice to the visible workspace; a lamp, folded note and small local tools complete the wings.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for HeyPace",
+        "sha256": "bd1345b1c0e70d17bfa143564ccd89b21781185664dc1b90f9be1727908a9b8d"
+      }
+    },
+    {
+      "id": "high-signal",
+      "name": "High Signal",
+      "description": "Evidence-backed daily intelligence across technology, startups, finance, and public markets.",
+      "url": "https://highsignal.app",
+      "tier": "active",
+      "category": "media",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "public-ready",
+      "changelogUrl": "https://highsignal.app/changelog",
+      "repositoryUrl": "https://github.com/High-Signal-App/high-signal",
+      "roadmapUrl": "https://github.com/High-Signal-App/high-signal/issues",
+      "pillarId": "learn",
+      "purposeContract": {
+        "purpose": "High Signal turns scattered technology, startup, finance, and market sources into an evidence-backed daily intelligence brief.",
+        "audience": "A curious operator who wants decision-relevant signals without reading every feed and article.",
+        "outcome": "Understand what changed, why it may matter, and which source supports each signal.",
+        "mechanism": "The product collects multiple sources, groups related events, and derives a concise brief with visible evidence.",
+        "proof": "The product focus and daily-brief surface exist, but regular owner use has not yet validated what deserves continued investment.",
+        "nextAction": "Read and dogfood the Daily Brief; resume feature work only when repeated use exposes a concrete deficiency."
+      },
+      "footerArt": {
+        "src": "/footer-art/high-signal.webp",
+        "width": 2171,
+        "height": 724,
+        "alt": "High Signal: A signal-watch desk centers one daily sheet whose physical source ribbons remain visible. Scattered public-source slips pass through a narrow sorting aperture; a restrained tuning instrument and loose paper occupy the wings.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for High Signal",
+        "sha256": "073b92cd7e9d6e90a77f21c46aad762544406b606019fc4c40ecb898ae528bf2"
+      }
+    },
+    {
       "id": "karte",
       "name": "Karte",
       "description": "A creator-owned public profile that answers visitor questions and preserves context for better inbound.",
@@ -4815,6 +4796,41 @@
       }
     },
     {
+      "id": "live",
+      "name": "Live",
+      "description": "Explore hobbies and possibilities, build a personal bucket list, and save your progress on this device or in your account.",
+      "url": "https://significanthobbies.com",
+      "tier": "active",
+      "category": "media",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "experiment",
+      "changelogUrl": "https://significanthobbies.com/changelog",
+      "repositoryUrl": "https://github.com/Significant-Hobbies/live",
+      "roadmapUrl": "https://github.com/Significant-Hobbies/live/issues",
+      "pillarId": "learn",
+      "purposeContract": {
+        "purpose": "Live helps a person turn passive wanting into a life they can deliberately imagine, plan, and experience.",
+        "audience": "People who want meaningful goals, possibilities, and experiences to look forward to.",
+        "outcome": "Build a personal catalogue of things worth doing and keep moving from possibility toward lived experience.",
+        "mechanism": "The independent app combines a bucket list, goals, discovery, search, and suggestions around one private life catalogue.",
+        "proof": "The product is independently owned, in active dogfooding, and retains its established data and authentication boundary.",
+        "nextAction": "Open Live and use the catalogue, search, and suggestions to add or act on something you genuinely want to experience."
+      },
+      "footerArt": {
+        "src": "/footer-art/live.webp",
+        "width": 2170,
+        "height": 725,
+        "alt": "Live: An inhabited life atlas centers a reachable path junction beside an open blank possibility list. One chosen gold footpath leads toward modest activities: a garden, workshop and distant lookout. The illustration invites a next move without depicting completed achievements.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for Live",
+        "sha256": "3db0af1bc73641894adbaf7ca36fdd01c23a289abd70f31d9deddd024bbc95c0"
+      }
+    },
+    {
       "id": "posttrainllm",
       "name": "PostTrainLLM",
       "description": "A Mac-local specialist-model lab for training, evaluation and packaging, with a public browser playground.",
@@ -4847,6 +4863,76 @@
         "focalY": 50,
         "credit": "Original illustration for PostTrainLLM",
         "sha256": "63c2514f2a3e4e225277cda029a8cc990836ca91c53e213b418b0f4a12040f7c"
+      }
+    },
+    {
+      "id": "rolepatch",
+      "name": "RolePatch",
+      "description": "A guest resume-tailoring experiment with a reviewable diff and browser-local document exports.",
+      "url": "https://rolepatch.com",
+      "tier": "secondary",
+      "category": "utility",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "maintained",
+      "changelogUrl": "https://rolepatch.com/changelog",
+      "repositoryUrl": "https://github.com/Significant-Hobbies/rolepatch",
+      "roadmapUrl": "https://github.com/Significant-Hobbies/rolepatch/issues",
+      "pillarId": "build",
+      "purposeContract": {
+        "purpose": "RolePatch tailors a resume and supporting application material to the evidence and language of a specific job.",
+        "audience": "A job seeker preparing a serious application for a particular role.",
+        "outcome": "Present relevant experience more clearly and prepare for the role without inventing qualifications.",
+        "mechanism": "Paste a resume and job description, review the generated changes, save in the browser, and export the current document.",
+        "proof": "The guest resume, tailoring, review, save/reload and local document-export path has been verified with synthetic examples. Account sync and broader application tools remain unqualified.",
+        "nextAction": "Try the guest workflow for one job, review every proposed claim, and export the version you want to use."
+      },
+      "footerArt": {
+        "src": "/footer-art/rolepatch.webp",
+        "width": 2170,
+        "height": 725,
+        "alt": "RolePatch: A careful application-tailoring desk centers a plain resume sheet beside a job-description card, joined by removable revision strips. A source folder and separate review tray occupy the sides, making approval visible before action.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for RolePatch",
+        "sha256": "0992326235de3d6c14e9f881f1725020f693924d790fb25689aaf181c7093c8b"
+      }
+    },
+    {
+      "id": "saas-maker",
+      "name": "SaaS Maker",
+      "description": "A public directory of working experiments, launch destinations, reference projects and reusable tooling.",
+      "url": "https://sassmaker.com",
+      "tier": "active",
+      "category": "media",
+      "priority": "P1",
+      "spotlight": true,
+      "lifecycle": "primary",
+      "shareable": true,
+      "maturity": "experiment",
+      "changelogUrl": "https://sassmaker.com/changelog",
+      "repositoryUrl": "https://github.com/sass-maker/saas-maker",
+      "roadmapUrl": "https://github.com/sass-maker/saas-maker/issues",
+      "pillarId": "build",
+      "purposeContract": {
+        "purpose": "SaaS Maker is the public product studio and reusable tooling workshop for the Fleet portfolio.",
+        "audience": "Visitors exploring Sarthak’s products and builders consuming the studio’s public packages, workflows, and evidence.",
+        "outcome": "Understand the body of work, research source-attributed launch destinations, and reuse the tools that have earned a stable place across its products.",
+        "mechanism": "A generated public directory and native launch-destination catalog sit beside shared feedback, UI, workflow, skill, and automation tooling maintained through real Fleet use. Shared read-only MCP connections keep product-specific endpoints and access scopes.",
+        "proof": "It publishes the canonical privacy-safe project directory, serves the provenance-bearing /launchdesk catalog, and houses packages and tooling used by multiple independent repositories. The shared MCP gateway is maintained at apps/mcp with its existing endpoint hosts retained.",
+        "nextAction": "Explore the complete directory or open the public tooling catalogue; product-specific work continues in each owning repository."
+      },
+      "footerArt": {
+        "src": "/footer-art/saas-maker.webp",
+        "width": 2170,
+        "height": 725,
+        "alt": "SaaS Maker: A product studio courtyard centers an active craft table where small software-inspired models are made and inspected. Varied finished and unfinished models occupy a quiet exhibition shelf; useful tools remain on the outer workbenches.",
+        "focalX": 50,
+        "focalY": 50,
+        "credit": "Original illustration for SaaS Maker",
+        "sha256": "f2a322b87d983ad130458cf2bb1117fd4caa91aca7686988265eaf5d605ed528"
       }
     },
     {
@@ -5023,38 +5109,6 @@
       }
     },
     {
-      "id": "daddyrad",
-      "name": "daddyrad",
-      "description": "A native Mac workspace for storage cleanup, performance diagnosis, coding agents and browser activity.",
-      "url": "https://daddyrad.com/",
-      "tier": "active",
-      "category": "utility",
-      "priority": "P2",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "beta",
-      "pillarId": "build",
-      "purposeContract": {
-        "purpose": "A native Mac workspace for storage cleanup, performance diagnosis, coding agents and browser activity.",
-        "audience": "Mac users and developers.",
-        "outcome": "Find resource-heavy workloads and review measured cleanup options in one application.",
-        "mechanism": "Four native modules share one SwiftUI host.",
-        "proof": "Installed native application and retained component histories.",
-        "nextAction": "Open daddyrad and choose a workspace."
-      },
-      "footerArt": {
-        "src": "/footer-art/daddyrad.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "DaddyRad: A local utility courtyard centers one shared entrance surrounded by four distinct small inspection bays: storage parcels, browsing folios, performance instruments and context cards. Each bay remains bounded and original.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for DaddyRad",
-        "sha256": "ca705e3d83cb8847aad25b07b61996392b1cdf72c845158a1e5134b39345edc8"
-      }
-    },
-    {
       "id": "free-ai",
       "name": "Free AI",
       "description": "An OpenAI-compatible free-tier model gateway with operator-provisioned project access.",
@@ -5087,111 +5141,6 @@
         "focalY": 50,
         "credit": "Original illustration for Free AI",
         "sha256": "26a88d2ef0d56bd1cd3a8f974faf4de0b73fc7a737242b22db53c45070f855a8"
-      }
-    },
-    {
-      "id": "pace",
-      "name": "HeyPace",
-      "description": "An experimental macOS voice-agent preview; installation and permission-dependent workflows are still being qualified.",
-      "url": "https://heypace.app",
-      "tier": "core",
-      "category": "experimental",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "experiment",
-      "changelogUrl": "https://heypace.app/changelog",
-      "repositoryUrl": "https://github.com/HeyPace/pace",
-      "roadmapUrl": "https://github.com/HeyPace/pace/issues",
-      "pillarId": "build",
-      "purposeContract": {
-        "purpose": "HeyPace is a private Mac assistant for fast voice-driven help grounded in what is currently on screen.",
-        "audience": "A Mac user who wants contextual assistance without sending their desktop workflow to a hosted service.",
-        "outcome": "Get useful help in the moment with less typing and less context switching.",
-        "mechanism": "A local macOS agent combines voice interaction, screen context, and device-side tools.",
-        "proof": "The public 0.3.19 preview is downloadable and the native implementation includes voice, screen context, local planning, and macOS actions; signed-release hardware smoke and sustained daily use remain unproven.",
-        "nextAction": "Download the current Mac preview, test one recurring voice-and-screen workflow, and judge it against Pace's visible local and off-device trust boundary."
-      },
-      "footerArt": {
-        "src": "/footer-art/pace.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "HeyPace: A quiet personal voice-assistance desk centers a microphone beside an unbranded monitor and empty chair. A short blue physical ribbon links voice to the visible workspace; a lamp, folded note and small local tools complete the wings.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for HeyPace",
-        "sha256": "bd1345b1c0e70d17bfa143564ccd89b21781185664dc1b90f9be1727908a9b8d"
-      }
-    },
-    {
-      "id": "high-signal",
-      "name": "High Signal",
-      "description": "Evidence-backed daily intelligence across technology, startups, finance, and public markets.",
-      "url": "https://highsignal.app",
-      "tier": "active",
-      "category": "media",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "public-ready",
-      "changelogUrl": "https://highsignal.app/changelog",
-      "repositoryUrl": "https://github.com/High-Signal-App/high-signal",
-      "roadmapUrl": "https://github.com/High-Signal-App/high-signal/issues",
-      "pillarId": "learn",
-      "purposeContract": {
-        "purpose": "High Signal turns scattered technology, startup, finance, and market sources into an evidence-backed daily intelligence brief.",
-        "audience": "A curious operator who wants decision-relevant signals without reading every feed and article.",
-        "outcome": "Understand what changed, why it may matter, and which source supports each signal.",
-        "mechanism": "The product collects multiple sources, groups related events, and derives a concise brief with visible evidence.",
-        "proof": "The product focus and daily-brief surface exist, but regular owner use has not yet validated what deserves continued investment.",
-        "nextAction": "Read and dogfood the Daily Brief; resume feature work only when repeated use exposes a concrete deficiency."
-      },
-      "footerArt": {
-        "src": "/footer-art/high-signal.webp",
-        "width": 2171,
-        "height": 724,
-        "alt": "High Signal: A signal-watch desk centers one daily sheet whose physical source ribbons remain visible. Scattered public-source slips pass through a narrow sorting aperture; a restrained tuning instrument and loose paper occupy the wings.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for High Signal",
-        "sha256": "073b92cd7e9d6e90a77f21c46aad762544406b606019fc4c40ecb898ae528bf2"
-      }
-    },
-    {
-      "id": "kith",
-      "name": "Kith",
-      "description": "A private iPhone app for the people you actually want to stay close to — closeness-weighted constellation home, standing notes, and a chronological log per person.",
-      "url": "https://kith.significanthobbies.com",
-      "tier": "secondary",
-      "category": "utility",
-      "priority": "P2",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "in-progress",
-      "changelogUrl": "https://kith.significanthobbies.com/changelog",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/kith",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/kith/issues",
-      "pillarId": "learn",
-      "purposeContract": {
-        "purpose": "Kith helps a person remember the people they genuinely want to stay close to and act with more thoughtfulness.",
-        "audience": "An iPhone user who values a small set of relationships and dislikes treating them like a sales CRM.",
-        "outcome": "Retain meaningful context, notice who needs attention, and show up better in important relationships.",
-        "mechanism": "A private constellation home organizes closeness, standing notes, and a chronological memory log for each person.",
-        "proof": "The device-first native product is built around a distinctive constellation model and is in active personal use validation.",
-        "nextAction": "Use Kith with real relationships and let recurring memory and follow-through needs guide improvements."
-      },
-      "footerArt": {
-        "src": "/footer-art/kith.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "Kith: A warm relationship courtyard centers a blank note and the nearest pair of chairs. Additional chosen chairs sit at different comfortable distances; discreet keepsake boxes suggest remembered moments without a social feed.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Kith",
-        "sha256": "c765483ebe2957edea7c90b5abd7e3db585433e3b7895be8c983070474fd905f"
       }
     },
     {
@@ -5251,41 +5200,6 @@
         "mechanism": "Select an extracted export folder and parse its CSV files locally in the browser.",
         "proof": "The deployed static browser app passes synthetic folder-import, failure recovery, clear/reload and 21 responsive layout checks; the imported archive triggers no remote requests or stored records.",
         "nextAction": "Choose your extracted LinkedIn export folder and explore the analysis locally; clear the session when finished."
-      }
-    },
-    {
-      "id": "live",
-      "name": "Live",
-      "description": "Explore hobbies and possibilities, build a personal bucket list, and save your progress on this device or in your account.",
-      "url": "https://significanthobbies.com",
-      "tier": "active",
-      "category": "media",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "experiment",
-      "changelogUrl": "https://significanthobbies.com/changelog",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/live",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/live/issues",
-      "pillarId": "learn",
-      "purposeContract": {
-        "purpose": "Live helps a person turn passive wanting into a life they can deliberately imagine, plan, and experience.",
-        "audience": "People who want meaningful goals, possibilities, and experiences to look forward to.",
-        "outcome": "Build a personal catalogue of things worth doing and keep moving from possibility toward lived experience.",
-        "mechanism": "The independent app combines a bucket list, goals, discovery, search, and suggestions around one private life catalogue.",
-        "proof": "The product is independently owned, in active dogfooding, and retains its established data and authentication boundary.",
-        "nextAction": "Open Live and use the catalogue, search, and suggestions to add or act on something you genuinely want to experience."
-      },
-      "footerArt": {
-        "src": "/footer-art/live.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "Live: An inhabited life atlas centers a reachable path junction beside an open blank possibility list. One chosen gold footpath leads toward modest activities: a garden, workshop and distant lookout. The illustration invites a next move without depicting completed achievements.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Live",
-        "sha256": "3db0af1bc73641894adbaf7ca36fdd01c23a289abd70f31d9deddd024bbc95c0"
       }
     },
     {
@@ -5391,76 +5305,6 @@
         "focalY": 50,
         "credit": "Original illustration for Paths",
         "sha256": "7d3ad09814045ad9fc23bec710750cbad0591721ee31d4ed1439d89ed965cff6"
-      }
-    },
-    {
-      "id": "rolepatch",
-      "name": "RolePatch",
-      "description": "A guest resume-tailoring experiment with a reviewable diff and browser-local document exports.",
-      "url": "https://rolepatch.com",
-      "tier": "secondary",
-      "category": "utility",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "maintained",
-      "changelogUrl": "https://rolepatch.com/changelog",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/rolepatch",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/rolepatch/issues",
-      "pillarId": "build",
-      "purposeContract": {
-        "purpose": "RolePatch tailors a resume and supporting application material to the evidence and language of a specific job.",
-        "audience": "A job seeker preparing a serious application for a particular role.",
-        "outcome": "Present relevant experience more clearly and prepare for the role without inventing qualifications.",
-        "mechanism": "Paste a resume and job description, review the generated changes, save in the browser, and export the current document.",
-        "proof": "The guest resume, tailoring, review, save/reload and local document-export path has been verified with synthetic examples. Account sync and broader application tools remain unqualified.",
-        "nextAction": "Try the guest workflow for one job, review every proposed claim, and export the version you want to use."
-      },
-      "footerArt": {
-        "src": "/footer-art/rolepatch.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "RolePatch: A careful application-tailoring desk centers a plain resume sheet beside a job-description card, joined by removable revision strips. A source folder and separate review tray occupy the sides, making approval visible before action.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for RolePatch",
-        "sha256": "0992326235de3d6c14e9f881f1725020f693924d790fb25689aaf181c7093c8b"
-      }
-    },
-    {
-      "id": "saas-maker",
-      "name": "SaaS Maker",
-      "description": "A public directory of working experiments, launch destinations, reference projects and reusable tooling.",
-      "url": "https://sassmaker.com",
-      "tier": "active",
-      "category": "media",
-      "priority": "P1",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "experiment",
-      "changelogUrl": "https://sassmaker.com/changelog",
-      "repositoryUrl": "https://github.com/sass-maker/saas-maker",
-      "roadmapUrl": "https://github.com/sass-maker/saas-maker/issues",
-      "pillarId": "build",
-      "purposeContract": {
-        "purpose": "SaaS Maker is the public product studio and reusable tooling workshop for the Fleet portfolio.",
-        "audience": "Visitors exploring Sarthak’s products and builders consuming the studio’s public packages, workflows, and evidence.",
-        "outcome": "Understand the body of work, research source-attributed launch destinations, and reuse the tools that have earned a stable place across its products.",
-        "mechanism": "A generated public directory and native launch-destination catalog sit beside shared feedback, UI, workflow, skill, and automation tooling maintained through real Fleet use. Shared read-only MCP connections keep product-specific endpoints and access scopes.",
-        "proof": "It publishes the canonical privacy-safe project directory, serves the provenance-bearing /launchdesk catalog, and houses packages and tooling used by multiple independent repositories. The shared MCP gateway is maintained at apps/mcp with its existing endpoint hosts retained.",
-        "nextAction": "Explore the complete directory or open the public tooling catalogue; product-specific work continues in each owning repository."
-      },
-      "footerArt": {
-        "src": "/footer-art/saas-maker.webp",
-        "width": 2170,
-        "height": 725,
-        "alt": "SaaS Maker: A product studio courtyard centers an active craft table where small software-inspired models are made and inspected. Varied finished and unfinished models occupy a quiet exhibition shelf; useful tools remain on the outer workbenches.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for SaaS Maker",
-        "sha256": "f2a322b87d983ad130458cf2bb1117fd4caa91aca7686988265eaf5d605ed528"
       }
     },
     {

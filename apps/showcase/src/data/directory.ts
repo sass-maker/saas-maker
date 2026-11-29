@@ -115,13 +115,13 @@ export interface ArchivedRepositoryProject {
 export const ARCHIVED_REPOSITORY_PROJECTS = publicCatalog.pastProjects
   .filter((project) => !ARCHIVED_DIRECTORY_PROJECTS.some((archived) => archived.id === project.id))
   .map((project) => ({
-  id: project.id,
-  name: project.name,
-  description: project.description,
-  repositoryUrl: project.repositoryUrl,
-  roster: 'archived-repository' as const,
-  profileUrl: `/p/${project.id}`,
-})) as ArchivedRepositoryProject[];
+    id: project.id,
+    name: project.name,
+    description: project.description,
+    repositoryUrl: project.repositoryUrl,
+    roster: 'archived-repository' as const,
+    profileUrl: `/p/${project.id}`,
+  })) as ArchivedRepositoryProject[];
 
 const GROUP_COPY: Record<DirectoryGroupId, { label: string; description: string }> = {
   featured: {

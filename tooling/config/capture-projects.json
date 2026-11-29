@@ -37,7 +37,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "purpose.audience",
@@ -113,7 +113,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "purpose.audience",
@@ -143,7 +143,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "purpose.audience",
@@ -252,7 +252,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "purpose.audience",
@@ -457,32 +457,6 @@
       ]
     },
     {
-      "id": "kith",
-      "applicability": "newsletter",
-      "confidence": "medium",
-      "rationale": "The public product site has a bound project identity and shared footer. Offer occasional notes only when the product materially changes; do not imply a planned release or recurring cadence.",
-      "evidence": [
-        {
-          "field": "lifecycle.status",
-          "value": "active"
-        },
-        {
-          "field": "purpose.audience",
-          "value": "public"
-        },
-        {
-          "field": "presentation.directory.platforms",
-          "value": [
-            "iOS"
-          ]
-        },
-        {
-          "field": "sharing.evidence.reason",
-          "value": "Physical iPhone add/edit/delete and relaunch persistence passed with an isolated person/notes fixture; fixture cleaned and normal Release restored. Real-account sync remains unverified. Release update 2026-09-12: App Store Connect confirms external TestFlight 1.0.0 (4) Waiting for Review. Public invitation https://testflight.apple.com/join/3MSdUvCf is created but cannot accept testers until Apple approves a build. The submitted build is an earlier binary; the preceding device evidence does not establish exact-build qualification for build 4."
-        }
-      ]
-    },
-    {
       "id": "rolepatch",
       "applicability": "newsletter",
       "confidence": "medium",
@@ -490,7 +464,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "purpose.audience",
@@ -837,7 +811,7 @@
       "evidence": [
         {
           "field": "lifecycle.status",
-          "value": "active"
+          "value": "primary"
         },
         {
           "field": "presentation.directory.platforms",
