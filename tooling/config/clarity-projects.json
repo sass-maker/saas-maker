@@ -375,24 +375,6 @@
       "browserSurfaces": []
     },
     {
-      "id": "kith",
-      "name": "Kith",
-      "repo": "kith",
-      "clarityId": "y6bus3owf7",
-      "hostname": "kith.significanthobbies.com",
-      "tag": "kith",
-      "wiredFiles": [
-        "ui-library/archives/ios-landings/src/lib/clarity.ts"
-      ],
-      "surfaceOwner": "../fleet-archive/ios-landings",
-      "browserSurfaces": [
-        {
-          "kind": "landing",
-          "file": "ui-library/archives/ios-landings/src/lib/clarity.ts"
-        }
-      ]
-    },
-    {
       "id": "rolepatch",
       "name": "RolePatch",
       "repo": "rolepatch",
