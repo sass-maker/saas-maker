@@ -25,7 +25,8 @@
     "start:significant-hobbies": "node dist/entrypoints/significant-hobbies.js",
     "start:research-papers": "node dist/entrypoints/research-papers.js",
     "start:setline": "node dist/entrypoints/setline.js",
-    "test": "node --test dist/test/*.test.js",
+    "test": "node --test dist/test/*.test.js local/free-ai/test/*.test.mjs",
+    "check:free-ai-local": "node local/free-ai/scripts/smoke.mjs",
     "test:deploy": "node --test scripts/deploy.test.mjs",
     "check:daddyrad": "node local/daddyrad/scripts/check.mjs"
   },

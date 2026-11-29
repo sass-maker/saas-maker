@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const directory = fileURLToPath(new URL("..", import.meta.url));
+const entrypoint = resolve(directory, "index.mjs");
+const env = {
+  PATH: process.env.PATH ?? "/usr/bin:/bin",
+  LANG: process.env.LANG ?? "C",
+};
+const transport = new StdioClientTransport({
+  command: process.execPath,
+  args: [entrypoint],
+  cwd: directory,
+  env,
+  stderr: "inherit",
+});
+const client = new Client({ name: "free-ai-local-protocol-smoke", version: "1.0.0" });
+
+try {
+  await client.connect(transport);
+  const { tools } = await client.listTools();
+  assert.deepEqual(tools.map(({ name }) => name), ["list_free_ai_models", "get_free_ai_model"]);
+  const listed = await client.callTool({ name: "list_free_ai_models", arguments: { limit: 5 } });
+  assert.equal(listed.isError, undefined);
+  const result = listed.structuredContent;
+  assert.equal(result.source.url, "https://ai-gateway.sassmaker.com/v1/models");
+  assert.ok(result.items.length > 0, "live public model list is non-empty");
+  assert.ok(result.total >= result.items.length);
+  const id = result.items[0].id;
+  const detail = await client.callTool({ name: "get_free_ai_model", arguments: { id } });
+  assert.equal(detail.isError, undefined);
+  assert.equal(detail.structuredContent.item.id, id);
+  console.log(JSON.stringify({ tools: tools.map(({ name }) => name), listCount: result.items.length, total: result.total, exactLookup: id, source: result.source.url, retrievedAt: result.source.retrievedAt }));
+} finally {
+  await client.close();
+}
