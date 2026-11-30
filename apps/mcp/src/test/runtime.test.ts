@@ -719,6 +719,19 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
   const app = APP_DEFINITIONS.techdata;
   const provenance = { source: "Fixture source", collectedAt: "2026-11-30" };
   const place = { slug: "fixture-place", name: "Fixture Place", population: null };
+  const comparison = {
+    comparisonPath: "/nomad/compare/?places=fixture-place%2Cother-place",
+    places: [place, { slug: "other-place", name: "Other Place" }],
+    metrics: [{
+      id: "cost_for_nomad_usd_per_month",
+      label: "Nomad / month",
+      type: "money",
+      values: [
+        { value: null, display: "Not available", unusualSourceEstimate: false },
+        { value: 32000, display: "$32,000", unusualSourceEstimate: true },
+      ],
+    }],
+  };
   const episode = { id: "episode-1", title: "Fixture Podcast" };
   const person = { slug: "verified-speaker", name: "Verified Speaker" };
   const claim = { id: "claim-1", attributionStatus: "speaker_unverified", personName: null };
@@ -735,6 +748,9 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
         return Response.json({ rows: [place], total: 5, provenance });
       case "/api/nomad/places/fixture-place":
         return Response.json({ data: place, provenance });
+      case "/api/nomad/compare":
+        assert.equal(url.searchParams.get("places"), "fixture-place,other-place");
+        return Response.json({ data: comparison, provenance });
       case "/api/podcasts/episodes":
         assert.equal(url.searchParams.get("show"), "fixture-show");
         return Response.json({ data: { sources: [episode], total: 3 }, provenance });
@@ -761,6 +777,7 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
         limit: 1, offset: 2,
       }, expected: { items: [place], nextOffset: 3, hasMore: true } },
       { name: "get_nomad_place", args: { slug: place.slug }, expected: { item: place } },
+      { name: "compare_nomad_places", args: { places: [place.slug, "other-place"] }, expected: { item: comparison, truncated: false } },
       { name: "search_podcast_episodes", args: { show: "fixture-show", limit: 1 }, expected: { items: [episode], nextOffset: 1 } },
       { name: "get_podcast_episode", args: { id: episode.id }, expected: { item: { source: episode, claims: [claim] } } },
       { name: "search_podcast_people", args: { q: "verified & available" }, expected: { items: [person], hasMore: false } },
@@ -776,6 +793,10 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
     }
     assert.equal(app.tools.get_podcast_episode!.inputSchema.id!.safeParse("..").success, false);
     assert.equal(app.tools.search_nomad_places!.inputSchema.cost!.safeParse("..").success, false);
+    const comparisonPlaces = app.tools.compare_nomad_places!.inputSchema.places!;
+    assert.equal(comparisonPlaces.safeParse([place.slug, place.slug]).success, false);
+    assert.equal(comparisonPlaces.safeParse([place.slug, "../other-place"]).success, false);
+    assert.equal(comparisonPlaces.safeParse([place.slug]).success, false);
   } finally {
     await client.close();
     await server.close();

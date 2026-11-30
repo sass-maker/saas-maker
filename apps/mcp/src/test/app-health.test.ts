@@ -33,6 +33,7 @@ test("TechData collection tools map to distinct bounded usage events", () => {
   assert.equal(techDataEventForTool("search_podcast_claims"), "podcasts.claims_search_succeeded");
   assert.equal(techDataEventForTool("get_podcast_claim"), "podcasts.claim_lookup_succeeded");
   assert.equal(techDataEventForTool("search_nomad_places"), "nomad.places_search_succeeded");
+  assert.equal(techDataEventForTool("compare_nomad_places"), "nomad.comparison_succeeded");
   assert.equal(techDataEventForTool("get_podcast_episode"), "podcasts.episode_lookup_succeeded");
   assert.equal(techDataEventForTool("get_podcast_person"), "podcasts.person_lookup_succeeded");
   assert.equal(techDataEventForTool("unknown_tool"), undefined);

@@ -674,6 +674,12 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => `/api/nomad/places/${encodeURIComponent(String(args.slug))}`,
     },
+    nomadComparison: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/nomad/compare", {
+        places: Array.isArray(args.places) ? args.places.join(",") : undefined,
+      }),
+    },
     podcastEpisodes: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/podcasts/episodes", { q: args.q, show: args.show, limit: args.limit, offset: args.offset }),
@@ -807,6 +813,18 @@ const techdata: AppDefinition = {
       description: "Get a place by exact slug with the saved monthly costs, amenities and source provenance. Missing values stay missing.",
       inputSchema: { slug },
       operation: "nomadPlace", mode: "public-api", detail: true, preserveSourceEvidence: true,
+    },
+    compare_nomad_places: {
+      title: "Compare Nomad Atlas places",
+      description: "Compare two or three places by exact slug across the same 22 metrics as the TechData workbench, in input order. Preserve the snapshot provenance, missing values and unusual source estimate flags. Resolve the comparison path against https://data.highsignal.app.",
+      inputSchema: {
+        places: z.array(slug).min(2).max(3).refine(
+          (values) => new Set(values).size === values.length,
+          "Supply two or three distinct Nomad place slugs.",
+        ),
+      },
+      operation: "nomadComparison", mode: "public-api", detail: true, preserveSourceEvidence: true,
+      collectionKeys: ["metrics"], nestedCollection: "data", requireCollection: true,
     },
     search_podcast_episodes: {
       title: "Search public podcast episodes",
