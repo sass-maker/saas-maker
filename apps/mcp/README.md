@@ -55,8 +55,9 @@ hosts; the planned-hostnames section below remains separate.
 | SWE Interview Prep | `https://learn-mcp.significanthobbies.com/swe-interview-prep/mcp` | OAuth, `swe-interview-prep.read`; writes `swe-interview-prep.write` after activation | Native learning-record server: adaptive daily priority, curriculum search, profile, knowledge state, courses, sessions, resources, assessments and curriculum gaps |
 | Anchor | `https://mcp.significanthobbies.com/anchor/mcp` | OAuth, `anchor.read`; mutations also require `anchor.write` | Explicitly shared account planner/history and targeted native command receipts; Codex owner flow qualified, ChatGPT refresh pending |
 
-TechData's Research Papers tools cover the public paper export, reading paths,
-top cited works, and author rankings. Citation counts retain their published
+TechData's Research Papers tools cover workbench filters and sorting, the
+published hot and sleeper rankings, reading paths, top cited works, and author
+rankings. Citation counts retain their published
 global and in-corpus meanings. Use the Product Hunt tool for exact lookup in the
 published subset. Full-catalog search is available in TechData's web workbench.
 

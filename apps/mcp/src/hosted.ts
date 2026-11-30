@@ -1,4 +1,4 @@
-import { APP_DEFINITIONS, type AppDefinition } from "./apps.js";
+import { APP_DEFINITIONS, type AppDefinition, PUBLIC_RESEARCH_RANKING_PATHS } from "./apps.js";
 
 export type HostedAudience = "personal" | "public";
 
@@ -59,12 +59,12 @@ const hostedResearchPapers: AppDefinition = {
   operations: {
     hot: {
       baseUrl: "https://papers.highsignal.app",
-      path: () => "/data/hot.json",
+      path: () => PUBLIC_RESEARCH_RANKING_PATHS.hot,
       mode: "public-static",
     },
     sleepers: {
       baseUrl: "https://papers.highsignal.app",
-      path: () => "/data/sleepers.json",
+      path: () => PUBLIC_RESEARCH_RANKING_PATHS.sleepers,
       mode: "public-static",
     },
     path: {
