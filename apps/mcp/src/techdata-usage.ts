@@ -11,6 +11,7 @@ const techDataEventByTool = {
   search_podcast_people: "podcasts.people_search_succeeded",
   get_podcast_person: "podcasts.person_lookup_succeeded",
   get_product_hunt_product: "product_hunt.published_product_lookup_succeeded",
+  browse_product_hunt_catalog: "product_hunt.catalog_browse_succeeded",
   search_food_products: "food.products_search_succeeded",
   get_food_product: "food.product_lookup_succeeded",
   search_vegetarian_recipes: "food.recipes_search_succeeded",

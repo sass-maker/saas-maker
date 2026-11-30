@@ -757,6 +757,30 @@ test("TechData discovery uses the public workbench and preserves partial search 
   }
 });
 
+test("TechData Product Hunt browse retains page bounds, product links, and the export date", () => {
+  const app = APP_DEFINITIONS.techdata;
+  const toolName = "browse_product_hunt_catalog";
+  const tool = app.tools[toolName]!;
+  const args = { page: 693, offset: 92, limit: 10 };
+  const path = app.operations.productHuntCatalog!.path(args);
+  assert.equal(path, "/api/ph/catalog/693?limit=10&offset=92");
+  assert.equal(tool.inputSchema.page!.safeParse(0).success, false);
+  assert.equal(tool.inputSchema.limit!.safeParse(51).success, false);
+  const row = { slug: "product", publicUrl: "https://data.highsignal.app/ph/products/product/" };
+  const provenance = {
+    exportedAt: "2026-10-10", collectedAt: null, catalogPage: 693, catalogPages: 693, catalogProducts: 69293,
+  };
+  const result = normalizeToolResult({
+    app, toolName, tool, args, sourceUrl: "https://data.highsignal.app" + path,
+    payload: { rows: [row], offset: 92, limit: 10, total: 93, provenance },
+  });
+  assert.deepEqual(result.items, [row]);
+  assert.equal(result.total, 93);
+  assert.equal(result.hasMore, false);
+  assert.equal(result.nextOffset, null);
+  assert.deepEqual(result.sourceEvidence, { provenance });
+});
+
 test("TechData Product Hunt returns one exact published record from a bounded public shard", async () => {
   const app = APP_DEFINITIONS.techdata;
   const item = {
