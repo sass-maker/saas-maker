@@ -419,6 +419,7 @@ const starboard: AppDefinition = {
         queryPath(`/api/repos/${encodeURIComponent(String(a.id))}`, { catalogOnly: 1 }),
     },
     preview: { path: (a) => queryPath("/api/project-preview", { repository: a.url }) },
+    catalogUpdates: { path: (a) => queryPath("/api/catalog-updates", { limit: a.limit }) },
     tools: {
       path: (a) =>
         queryPath("/api/tools", { q: a.q, category: a.category, limit: a.limit, offset: a.offset }),
@@ -462,6 +463,17 @@ const starboard: AppDefinition = {
       operation: "preview",
       mode: "public-api",
       detail: true,
+    },
+    list_catalog_updates: {
+      title: "Browse Starboard catalog updates",
+      description:
+        "Browse recently cataloged public GitHub repositories, newest catalog entries first. Returns public repository links, dates Starboard added them, and the catalog refresh summary.",
+      inputSchema: { limit: commonLimitInput },
+      operation: "catalogUpdates",
+      mode: "public-api",
+      detail: true,
+      collectionKeys: ["changes"],
+      requireCollection: true,
     },
     inspect_tool_adoption: {
       title: "Inspect tool adoption",
