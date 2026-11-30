@@ -997,14 +997,18 @@ test("TechData Food preserves bounded API paths, exact recipe lookup, and source
 
 test("TechData paper and podcast collection tools preserve bounded source evidence", () => {
   const app = APP_DEFINITIONS.techdata;
-  assert.equal(app.operations.papers!.path({ q: "distributed systems", list: "hot", year: "2020..2024", limit: 5, offset: 10 }),
-    "/api/papers/papers?q=distributed+systems&list=hot&year=2020..2024&limit=5&offset=10");
+  assert.equal(app.operations.papers!.path({
+    q: "distributed systems", list: "hot", year: "2020..2024", venue: "ICLR", decision: "Accept",
+    topic: "Machine learning", sort: "title:asc", limit: 5, offset: 10,
+  }), "/api/papers/papers?q=distributed+systems&list=hot&year=2020..2024&venue=ICLR&decision=Accept&topic=Machine+learning&sort=title%3Aasc&limit=5&offset=10");
   assert.equal(app.operations.paper!.path({ id: "arxiv:1603.04467" }), "/api/papers/papers/arxiv%3A1603.04467");
   assert.equal(app.operations.podcastClaims!.path({ q: "model", person: "Ada", type: "prediction", from: "2026-01-01", to: "2026-02-01" }),
     "/api/podcasts/claims?q=model&person=Ada&type=prediction&from=2026-01-01&to=2026-02-01");
   assert.equal(app.operations.podcastClaim!.path({ id: "claim-1", context: true }), "/api/podcasts/claims/claim-1?context=1");
   assert.equal(app.tools.search_public_papers!.inputSchema.year!.safeParse("2020..2024").success, true);
   assert.equal(app.tools.search_public_papers!.inputSchema.year!.safeParse("2020/2024").success, false);
+  assert.equal(app.tools.search_public_papers!.inputSchema.sort!.safeParse("avg_rating:desc").success, true);
+  assert.equal(app.tools.search_public_papers!.inputSchema.sort!.safeParse("invented:asc").success, false);
   assert.equal(app.tools.search_podcast_claims!.inputSchema.type!.safeParse("prediction").success, true);
   assert.equal(app.tools.search_podcast_claims!.inputSchema.type!.safeParse("invented").success, false);
 
@@ -1026,6 +1030,35 @@ test("TechData paper and podcast collection tools preserve bounded source eviden
   assert.equal(claims.nextOffset, undefined);
   assert.deepEqual(claims.sourceEvidence, podcastEvidence);
   assert.equal(toolResultSchema.safeParse(claims).success, true);
+});
+
+test("TechData preserves the publisher's ranking before applying source filters and pagination", () => {
+  const app = APP_DEFINITIONS.techdata;
+  const toolName = "list_ranked_public_papers";
+  const tool = app.tools[toolName]!;
+  const path = app.operations.paperRankings!.path;
+  const options = {
+    app,
+    toolName,
+    tool,
+    sourceUrl: "https://papers.highsignal.app/data/sleepers.json",
+    payload: [
+      { paper_id: "openreview:first", title: "Published first", citation_count: 2 },
+      { paper_id: "arxiv:middle", source: "arxiv", citation_count: 100 },
+      { paper_id: "openreview:last", title: "Published third", citation_count: 30 },
+    ],
+  };
+  assert.equal(path({ list: "hot", source: "arxiv", offset: 6 }), "/data/hot.json");
+  assert.equal(path({ list: "sleepers" }), "/data/sleepers.json");
+  assert.equal(tool.inputSchema.list!.safeParse("../private").success, false);
+  const first = normalizeToolResult({ ...options, args: { source: "openreview", limit: 1, offset: 0 } });
+  const second = normalizeToolResult({ ...options, args: { source: "openreview", limit: 1, offset: 1 } });
+  assert.equal(first.total, 2);
+  assert.equal(first.items?.[0]?.paper_id, "openreview:first");
+  assert.equal(first.nextOffset, 1);
+  assert.equal(second.items?.[0]?.paper_id, "openreview:last");
+  assert.equal(second.nextOffset, null);
+  assert.deepEqual(second.provenance, [{ label: "TechData", url: options.sourceUrl }]);
 });
 
 

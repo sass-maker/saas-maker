@@ -663,6 +663,17 @@ const highSignal: AppDefinition = {
 };
 
 const techdataOrigin = "https://data.highsignal.app";
+export const PUBLIC_RESEARCH_RANKING_PATHS = { hot: "/data/hot.json", sleepers: "/data/sleepers.json" } as const;
+const paperRanking = z.enum(["hot", "sleepers"]);
+const paperSource = z.enum(["arxiv", "openreview", "biorxiv", "medrxiv"]);
+const paperSort = z.templateLiteral([
+  z.enum([
+    "title", "year", "primary_category", "citation_count", "cites_per_year", "in_corpus_degree",
+    "pagerank_score", "katz_score", "avg_rating", "venue", "decision",
+  ]),
+  ":",
+  z.enum(["asc", "desc"]),
+]);
 
 const nomadRange = z.string().trim().max(40)
   .regex(/^(?:-?\d+(?:\.\d+)?)?\.\.(?:-?\d+(?:\.\d+)?)?$/u)
@@ -750,8 +761,13 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/papers/papers", {
         q: args.q, list: args.list, category: args.category, year: args.year,
+        venue: args.venue, decision: args.decision, topic: args.topic, sort: args.sort,
         limit: args.limit, offset: args.offset,
       }),
+    },
+    paperRankings: {
+      baseUrl: "https://papers.highsignal.app",
+      path: (args) => PUBLIC_RESEARCH_RANKING_PATHS[paperRanking.parse(args.list ?? "hot")],
     },
     paper: {
       baseUrl: techdataOrigin,
@@ -973,17 +989,37 @@ const techdata: AppDefinition = {
     },
     search_public_papers: {
       title: "Search curated public papers",
-      description: "Search the curated public Research Papers export with source provenance and upstream freshness. This is not the full operator corpus; citation edges are absent from the public export. Use offset/limit for the upstream page.",
+      description: "Search the curated public Research Papers export with workbench filters, source provenance, and upstream freshness. Sort using field:asc or field:desc, and use offset/limit for pagination. Citation edges are absent from the public export.",
       inputSchema: {
         q: optionalQuery,
         list: z.enum(["top_papers", "hot", "sleepers", "review_top_papers"]).optional(),
         category: z.string().trim().min(1).max(80).optional(),
         year: z.string().regex(/^\d{4}(?:\.\.\d{4})?$/).optional(),
+        venue: boundedText.optional(),
+        decision: boundedText.optional(),
+        topic: boundedText.optional(),
+        sort: paperSort.optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
       operation: "papers", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
       requireCollection: true, preserveSourceEvidence: true,
+    },
+    list_ranked_public_papers: {
+      title: "List published paper rankings",
+      description: "Read the original Research Papers hot or sleeper ranking in published order. Optionally filter by paper source before paginating. Each response links to the exact public export.",
+      inputSchema: {
+        list: paperRanking,
+        source: paperSource.optional(),
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "paperRankings",
+      mode: "public-static",
+      collectionKeys: ["papers", "items", "hot", "sleepers"],
+      requireCollection: true,
+      localFilters: { source: ["source", "paper_id"] },
+      localPagination: "collection-length",
     },
     get_public_paper: {
       title: "Get curated public paper",
@@ -1238,7 +1274,7 @@ const researchPapers: AppDefinition = {
       path: (a) => queryPath("/hot", { source: a.source, limit: a.limit, offset: a.offset }),
       fallback: {
         baseUrl: "https://papers.highsignal.app",
-        path: () => "/data/hot.json",
+        path: () => PUBLIC_RESEARCH_RANKING_PATHS.hot,
         mode: "public-static-fallback",
       },
     },
@@ -1246,7 +1282,7 @@ const researchPapers: AppDefinition = {
       path: (a) => queryPath("/sleepers", { source: a.source, limit: a.limit, offset: a.offset }),
       fallback: {
         baseUrl: "https://papers.highsignal.app",
-        path: () => "/data/sleepers.json",
+        path: () => PUBLIC_RESEARCH_RANKING_PATHS.sleepers,
         mode: "public-static-fallback",
       },
     },
@@ -1261,7 +1297,7 @@ const researchPapers: AppDefinition = {
       description: "Search the operator-local paper corpus with bounded results.",
       inputSchema: {
         q: z.string().trim().min(2).max(200),
-        source: z.enum(["arxiv", "openreview", "biorxiv", "medrxiv"]).optional(),
+        source: paperSource.optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
@@ -1289,7 +1325,7 @@ const researchPapers: AppDefinition = {
       title: "List hot papers",
       description: "Retrieve bounded current hot-paper signals.",
       inputSchema: {
-        source: z.enum(["arxiv", "openreview", "biorxiv", "medrxiv"]).optional(),
+        source: paperSource.optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
@@ -1302,7 +1338,7 @@ const researchPapers: AppDefinition = {
       title: "List sleeper papers",
       description: "Retrieve bounded high-quality under-recognized papers.",
       inputSchema: {
-        source: z.enum(["arxiv", "openreview", "biorxiv", "medrxiv"]).optional(),
+        source: paperSource.optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },

@@ -16,6 +16,7 @@ const techDataEventByTool = {
   search_vegetarian_recipes: "food.recipes_search_succeeded",
   get_vegetarian_recipe: "food.recipe_lookup_succeeded",
   search_public_papers: "papers.search_succeeded",
+  list_ranked_public_papers: "papers.ranking_read_succeeded",
   get_public_paper: "papers.lookup_succeeded",
   search_paper_reading_paths: "papers.reading_paths_search_succeeded",
   get_paper_reading_path: "papers.reading_path_lookup_succeeded",
