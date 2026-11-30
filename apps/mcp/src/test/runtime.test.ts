@@ -715,6 +715,73 @@ test("TechData Product Hunt returns one exact published record from a bounded pu
   }
 });
 
+test("TechData exposes Nomad filters and public podcast browsing over MCP", async () => {
+  const app = APP_DEFINITIONS.techdata;
+  const provenance = { source: "Fixture source", collectedAt: "2026-11-30" };
+  const place = { slug: "fixture-place", name: "Fixture Place", population: null };
+  const episode = { id: "episode-1", title: "Fixture Podcast" };
+  const person = { slug: "verified-speaker", name: "Verified Speaker" };
+  const claim = { id: "claim-1", attributionStatus: "speaker_unverified", personName: null };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://data.highsignal.app");
+    switch (url.pathname) {
+      case "/api/nomad/places":
+        assert.deepEqual(url.searchParams.getAll("country"), ["Japan", "South Korea"]);
+        assert.equal(url.searchParams.get("profile"), "family");
+        assert.equal(url.searchParams.get("cost"), "..1500");
+        assert.equal(url.searchParams.get("sort"), "-internet_mbps");
+        assert.equal(url.searchParams.get("offset"), "2");
+        return Response.json({ rows: [place], total: 5, provenance });
+      case "/api/nomad/places/fixture-place":
+        return Response.json({ data: place, provenance });
+      case "/api/podcasts/episodes":
+        assert.equal(url.searchParams.get("show"), "fixture-show");
+        return Response.json({ data: { sources: [episode], total: 3 }, provenance });
+      case "/api/podcasts/episodes/episode-1":
+        return Response.json({ data: { source: episode, claims: [claim] }, provenance });
+      case "/api/podcasts/people":
+        assert.equal(url.searchParams.get("q"), "verified & available");
+        return Response.json({ data: { people: [person], total: 1 }, provenance });
+      case "/api/podcasts/people/verified-speaker":
+        return Response.json({ data: { person, claims: [] }, provenance });
+      default:
+        throw new Error(`Unexpected TechData request: ${url.pathname}`);
+    }
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-catalog-browse-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    const cases = [
+      { name: "search_nomad_places", args: {
+        country: ["Japan", "South Korea"], profile: "family", cost: "..1500", sort: "-internet_mbps",
+        limit: 1, offset: 2,
+      }, expected: { items: [place], nextOffset: 3, hasMore: true } },
+      { name: "get_nomad_place", args: { slug: place.slug }, expected: { item: place } },
+      { name: "search_podcast_episodes", args: { show: "fixture-show", limit: 1 }, expected: { items: [episode], nextOffset: 1 } },
+      { name: "get_podcast_episode", args: { id: episode.id }, expected: { item: { source: episode, claims: [claim] } } },
+      { name: "search_podcast_people", args: { q: "verified & available" }, expected: { items: [person], hasMore: false } },
+      { name: "get_podcast_person", args: { slug: person.slug }, expected: { item: { person, claims: [] } } },
+    ];
+    for (const { name, args, expected } of cases) {
+      assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+      const result = await client.callTool({ name, arguments: args });
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      const payload = result.structuredContent as Record<string, unknown>;
+      assert.deepEqual(payload.sourceEvidence, { provenance });
+      for (const [key, value] of Object.entries(expected)) assert.deepEqual(payload[key], value);
+    }
+    assert.equal(app.tools.get_podcast_episode!.inputSchema.id!.safeParse("..").success, false);
+    assert.equal(app.tools.search_nomad_places!.inputSchema.cost!.safeParse("..").success, false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData Food preserves bounded API paths, exact recipe lookup, and source basis", () => {
   const app = APP_DEFINITIONS.techdata;
   const querySchema = app.tools.search_food_products!.inputSchema.q!;
