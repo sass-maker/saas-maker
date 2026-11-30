@@ -345,16 +345,67 @@ test("operation routes stay on their verified surfaces", () => {
   assert.throws(() => APP_DEFINITIONS.drank.tools.get_domain_rating!.inputSchema.domain!.parse("[::1]"));
 });
 
-test("High Signal preserves installed tool names and adds entity detail", () => {
+test("High Signal preserves installed tool names and exposes source browsing", () => {
   const app = APP_DEFINITIONS["high-signal"];
   assert.deepEqual(Object.keys(app.tools), [
     "get_daily_brief", "list_news", "get_news", "search_signals", "get_signal",
     "get_track_record", "get_daily_signals", "get_signal_evidence", "get_entity",
+    "get_source_coverage", "browse_source",
   ]);
   const input = app.tools.get_entity!.inputSchema.entity_id!;
   assert.equal(input.parse(" OPENAI "), "OPENAI");
   assert.throws(() => input.parse(""));
   assert.throws(() => input.parse("x".repeat(161)));
+  assert.throws(() => app.tools.browse_source!.inputSchema.source_id!.parse("../admin"));
+  assert.throws(() => app.tools.browse_source!.inputSchema.source_id!.parse(".."));
+});
+
+test("High Signal source coverage and event browsing retain source-backed pagination", async () => {
+  const sources = [{ id: "hackernews", runStatus: "healthy" }, { id: "edgar", runStatus: "stale" }];
+  const events = [{ id: "event-one", url: "https://example.com/one" }, { id: "event-two", url: "https://example.com/two" }];
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://api.highsignal.app");
+    if (url.pathname === "/data/sources") {
+      assert.equal(url.search, "?samples=0");
+      return Response.json({ sources, total: 47 });
+    }
+    assert.equal(url.pathname, "/data/sources/hackernews");
+    assert.equal(url.searchParams.get("date"), "2026-11-30");
+    assert.equal(url.searchParams.get("limit"), "1");
+    if (url.searchParams.get("cursor") === "older-page") {
+      return Response.json({ events: [events[1]], nextCursor: null, hasMore: false });
+    }
+    return Response.json({ events: [events[0]], nextCursor: "older-page", hasMore: true });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("high-signal", fetchImpl);
+  const client = new Client({ name: "source-browse-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const response = await client.callTool({ name, arguments: args });
+      assert.notEqual(response.isError, true);
+      return toolResultSchema.parse(response.structuredContent);
+    };
+    const firstSource = await call("get_source_coverage", { limit: 1 });
+    assert.deepEqual(firstSource.items, [sources[0]]);
+    assert.equal(firstSource.total, sources.length);
+    assert.equal(firstSource.nextOffset, 1);
+    const secondSource = await call("get_source_coverage", { limit: 1, offset: firstSource.nextOffset });
+    assert.deepEqual(secondSource.items, [sources[1]]);
+    assert.equal(secondSource.nextOffset, null);
+    const args = { source_id: "hackernews", date: "2026-11-30", limit: 1 };
+    const firstEvent = await call("browse_source", args);
+    assert.equal(firstEvent.nextCursor, "older-page");
+    assert.deepEqual(firstEvent.items, [events[0]]);
+    const olderEvents = await call("browse_source", { ...args, cursor: firstEvent.nextCursor });
+    assert.equal(olderEvents.nextCursor, null);
+    assert.deepEqual(olderEvents.items, [events[1]]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test("High Signal get_entity calls the exact public entity route and preserves detail", async () => {
