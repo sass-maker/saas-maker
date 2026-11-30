@@ -676,6 +676,45 @@ test("TechData discovery uses the public workbench and preserves partial search 
   }
 });
 
+test("TechData Product Hunt returns one exact published record from a bounded public shard", async () => {
+  const app = APP_DEFINITIONS.techdata;
+  const item = {
+    slug: "notion",
+    name: "Notion",
+    description: "Source-provided description",
+    producthunt_url: "https://www.producthunt.com/products/notion",
+  };
+  const expectedSource = "https://data.highsignal.app/data/ph/publication/products/04.json";
+  const requests: string[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    requests.push(String(input));
+    return Response.json([{ slug: "other-product", name: "Other product" }, item]);
+  };
+
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-product-hunt-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "get_product_hunt_product";
+    const { tools } = await client.listTools();
+    assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+
+    const result = await client.callTool({ name, arguments: { slug: "notion" } });
+    assert.deepEqual(requests, [expectedSource]);
+    const payload = result.structuredContent as { item?: unknown; provenance?: Array<{ url: string }> };
+    assert.deepEqual(payload.item, item);
+    assert.equal(payload.provenance?.[0]?.url, expectedSource);
+
+    const missing = await client.callTool({ name, arguments: { slug: "missing" } });
+    assert.equal((missing.structuredContent as { error?: { code?: string } }).error?.code, "not_found");
+    assert.equal(app.tools[name]!.inputSchema.slug!.safeParse("../notion").success, false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData Food preserves bounded API paths, exact recipe lookup, and source basis", () => {
   const app = APP_DEFINITIONS.techdata;
   const querySchema = app.tools.search_food_products!.inputSchema.q!;

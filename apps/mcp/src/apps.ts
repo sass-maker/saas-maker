@@ -617,6 +617,17 @@ const highSignal: AppDefinition = {
 
 const techdataOrigin = "https://data.highsignal.app";
 
+const productHuntSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9][a-z0-9-]*$/u);
+
+function productHuntShard(slug: string): string {
+  // TechData publishes 256 shards using FNV-1a over the UTF-8 slug.
+  let hash = 2166136261;
+  for (const byte of new TextEncoder().encode(slug)) {
+    hash = Math.imul(hash ^ byte, 16777619) >>> 0;
+  }
+  return (hash % 256).toString(16).padStart(2, "0");
+}
+
 const techdata: AppDefinition = {
   id: "techdata",
   name: "TechData",
@@ -633,6 +644,10 @@ const techdata: AppDefinition = {
     search: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/search", { q: args.q, collection: args.collection, limit: args.limit }),
+    },
+    productHuntProduct: {
+      baseUrl: techdataOrigin,
+      path: (args) => `/data/ph/publication/products/${productHuntShard(String(args.slug))}.json`,
     },
     papers: {
       baseUrl: techdataOrigin,
@@ -676,7 +691,7 @@ const techdata: AppDefinition = {
     list_techdata_collections: {
       title: "List TechData collections",
       description:
-        "List public datasets, their published provenance and any unavailable collection. Product Hunt is listed, but its search currently runs in the browser.",
+        "List public datasets, their published provenance and any unavailable collection. Published Product Hunt products support exact slug lookup. Full Product Hunt search runs in the browser.",
       inputSchema: {},
       operation: "collections",
       mode: "public-api",
@@ -696,6 +711,19 @@ const techdata: AppDefinition = {
       mode: "public-api",
       detail: true,
       collectionKeys: ["hits"],
+      requireCollection: true,
+    },
+    get_product_hunt_product: {
+      title: "Get published Product Hunt product",
+      description:
+        "Look up an exact slug in TechData's source-qualified Product Hunt publication. Returns source attribution, tags and the published description. Use a slug from a TechData product page. Full dataset text search is available in TechData's browser.",
+      inputSchema: { slug: productHuntSlug },
+      operation: "productHuntProduct",
+      mode: "public-api",
+      detail: true,
+      detailCollectionKeys: ["products"],
+      detailArgument: "slug",
+      detailFields: ["slug"],
       requireCollection: true,
     },
     search_food_products: {

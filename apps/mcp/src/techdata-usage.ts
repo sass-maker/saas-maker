@@ -3,6 +3,7 @@ export const FLEET_QA_HEADER = "X-Fleet-QA";
 const techDataEventByTool = {
   list_techdata_collections: "techdata.collections_list_succeeded",
   search_techdata: "techdata.search_succeeded",
+  get_product_hunt_product: "product_hunt.published_product_lookup_succeeded",
   search_food_products: "food.products_search_succeeded",
   get_food_product: "food.product_lookup_succeeded",
   search_vegetarian_recipes: "food.recipes_search_succeeded",
