@@ -757,6 +757,12 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => `/data/ph/publication/products/${productHuntShard(String(args.slug))}.json`,
     },
+    productHuntCatalog: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath(`/api/ph/catalog/${encodeURIComponent(String(args.page ?? 1))}`, {
+        limit: args.limit, offset: args.offset,
+      }),
+    },
     papers: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/papers/papers", {
@@ -913,6 +919,20 @@ const techdata: AppDefinition = {
       description: "Get a verified person by exact profile slug and a bounded sample of their published claims. Check the truncated flag for large profiles.",
       inputSchema: { slug },
       operation: "podcastPerson", mode: "public-api", detail: true, preserveSourceEvidence: true,
+    },
+    browse_product_hunt_catalog: {
+      title: "Browse the published Product Hunt catalog",
+      description: "Browse TechData's published reading catalog in source order. Choose a catalog page, then use limit and offset within that page. Source evidence gives the total number of catalog pages and products and the export date. Use get_product_hunt_product for details.",
+      inputSchema: {
+        page: z.number().int().min(1).max(100_000).default(1),
+        limit: commonLimitInput,
+        offset: z.number().int().min(0).max(100).default(0),
+      },
+      operation: "productHuntCatalog",
+      mode: "public-api",
+      collectionKeys: ["rows"],
+      requireCollection: true,
+      preserveSourceEvidence: true,
     },
     get_product_hunt_product: {
       title: "Get published Product Hunt product",

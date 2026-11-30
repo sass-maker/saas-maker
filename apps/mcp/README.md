@@ -49,7 +49,7 @@ hosts; the planned-hostnames section below remains separate.
 | My Anime List | `https://anime-mcp.significanthobbies.com/anime-list/mcp` | OAuth, `anime-list.read` and optional `anime-list.write` | Scoped catalog, library and discovery tools. Writes require both delegated scopes. |
 | Starboard | `https://starboard-mcp.codevetter.com/starboard/mcp` | None | Public repository search, details and previews, catalog updates, and tool adoption |
 | High Signal | `https://mcp.highsignal.app/high-signal/mcp` | None | Daily Brief, paginated news archive, retained story detail, and published signals |
-| TechData | `https://mcp.highsignal.app/techdata/mcp` | None | Public collections, cross-collection search, published Product Hunt lookup, food, Nomad Atlas search and comparisons, podcast records, and Research Papers exports |
+| TechData | `https://mcp.highsignal.app/techdata/mcp` | None | Public collections, cross-collection search, published Product Hunt browse and lookup, food, Nomad Atlas search and comparisons, podcast records, and Research Papers exports |
 | Significant Hobbies | `https://hobbies-mcp.significanthobbies.com/significant-hobbies/mcp` | None | Public hobby, experience, and PUBLIC-timeline projections only |
 | Research Papers | `https://papers-mcp.highsignal.app/research-papers/mcp` | None | Approved public hot, sleeper, and reading-path exports only |
 | SWE Interview Prep | `https://learn-mcp.significanthobbies.com/swe-interview-prep/mcp` | OAuth, `swe-interview-prep.read`; writes `swe-interview-prep.write` after activation | Native learning-record server: adaptive daily priority, curriculum search, profile, knowledge state, courses, sessions, resources, assessments and curriculum gaps |
@@ -58,8 +58,9 @@ hosts; the planned-hostnames section below remains separate.
 TechData's Research Papers tools cover workbench filters and sorting, the
 published hot and sleeper rankings, reading paths, top cited works, and author
 rankings. Citation counts retain their published
-global and in-corpus meanings. Use the Product Hunt tool for exact lookup in the
-published subset. Full-catalog search is available in TechData's web workbench.
+global and in-corpus meanings. The Product Hunt tools browse the published
+reading catalog and retrieve exact product details. Full-catalog search is
+available in TechData's web workbench.
 
 ### Planned hostnames (no DNS yet)
 
