@@ -704,6 +704,22 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => `/api/papers/papers/${encodeURIComponent(String(args.id))}`,
     },
+    paperPaths: {
+      baseUrl: techdataOrigin,
+      path: () => "/api/papers/paths",
+    },
+    paperPath: {
+      baseUrl: techdataOrigin,
+      path: (args) => `/api/papers/paths/${encodeURIComponent(String(args.id))}`,
+    },
+    citedWorks: {
+      baseUrl: techdataOrigin,
+      path: () => "/api/papers/cited-works",
+    },
+    researchAuthors: {
+      baseUrl: techdataOrigin,
+      path: () => "/api/papers/authors",
+    },
     podcastClaims: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/podcasts/claims", {
@@ -905,6 +921,33 @@ const techdata: AppDefinition = {
       description: "Retrieve one exact paper record from the curated public export, including available paths and markdown. Public export provenance and its citation-edge limitation are retained.",
       inputSchema: { id: stableId }, operation: "paper", mode: "public-api", detail: true,
       preserveSourceEvidence: true,
+    },
+    search_paper_reading_paths: {
+      title: "Search public paper reading paths",
+      description: "Browse or search the published reading paths, including difficulty, attribution status, and source links. Use the path ID with get_paper_reading_path for the ordered readings.",
+      inputSchema: { q: optionalQuery, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "paperPaths", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
+      requireCollection: true, localQuery: true, preserveSourceEvidence: true,
+    },
+    get_paper_reading_path: {
+      title: "Get public paper reading path",
+      description: "Retrieve a published path by exact ID with its ordered readings, notes, and cited sources. Preserve the published attribution status.",
+      inputSchema: { id: slug },
+      operation: "paperPath", mode: "public-api", detail: true, preserveSourceEvidence: true,
+    },
+    search_top_cited_works: {
+      title: "Search published top cited works",
+      description: "Browse or search TechData's published top cited works, with separate global and in-corpus citation counts and the DOI or arXiv ID when available.",
+      inputSchema: { q: optionalQuery, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "citedWorks", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
+      requireCollection: true, localQuery: true, preserveSourceEvidence: true,
+    },
+    search_top_research_authors: {
+      title: "Search published top research authors",
+      description: "Browse or search TechData's public author rankings, paper counts, citation totals and listed arXiv IDs. The listed IDs are the published sample for each author.",
+      inputSchema: { q: optionalQuery, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "researchAuthors", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
+      requireCollection: true, localQuery: true, preserveSourceEvidence: true,
     },
     search_podcast_claims: {
       title: "Search podcast claims",

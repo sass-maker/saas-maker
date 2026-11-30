@@ -782,6 +782,59 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
   }
 });
 
+test("TechData MCP exposes paginated public reading paths and rankings with source evidence", async () => {
+  const path = { id: "fixture-path", title: "Fixture path", status: "published", papers: [
+    { id: "paper-2", title: "Second by ID, first in the path" },
+    { id: "paper-1", title: "First by ID, second in the path" },
+  ] };
+  const works = [
+    { title: "Attention one", global_citations: 500, in_corpus_citations: 7 },
+    { title: "Attention two", global_citations: 300, in_corpus_citations: 4 },
+    { title: "Different topic", global_citations: 200, in_corpus_citations: 1 },
+  ];
+  const author = { author: "Example Author", n_papers: 14, top_arxiv_ids: ["2401.01234"] };
+  const provenance = { source: "Public export", collectedAt: "2026-11-30" };
+  const payloads: Record<string, unknown> = {
+    "/api/papers/paths": { rows: [path] },
+    "/api/papers/paths/fixture-path": path,
+    "/api/papers/cited-works": { rows: works },
+    "/api/papers/authors": { rows: [author] },
+  };
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://data.highsignal.app");
+    assert.equal(url.search, "");
+    assert.ok(Object.hasOwn(payloads, url.pathname), url.pathname);
+    return Response.json({ data: payloads[url.pathname], provenance });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-paper-views-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    const cases = [
+      { name: "search_paper_reading_paths", args: { q: "fixture", limit: 1 }, expected: { items: [path], total: 1 } },
+      { name: "get_paper_reading_path", args: { id: path.id }, expected: { item: path } },
+      { name: "search_top_cited_works", args: { q: "Attention", limit: 1 }, expected: { items: [works[0]], total: 2, nextOffset: 1 } },
+      { name: "search_top_cited_works", args: { q: "Attention", limit: 1, offset: 1 }, expected: { items: [works[1]], total: 2, nextOffset: null } },
+      { name: "search_top_research_authors", args: { q: "2401.01234", limit: 1 }, expected: { items: [author], total: 1 } },
+    ];
+    for (const { name, args, expected } of cases) {
+      assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+      const result = await client.callTool({ name, arguments: args });
+      assert.notEqual(result.isError, true, JSON.stringify(result.structuredContent));
+      const payload = result.structuredContent as Record<string, unknown>;
+      assert.deepEqual(payload.sourceEvidence, { provenance });
+      for (const [key, value] of Object.entries(expected)) assert.deepEqual(payload[key], value);
+    }
+    assert.equal(APP_DEFINITIONS.techdata.tools.get_paper_reading_path!.inputSchema.id!.safeParse("../paths").success, false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData Food preserves bounded API paths, exact recipe lookup, and source basis", () => {
   const app = APP_DEFINITIONS.techdata;
   const querySchema = app.tools.search_food_products!.inputSchema.q!;

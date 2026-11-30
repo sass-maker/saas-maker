@@ -49,16 +49,16 @@ hosts; the planned-hostnames section below remains separate.
 | My Anime List | `https://anime-mcp.significanthobbies.com/anime-list/mcp` | OAuth, `anime-list.read` and optional `anime-list.write` | Scoped catalog, library and discovery tools. Writes require both delegated scopes. |
 | Starboard | `https://starboard-mcp.codevetter.com/starboard/mcp` | None | Approved anonymous product APIs; live tool calls and pagination verified 2026-09-07 |
 | High Signal | `https://mcp.highsignal.app/high-signal/mcp` | None | Daily Brief, paginated news archive, retained story detail, and published signals |
+| TechData | `https://mcp.highsignal.app/techdata/mcp` | None | Public collections, cross-collection search, published Product Hunt lookup, food, Nomad Atlas, podcast records, and Research Papers exports |
 | Significant Hobbies | `https://hobbies-mcp.significanthobbies.com/significant-hobbies/mcp` | None | Public hobby, experience, and PUBLIC-timeline projections only |
 | Research Papers | `https://papers-mcp.highsignal.app/research-papers/mcp` | None | Approved public hot, sleeper, and reading-path exports only |
 | SWE Interview Prep | `https://learn-mcp.significanthobbies.com/swe-interview-prep/mcp` | OAuth, `swe-interview-prep.read`; writes `swe-interview-prep.write` after activation | Native learning-record server: adaptive daily priority, curriculum search, profile, knowledge state, courses, sessions, resources, assessments and curriculum gaps |
 | Anchor | `https://mcp.significanthobbies.com/anchor/mcp` | OAuth, `anchor.read`; mutations also require `anchor.write` | Explicitly shared account planner/history and targeted native command receipts; Codex owner flow qualified, ChatGPT refresh pending |
 
-TechData Food has a prepared read-only route at
-`https://mcp.highsignal.app/techdata/mcp`, sharing the existing High Signal
-gateway hostname. It is implemented in source but is not live until a later
-gateway release; it reads only Food's public packaged-product and vegetarian
-recipe GET APIs.
+TechData's Research Papers tools cover the public paper export, reading paths,
+top cited works, and author rankings. Citation counts retain their published
+global and in-corpus meanings. Use the Product Hunt tool for exact lookup in the
+published subset. Full-catalog search is available in TechData's web workbench.
 
 ### Planned hostnames (no DNS yet)
 
@@ -150,7 +150,7 @@ and every other hosted product must not be added to Codex.
 | Anime List | Public native catalog live | Six-tool anonymous proxy implemented; not deployed | No auth | Activation pending |
 | Starboard | **Public API unreachable — blocked upstream** (see [Known outages](#known-outages)) | Anonymous branded route live | No auth | Submission blocked until the upstream fix ships |
 | High Signal | Public surface live | Anonymous branded route live | No auth | OpenAI portal draft/submission pending |
-| TechData Food | Public catalog and recipe GET APIs live | Anonymous route implemented; not deployed | No auth | Awaiting gateway release |
+| TechData | Public collections and source-attributed read APIs live | Anonymous branded route live | No auth | Configured in ChatGPT and Codex |
 | Significant Hobbies | Hobbies, experiences, and public timelines live | Anonymous branded route live | No auth | OpenAI portal draft/submission pending |
 | Research Papers | Public exports live | Export-only branded route live | No auth | OpenAI portal draft/submission pending |
 | SWE Interview Prep | Native `/api/mcp` server in the product (deployed 2026-11-28, migration 0004) | Branded route proxies natively; 13 write tools enabled via `MCP_ENABLED_WRITE_PRODUCTS` | `swe-interview-prep.read` and `swe-interview-prep.write` on the Auth0 API and the ChatGPT client grant | Live OAuth write smoke passed 2026-11-29 through `learn-mcp.significanthobbies.com` (Worker `51d0cf16`); synthetic records removed |
