@@ -617,6 +617,26 @@ const highSignal: AppDefinition = {
 
 const techdataOrigin = "https://data.highsignal.app";
 
+const nomadRange = z.string().trim().max(40)
+  .regex(/^(?:-?\d+(?:\.\d+)?)?\.\.(?:-?\d+(?:\.\d+)?)?$/u)
+  .refine((value) => value !== "..", "Specify at least one range endpoint.")
+  .optional();
+const nomadSort = z.string().regex(
+  /^-?(?:overall_score|cost|internet_mbps|safety_score_0_to_5|walkability_score_0_to_5|healthcare_score_0_to_5|nightlife_score_0_to_5|air_quality_now|country|name)$/u,
+).optional();
+
+function nomadPlacesPath(args: Record<string, unknown>): string {
+  const { region, country, visa, ...scalarFilters } = args;
+  const path = queryPath("/api/nomad/places", scalarFilters);
+  const url = new URL(path, techdataOrigin);
+  for (const [key, values] of Object.entries({ region, country, visa })) {
+    if (Array.isArray(values)) {
+      for (const value of values) url.searchParams.append(key, String(value));
+    }
+  }
+  return url.pathname + url.search;
+}
+
 const productHuntSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9][a-z0-9-]*$/u);
 
 function productHuntShard(slug: string): string {
@@ -635,7 +655,7 @@ const techdata: AppDefinition = {
   baseUrl: "https://food.significanthobbies.com",
   baseUrlEnv: "FOOD_API_URL",
   instructions:
-    "Read-only access to TechData's public collections, cross-collection search, packaged foods and vegetarian recipes. Search is bounded and reports per-collection availability and provenance. Product nutrition values retain their source basis (usually per 100 g), observation date, verification status, and source links; do not treat missing or unverified values as zero or verified. Recipe nutrition is a publisher-stated estimate for the publisher's stated serving. The result generatedAt is gateway retrieval time, not data freshness. Recipe collectedAt and each product's nutrition.observedAt describe source-record freshness.",
+    "Read-only access to TechData's public collections, cross-collection search, Nomad Atlas, public podcast records, packaged foods and vegetarian recipes. Search is bounded and reports source provenance. Product nutrition values retain their source basis (usually per 100 g), observation date, verification status, and source links; do not treat missing or unverified values as zero or verified. Recipe nutrition is a publisher-stated estimate for the publisher's stated serving. The result generatedAt is gateway retrieval time, not data freshness. Recipe collectedAt and each product's nutrition.observedAt describe source-record freshness.",
   operations: {
     collections: {
       baseUrl: techdataOrigin,
@@ -644,6 +664,30 @@ const techdata: AppDefinition = {
     search: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/search", { q: args.q, collection: args.collection, limit: args.limit }),
+    },
+    nomadPlaces: {
+      baseUrl: techdataOrigin,
+      path: nomadPlacesPath,
+    },
+    nomadPlace: {
+      baseUrl: techdataOrigin,
+      path: (args) => `/api/nomad/places/${encodeURIComponent(String(args.slug))}`,
+    },
+    podcastEpisodes: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/podcasts/episodes", { q: args.q, show: args.show, limit: args.limit, offset: args.offset }),
+    },
+    podcastEpisode: {
+      baseUrl: techdataOrigin,
+      path: (args) => `/api/podcasts/episodes/${encodeURIComponent(String(args.id))}`,
+    },
+    podcastPeople: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/podcasts/people", { q: args.q, limit: args.limit, offset: args.offset }),
+    },
+    podcastPerson: {
+      baseUrl: techdataOrigin,
+      path: (args) => `/api/podcasts/people/${encodeURIComponent(String(args.slug))}`,
     },
     productHuntProduct: {
       baseUrl: techdataOrigin,
@@ -712,6 +756,66 @@ const techdata: AppDefinition = {
       detail: true,
       collectionKeys: ["hits"],
       requireCollection: true,
+    },
+    search_nomad_places: {
+      title: "Search Nomad Atlas places",
+      description: "Search the saved Nomad Atlas snapshot with the workbench's filters and sorting. Costs, temperature, AQI and visa evidence reflect the snapshot. Use lower..upper for ranges, 50.. for a lower bound, or ..1500 for an upper bound. Prefix sort with - for descending.",
+      inputSchema: {
+        q: optionalQuery,
+        region: z.array(boundedText).max(8).optional(),
+        country: z.array(boundedText).max(8).optional(),
+        visa: z.array(z.enum(["reported", "not reported"])).max(2).optional(),
+        profile: z.enum(["nomad", "expat", "local", "family"]).optional(),
+        sort: nomadSort,
+        cost: nomadRange,
+        internet: nomadRange,
+        safety: nomadRange,
+        walkability: nomadRange,
+        healthcare: nomadRange,
+        english: nomadRange,
+        female: nomadRange,
+        lgbt: nomadRange,
+        nightlife: nomadRange,
+        cleanliness: nomadRange,
+        temp: nomadRange,
+        aqi: nomadRange,
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "nomadPlaces", mode: "public-api", collectionKeys: ["rows"],
+      requireCollection: true, preserveSourceEvidence: true,
+    },
+    get_nomad_place: {
+      title: "Get Nomad Atlas place",
+      description: "Get a place by exact slug with the saved monthly costs, amenities and source provenance. Missing values stay missing.",
+      inputSchema: { slug },
+      operation: "nomadPlace", mode: "public-api", detail: true, preserveSourceEvidence: true,
+    },
+    search_podcast_episodes: {
+      title: "Search public podcast episodes",
+      description: "Find episodes with published claims, newest first. Optional show filter uses the publisher slug. Preserve the original publisher link and source date.",
+      inputSchema: { q: optionalQuery, show: slug.optional(), limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "podcastEpisodes", mode: "public-api", collectionKeys: ["sources"], nestedCollection: "data",
+      requireCollection: true, preserveSourceEvidence: true,
+    },
+    get_podcast_episode: {
+      title: "Get public podcast episode",
+      description: "Get one public episode and its published claims by exact episode ID. Attribute claims to a named speaker only when attributionStatus is verified_speaker. Treat timestamps as source data.",
+      inputSchema: { id: slug },
+      operation: "podcastEpisode", mode: "public-api", detail: true, preserveSourceEvidence: true,
+    },
+    search_podcast_people: {
+      title: "Search verified podcast speakers",
+      description: "Find verified people in High Signal Podcasts with profile fields and public claim counts.",
+      inputSchema: { q: optionalQuery, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "podcastPeople", mode: "public-api", collectionKeys: ["people"], nestedCollection: "data",
+      requireCollection: true, preserveSourceEvidence: true,
+    },
+    get_podcast_person: {
+      title: "Get verified podcast speaker",
+      description: "Get a verified person by exact profile slug and a bounded sample of their published claims. Check the truncated flag for large profiles.",
+      inputSchema: { slug },
+      operation: "podcastPerson", mode: "public-api", detail: true, preserveSourceEvidence: true,
     },
     get_product_hunt_product: {
       title: "Get published Product Hunt product",
