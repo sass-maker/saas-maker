@@ -26,6 +26,10 @@ test("TechData collection tools map to distinct bounded usage events", () => {
   assert.equal(techDataEventForTool("search_public_papers"), "papers.search_succeeded");
   assert.equal(techDataEventForTool("get_product_hunt_product"), "product_hunt.published_product_lookup_succeeded");
   assert.equal(techDataEventForTool("get_public_paper"), "papers.lookup_succeeded");
+  assert.equal(techDataEventForTool("search_paper_reading_paths"), "papers.reading_paths_search_succeeded");
+  assert.equal(techDataEventForTool("get_paper_reading_path"), "papers.reading_path_lookup_succeeded");
+  assert.equal(techDataEventForTool("search_top_cited_works"), "papers.cited_works_search_succeeded");
+  assert.equal(techDataEventForTool("search_top_research_authors"), "papers.authors_search_succeeded");
   assert.equal(techDataEventForTool("search_podcast_claims"), "podcasts.claims_search_succeeded");
   assert.equal(techDataEventForTool("get_podcast_claim"), "podcasts.claim_lookup_succeeded");
   assert.equal(techDataEventForTool("search_nomad_places"), "nomad.places_search_succeeded");

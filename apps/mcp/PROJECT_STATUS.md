@@ -97,6 +97,11 @@ not establish authenticated-owner acceptance for every connection.
 
 ## Timeline
 
+- 2026-11-30 — TechData's existing anonymous connection adds public reading
+  paths, cited works and author rankings. The daily monitor exercises Food,
+  Product Hunt's published lookup, Nomad Atlas, Podcasts and Research Papers
+  independently. All five use the same TechData connection.
+
 - 2026-10-29 — Source and full history absorbed into SaaS Maker at `apps/mcp`
   from `f56529540ac553b47bd0ccc1e0008fc2db8fb9d4`. OAuth scopes, route behavior,
   Worker configuration, dependency lock and published endpoint identities are
