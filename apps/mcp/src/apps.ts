@@ -41,7 +41,7 @@ export interface ToolDefinition {
   detailArgument?: string;
   detailFields?: readonly string[];
   localFilters?: Record<string, readonly string[]>;
-  localPagination?: boolean;
+  localPagination?: "source-total" | "collection-length";
   cursorPagination?: boolean;
   requireAvailable?: boolean;
   nestedCollection?: string;
@@ -370,7 +370,7 @@ export function normalizeToolResult(options: {
     const items = sanitize(bounded) as Sanitized[];
     return { ...base, items: items.map((item) => asRecord(item)), truncated: source.length > bounded.length || bounded.some((item) => sanitizationTruncated(item)) };
   }
-  const pagePayload = nestedPayload ?? payload;
+  const pagePayload = tool.localPagination === "collection-length" ? undefined : nestedPayload ?? payload;
   const upstreamPage = explicitPage(pagePayload);
   const upstreamTotal = upstreamPage ? upstreamPage.total : explicitTotal(pagePayload);
   const alreadyPaginated = upstreamPage !== undefined || (upstreamTotal !== undefined && !tool.localPagination);
@@ -488,7 +488,7 @@ const highSignal: AppDefinition = {
   baseUrl: "https://highsignal.app",
   baseUrlEnv: "HIGH_SIGNAL_API_URL",
   instructions:
-    "Read-only High Signal data. Use get_daily_brief for the current edition, list_news for the archive, and get_news for retained text and provenance. Stable record IDs and UTC Unix timestamps identify records and source captures.",
+    "Read-only High Signal data. Use get_daily_brief for the current edition, list_news for the archive, and get_news for retained text and provenance. Use get_source_coverage to discover public source IDs and browse_source to inspect collected events. Stable record IDs and UTC Unix timestamps identify records and source captures.",
   operations: {
     brief: {
       baseUrl: "https://api.highsignal.app",
@@ -525,6 +525,17 @@ const highSignal: AppDefinition = {
     entity: {
       baseUrl: "https://api.highsignal.app",
       path: (a) => `/entities/${encodeURIComponent(String(a.entity_id))}`,
+    },
+    sourceCoverage: {
+      baseUrl: "https://api.highsignal.app",
+      path: (a) => queryPath("/data/sources", { samples: a.samples }),
+    },
+    sourceEvents: {
+      baseUrl: "https://api.highsignal.app",
+      invalidRequestMessage: "Use a source ID from get_source_coverage and pass a cursor from the same source and date filter.",
+      path: (a) => queryPath(`/data/sources/${encodeURIComponent(String(a.source_id))}`, {
+        date: a.date, cursor: a.cursor, limit: a.limit,
+      }),
     },
   },
   tools: {
@@ -612,6 +623,29 @@ const highSignal: AppDefinition = {
       operation: "entity",
       mode: "public-api",
       detail: true,
+    },
+    get_source_coverage: {
+      title: "Get public source coverage",
+      description: "List High Signal's public source catalog with source IDs, stored event counts, last observation and run status. Use pagination to read the whole catalog. Optional samples are collected observations. Run status and counts do not verify a claim.",
+      inputSchema: {
+        samples: z.number().int().min(0).max(3).default(0),
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "sourceCoverage", mode: "public-api", collectionKeys: ["sources"],
+      requireCollection: true, localPagination: "collection-length",
+    },
+    browse_source: {
+      title: "Browse public source events",
+      description: "Browse the public collected events for one exact source ID, newest first. An optional calendar date narrows the results. Pass nextCursor with the same source and date until the cursor is null. Attribute each observation to its original source.",
+      inputSchema: {
+        source_id: z.string().trim().min(1).max(80).regex(/^[a-z0-9][a-z0-9._:-]*$/i),
+        date: date.optional().describe("Calendar date in YYYY-MM-DD format."),
+        cursor: z.string().min(1).max(512).optional(),
+        limit: commonLimitInput,
+      },
+      operation: "sourceEvents", mode: "public-api", collectionKeys: ["events"],
+      requireCollection: true, cursorPagination: true,
     },
   },
 };
@@ -910,7 +944,7 @@ const techdata: AppDefinition = {
       mode: "public-api",
       collectionKeys: ["recipes"],
       requireCollection: true,
-      localPagination: true,
+      localPagination: "source-total",
     },
     get_vegetarian_recipe: {
       title: "Get vegetarian recipe",
