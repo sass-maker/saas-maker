@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-11-23T20:39:05.028Z",
+  "generatedAt": "2026-11-30T21:43:37.063Z",
   "mode": "performance",
   "runs": 3,
   "summary": {
-    "sites": 35,
-    "passed": 35,
+    "sites": 32,
+    "passed": 32,
     "failed": 0
   },
   "results": [
@@ -18,32 +18,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://codevetter.com/",
-          "headersMs": 335.3,
-          "totalMs": 341.9,
+          "headersMs": 262.5,
+          "totalMs": 273.3,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://codevetter.com/",
-          "headersMs": 97.1,
-          "totalMs": 100.2,
+          "headersMs": 37.3,
+          "totalMs": 41.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://codevetter.com/",
-          "headersMs": 79,
-          "totalMs": 80.8,
+          "headersMs": 41.8,
+          "totalMs": 46.1,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 97.1,
-        "headersP90Ms": 335.3,
-        "totalP50Ms": 100.2,
-        "totalP90Ms": 341.9
+        "headersP50Ms": 41.8,
+        "headersP90Ms": 262.5,
+        "totalP50Ms": 46.1,
+        "totalP90Ms": 273.3
       }
     },
     {
@@ -55,32 +55,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://heypace.app/",
-          "headersMs": 356.8,
-          "totalMs": 360.8,
+          "headersMs": 345.2,
+          "totalMs": 348.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://heypace.app/",
-          "headersMs": 262.9,
-          "totalMs": 264.9,
+          "headersMs": 135.9,
+          "totalMs": 138.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://heypace.app/",
-          "headersMs": 100.5,
-          "totalMs": 102.6,
+          "headersMs": 166.4,
+          "totalMs": 168.3,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 262.9,
-        "headersP90Ms": 356.8,
-        "totalP50Ms": 264.9,
-        "totalP90Ms": 360.8
+        "headersP50Ms": 166.4,
+        "headersP90Ms": 345.2,
+        "totalP50Ms": 168.3,
+        "totalP90Ms": 348.9
       }
     },
     {
@@ -92,32 +92,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://highsignal.app/",
-          "headersMs": 2056.8,
-          "totalMs": 2067,
+          "headersMs": 4613.3,
+          "totalMs": 4621.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://highsignal.app/",
-          "headersMs": 58.4,
-          "totalMs": 63.5,
+          "headersMs": 54,
+          "totalMs": 58.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://highsignal.app/",
-          "headersMs": 62.4,
-          "totalMs": 64.4,
+          "headersMs": 61.7,
+          "totalMs": 65.9,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 62.4,
-        "headersP90Ms": 2056.8,
-        "totalP50Ms": 64.4,
-        "totalP90Ms": 2067
+        "headersP50Ms": 61.7,
+        "headersP90Ms": 4613.3,
+        "totalP50Ms": 65.9,
+        "totalP90Ms": 4621.9
       }
     },
     {
@@ -129,32 +129,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://posttrainllm.com/",
-          "headersMs": 387.4,
-          "totalMs": 390.1,
+          "headersMs": 536.9,
+          "totalMs": 540.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://posttrainllm.com/",
-          "headersMs": 195.3,
-          "totalMs": 197.6,
+          "headersMs": 228.6,
+          "totalMs": 231.7,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://posttrainllm.com/",
-          "headersMs": 128.4,
-          "totalMs": 129.9,
+          "headersMs": 124,
+          "totalMs": 125.9,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 195.3,
-        "headersP90Ms": 387.4,
-        "totalP50Ms": 197.6,
-        "totalP90Ms": 390.1
+        "headersP50Ms": 228.6,
+        "headersP90Ms": 536.9,
+        "totalP50Ms": 231.7,
+        "totalP90Ms": 540.4
       }
     },
     {
@@ -166,32 +166,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://anime.significanthobbies.com/",
-          "headersMs": 438.9,
-          "totalMs": 439.5,
+          "headersMs": 220.5,
+          "totalMs": 221.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://anime.significanthobbies.com/",
-          "headersMs": 62.4,
-          "totalMs": 62.9,
+          "headersMs": 83.9,
+          "totalMs": 84.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://anime.significanthobbies.com/",
-          "headersMs": 79.3,
-          "totalMs": 79.9,
+          "headersMs": 67.6,
+          "totalMs": 68.5,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 79.3,
-        "headersP90Ms": 438.9,
-        "totalP50Ms": 79.9,
-        "totalP90Ms": 439.5
+        "headersP50Ms": 83.9,
+        "headersP90Ms": 220.5,
+        "totalP50Ms": 84.6,
+        "totalP90Ms": 221.4
       }
     },
     {
@@ -203,32 +203,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://health.sassmaker.com/",
-          "headersMs": 306.1,
-          "totalMs": 360.8,
+          "headersMs": 623.2,
+          "totalMs": 624.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://health.sassmaker.com/",
-          "headersMs": 246.5,
-          "totalMs": 303,
+          "headersMs": 67.7,
+          "totalMs": 69.1,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://health.sassmaker.com/",
-          "headersMs": 208.5,
-          "totalMs": 265.3,
+          "headersMs": 58.7,
+          "totalMs": 60.2,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 246.5,
-        "headersP90Ms": 306.1,
-        "totalP50Ms": 303,
-        "totalP90Ms": 360.8
+        "headersP50Ms": 67.7,
+        "headersP90Ms": 623.2,
+        "totalP50Ms": 69.1,
+        "totalP90Ms": 624.6
       }
     },
     {
@@ -240,32 +240,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://calorie.significanthobbies.com/",
-          "headersMs": 399.4,
-          "totalMs": 401.3,
+          "headersMs": 310.1,
+          "totalMs": 312.8,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://calorie.significanthobbies.com/",
-          "headersMs": 35.4,
-          "totalMs": 37,
+          "headersMs": 61.8,
+          "totalMs": 64.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://calorie.significanthobbies.com/",
-          "headersMs": 67,
-          "totalMs": 68.7,
+          "headersMs": 68.2,
+          "totalMs": 73.2,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 67,
-        "headersP90Ms": 399.4,
-        "totalP50Ms": 68.7,
-        "totalP90Ms": 401.3
+        "headersP50Ms": 68.2,
+        "headersP90Ms": 310.1,
+        "totalP50Ms": 73.2,
+        "totalP90Ms": 312.8
       }
     },
     {
@@ -277,32 +277,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://ai-gateway.sassmaker.com/",
-          "headersMs": 305.9,
-          "totalMs": 306.6,
+          "headersMs": 579.6,
+          "totalMs": 583.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://ai-gateway.sassmaker.com/",
-          "headersMs": 52.4,
-          "totalMs": 53.2,
+          "headersMs": 86.5,
+          "totalMs": 87.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://ai-gateway.sassmaker.com/",
-          "headersMs": 107.7,
-          "totalMs": 108.7,
+          "headersMs": 44.4,
+          "totalMs": 45.5,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 107.7,
-        "headersP90Ms": 305.9,
-        "totalP50Ms": 108.7,
-        "totalP90Ms": 306.6
+        "headersP50Ms": 86.5,
+        "headersP90Ms": 579.6,
+        "totalP50Ms": 87.9,
+        "totalP90Ms": 583.9
       }
     },
     {
@@ -314,69 +314,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://karte.cc/",
-          "headersMs": 1056.2,
-          "totalMs": 1056.7,
+          "headersMs": 960.3,
+          "totalMs": 961.1,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://karte.cc/",
-          "headersMs": 30.6,
-          "totalMs": 31.1,
+          "headersMs": 42,
+          "totalMs": 42.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://karte.cc/",
-          "headersMs": 65.9,
-          "totalMs": 66.5,
+          "headersMs": 79,
+          "totalMs": 79.8,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 65.9,
-        "headersP90Ms": 1056.2,
-        "totalP50Ms": 66.5,
-        "totalP90Ms": 1056.7
-      }
-    },
-    {
-      "id": "kith",
-      "target": "https://kith.significanthobbies.com/",
-      "ok": true,
-      "attempts": [
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://kith.significanthobbies.com/",
-          "headersMs": 478.5,
-          "totalMs": 480.5,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://kith.significanthobbies.com/",
-          "headersMs": 231.4,
-          "totalMs": 233.4,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://kith.significanthobbies.com/",
-          "headersMs": 172.5,
-          "totalMs": 174.1,
-          "redirects": []
-        }
-      ],
-      "metrics": {
-        "headersP50Ms": 231.4,
-        "headersP90Ms": 478.5,
-        "totalP50Ms": 233.4,
-        "totalP90Ms": 480.5
+        "headersP50Ms": 79,
+        "headersP90Ms": 960.3,
+        "totalP50Ms": 79.8,
+        "totalP90Ms": 961.1
       }
     },
     {
@@ -388,32 +351,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://knowledgebase.sassmaker.com/",
-          "headersMs": 462.4,
-          "totalMs": 463.4,
+          "headersMs": 341.4,
+          "totalMs": 343.1,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://knowledgebase.sassmaker.com/",
-          "headersMs": 58.2,
-          "totalMs": 59.2,
+          "headersMs": 334.6,
+          "totalMs": 336,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://knowledgebase.sassmaker.com/",
-          "headersMs": 79.9,
-          "totalMs": 81.1,
+          "headersMs": 104.1,
+          "totalMs": 105.2,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 79.9,
-        "headersP90Ms": 462.4,
-        "totalP50Ms": 81.1,
-        "totalP90Ms": 463.4
+        "headersP50Ms": 334.6,
+        "headersP90Ms": 341.4,
+        "totalP50Ms": 336,
+        "totalP90Ms": 343.1
       }
     },
     {
@@ -425,32 +388,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://tv.significanthobbies.com/",
-          "headersMs": 258.5,
-          "totalMs": 260,
+          "headersMs": 401.8,
+          "totalMs": 403.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://tv.significanthobbies.com/",
-          "headersMs": 111.2,
-          "totalMs": 112.2,
+          "headersMs": 75.2,
+          "totalMs": 77,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://tv.significanthobbies.com/",
-          "headersMs": 119,
-          "totalMs": 120.1,
+          "headersMs": 73.5,
+          "totalMs": 75,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 119,
-        "headersP90Ms": 258.5,
-        "totalP50Ms": 120.1,
-        "totalP90Ms": 260
+        "headersP50Ms": 75.2,
+        "headersP90Ms": 401.8,
+        "totalP50Ms": 77,
+        "totalP90Ms": 403.4
       }
     },
     {
@@ -462,69 +425,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://chatgpt.significanthobbies.com/",
-          "headersMs": 462.2,
-          "totalMs": 465.9,
+          "headersMs": 308.3,
+          "totalMs": 312.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://chatgpt.significanthobbies.com/",
-          "headersMs": 89.5,
-          "totalMs": 92.1,
+          "headersMs": 132.2,
+          "totalMs": 135.2,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://chatgpt.significanthobbies.com/",
-          "headersMs": 136.6,
-          "totalMs": 147.3,
+          "headersMs": 491.9,
+          "totalMs": 495.3,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 136.6,
-        "headersP90Ms": 462.2,
-        "totalP50Ms": 147.3,
-        "totalP90Ms": 465.9
-      }
-    },
-    {
-      "id": "reader",
-      "target": "https://read.significanthobbies.com/",
-      "ok": true,
-      "attempts": [
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://read.significanthobbies.com/",
-          "headersMs": 376,
-          "totalMs": 378.2,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://read.significanthobbies.com/",
-          "headersMs": 91.4,
-          "totalMs": 142.9,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://read.significanthobbies.com/",
-          "headersMs": 111.7,
-          "totalMs": 112.9,
-          "redirects": []
-        }
-      ],
-      "metrics": {
-        "headersP50Ms": 111.7,
-        "headersP90Ms": 376,
-        "totalP50Ms": 142.9,
-        "totalP90Ms": 378.2
+        "headersP50Ms": 308.3,
+        "headersP90Ms": 491.9,
+        "totalP50Ms": 312.5,
+        "totalP90Ms": 495.3
       }
     },
     {
@@ -536,32 +462,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://rolepatch.com/",
-          "headersMs": 1354.8,
-          "totalMs": 1360.6,
+          "headersMs": 1424.9,
+          "totalMs": 1427.2,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://rolepatch.com/",
-          "headersMs": 87,
-          "totalMs": 88.5,
+          "headersMs": 81.2,
+          "totalMs": 82.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://rolepatch.com/",
-          "headersMs": 78.7,
-          "totalMs": 79.9,
+          "headersMs": 90,
+          "totalMs": 91,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 87,
-        "headersP90Ms": 1354.8,
-        "totalP50Ms": 88.5,
-        "totalP90Ms": 1360.6
+        "headersP50Ms": 90,
+        "headersP90Ms": 1424.9,
+        "totalP50Ms": 91,
+        "totalP90Ms": 1427.2
       }
     },
     {
@@ -573,32 +499,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://sassmaker.com/",
-          "headersMs": 333,
-          "totalMs": 334,
+          "headersMs": 453.3,
+          "totalMs": 454.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://sassmaker.com/",
-          "headersMs": 215.9,
-          "totalMs": 220.1,
+          "headersMs": 91,
+          "totalMs": 92.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://sassmaker.com/",
-          "headersMs": 202.5,
-          "totalMs": 205.6,
+          "headersMs": 90.2,
+          "totalMs": 91.7,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 215.9,
-        "headersP90Ms": 333,
-        "totalP50Ms": 220.1,
-        "totalP90Ms": 334
+        "headersP50Ms": 91,
+        "headersP90Ms": 453.3,
+        "totalP50Ms": 92.5,
+        "totalP90Ms": 454.6
       }
     },
     {
@@ -610,32 +536,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://sarthakagrawal.dev/",
-          "headersMs": 254.4,
-          "totalMs": 255.6,
+          "headersMs": 484.9,
+          "totalMs": 487.1,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://sarthakagrawal.dev/",
-          "headersMs": 231.8,
-          "totalMs": 232.9,
+          "headersMs": 124.8,
+          "totalMs": 127.1,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://sarthakagrawal.dev/",
-          "headersMs": 110.9,
-          "totalMs": 111.8,
+          "headersMs": 97.9,
+          "totalMs": 99,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 231.8,
-        "headersP90Ms": 254.4,
-        "totalP50Ms": 232.9,
-        "totalP90Ms": 255.6
+        "headersP50Ms": 124.8,
+        "headersP90Ms": 484.9,
+        "totalP50Ms": 127.1,
+        "totalP90Ms": 487.1
       }
     },
     {
@@ -647,32 +573,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://setline.significanthobbies.com/",
-          "headersMs": 399.2,
-          "totalMs": 400.9,
+          "headersMs": 542.4,
+          "totalMs": 545.3,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://setline.significanthobbies.com/",
-          "headersMs": 178.7,
-          "totalMs": 180.2,
+          "headersMs": 237.8,
+          "totalMs": 240.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://setline.significanthobbies.com/",
-          "headersMs": 130,
-          "totalMs": 131.4,
+          "headersMs": 187.9,
+          "totalMs": 189.6,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 178.7,
-        "headersP90Ms": 399.2,
-        "totalP50Ms": 180.2,
-        "totalP90Ms": 400.9
+        "headersP50Ms": 237.8,
+        "headersP90Ms": 542.4,
+        "totalP50Ms": 240.5,
+        "totalP90Ms": 545.3
       }
     },
     {
@@ -684,32 +610,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://starboard.codevetter.com/",
-          "headersMs": 1307.4,
-          "totalMs": 1309.4,
+          "headersMs": 207.8,
+          "totalMs": 210.7,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://starboard.codevetter.com/",
-          "headersMs": 83.4,
-          "totalMs": 84.8,
+          "headersMs": 46.2,
+          "totalMs": 48.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://starboard.codevetter.com/",
-          "headersMs": 88.6,
-          "totalMs": 89.7,
+          "headersMs": 72.3,
+          "totalMs": 74.4,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 88.6,
-        "headersP90Ms": 1307.4,
-        "totalP50Ms": 89.7,
-        "totalP90Ms": 1309.4
+        "headersP50Ms": 72.3,
+        "headersP90Ms": 207.8,
+        "totalP50Ms": 74.4,
+        "totalP90Ms": 210.7
       }
     },
     {
@@ -721,32 +647,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://learn.significanthobbies.com/",
-          "headersMs": 612.4,
-          "totalMs": 614.4,
+          "headersMs": 751.2,
+          "totalMs": 754.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://learn.significanthobbies.com/",
-          "headersMs": 94.4,
-          "totalMs": 98.4,
+          "headersMs": 113.8,
+          "totalMs": 116,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://learn.significanthobbies.com/",
-          "headersMs": 92.4,
-          "totalMs": 105.4,
+          "headersMs": 126.5,
+          "totalMs": 132.1,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 94.4,
-        "headersP90Ms": 612.4,
-        "totalP50Ms": 105.4,
-        "totalP90Ms": 614.4
+        "headersP50Ms": 126.5,
+        "headersP90Ms": 751.2,
+        "totalP50Ms": 132.1,
+        "totalP90Ms": 754.5
       }
     },
     {
@@ -758,32 +684,69 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://paths.significanthobbies.com/",
-          "headersMs": 371.8,
-          "totalMs": 373.7,
+          "headersMs": 353.3,
+          "totalMs": 356.3,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://paths.significanthobbies.com/",
-          "headersMs": 102,
-          "totalMs": 110.1,
+          "headersMs": 139.1,
+          "totalMs": 142.1,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://paths.significanthobbies.com/",
-          "headersMs": 114.1,
-          "totalMs": 115.3,
+          "headersMs": 87.5,
+          "totalMs": 89.3,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 114.1,
-        "headersP90Ms": 371.8,
-        "totalP50Ms": 115.3,
-        "totalP90Ms": 373.7
+        "headersP50Ms": 139.1,
+        "headersP90Ms": 353.3,
+        "totalP50Ms": 142.1,
+        "totalP90Ms": 356.3
+      }
+    },
+    {
+      "id": "daddyrad",
+      "target": "https://daddyrad.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/",
+          "headersMs": 336.9,
+          "totalMs": 338.4,
+          "redirects": []
+        },
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/",
+          "headersMs": 83.1,
+          "totalMs": 83.7,
+          "redirects": []
+        },
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/",
+          "headersMs": 56.1,
+          "totalMs": 56.6,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 83.1,
+        "headersP90Ms": 336.9,
+        "totalP50Ms": 83.7,
+        "totalP90Ms": 338.4
       }
     },
     {
@@ -795,32 +758,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://significanthobbies.com/",
-          "headersMs": 830.3,
-          "totalMs": 832,
+          "headersMs": 780.9,
+          "totalMs": 783.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://significanthobbies.com/",
-          "headersMs": 39.4,
-          "totalMs": 40.9,
+          "headersMs": 60.7,
+          "totalMs": 62.8,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://significanthobbies.com/",
-          "headersMs": 31.7,
-          "totalMs": 32.8,
+          "headersMs": 37.7,
+          "totalMs": 39,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 39.4,
-        "headersP90Ms": 830.3,
-        "totalP50Ms": 40.9,
-        "totalP90Ms": 832
+        "headersP50Ms": 60.7,
+        "headersP90Ms": 780.9,
+        "totalP50Ms": 62.8,
+        "totalP90Ms": 783.4
       }
     },
     {
@@ -832,69 +795,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://aliveville.com/",
-          "headersMs": 262.4,
-          "totalMs": 263.8,
+          "headersMs": 408.1,
+          "totalMs": 409.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://aliveville.com/",
-          "headersMs": 146.1,
-          "totalMs": 147.5,
+          "headersMs": 142.2,
+          "totalMs": 144.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://aliveville.com/",
-          "headersMs": 111.7,
-          "totalMs": 112.7,
+          "headersMs": 90.2,
+          "totalMs": 91.8,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 146.1,
-        "headersP90Ms": 262.4,
-        "totalP50Ms": 147.5,
-        "totalP90Ms": 263.8
-      }
-    },
-    {
-      "id": "protein-index",
-      "target": "https://food.significanthobbies.com/",
-      "ok": true,
-      "attempts": [
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://food.significanthobbies.com/",
-          "headersMs": 193.3,
-          "totalMs": 193.5,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://food.significanthobbies.com/",
-          "headersMs": 59.7,
-          "totalMs": 60,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://food.significanthobbies.com/",
-          "headersMs": 89.6,
-          "totalMs": 90,
-          "redirects": []
-        }
-      ],
-      "metrics": {
-        "headersP50Ms": 89.6,
-        "headersP90Ms": 193.3,
-        "totalP50Ms": 90,
-        "totalP90Ms": 193.5
+        "headersP50Ms": 142.2,
+        "headersP90Ms": 408.1,
+        "totalP50Ms": 144.5,
+        "totalP90Ms": 409.6
       }
     },
     {
@@ -906,32 +832,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://idle.aliveville.com/",
-          "headersMs": 284.5,
-          "totalMs": 284.9,
+          "headersMs": 449.4,
+          "totalMs": 449.8,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://idle.aliveville.com/",
-          "headersMs": 112.2,
-          "totalMs": 112.5,
+          "headersMs": 96.1,
+          "totalMs": 96.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://idle.aliveville.com/",
-          "headersMs": 74,
-          "totalMs": 74.4,
+          "headersMs": 132.1,
+          "totalMs": 132.7,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 112.2,
-        "headersP90Ms": 284.5,
-        "totalP50Ms": 112.5,
-        "totalP90Ms": 284.9
+        "headersP50Ms": 132.1,
+        "headersP90Ms": 449.4,
+        "totalP50Ms": 132.7,
+        "totalP90Ms": 449.8
       }
     },
     {
@@ -943,32 +869,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://anchor.significanthobbies.com/",
-          "headersMs": 333.1,
-          "totalMs": 335.8,
+          "headersMs": 546.1,
+          "totalMs": 548.2,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://anchor.significanthobbies.com/",
-          "headersMs": 116.9,
-          "totalMs": 118.5,
+          "headersMs": 134.5,
+          "totalMs": 136.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://anchor.significanthobbies.com/",
-          "headersMs": 102.8,
-          "totalMs": 104,
+          "headersMs": 154.8,
+          "totalMs": 156.5,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 116.9,
-        "headersP90Ms": 333.1,
-        "totalP50Ms": 118.5,
-        "totalP90Ms": 335.8
+        "headersP50Ms": 154.8,
+        "headersP90Ms": 546.1,
+        "totalP50Ms": 156.5,
+        "totalP90Ms": 548.2
       }
     },
     {
@@ -980,8 +906,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/storage/",
-          "headersMs": 339.5,
-          "totalMs": 341.5,
+          "headersMs": 234,
+          "totalMs": 241.6,
           "redirects": [
             {
               "status": 308,
@@ -994,8 +920,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/storage/",
-          "headersMs": 72.7,
-          "totalMs": 80.1,
+          "headersMs": 125.5,
+          "totalMs": 127.5,
           "redirects": [
             {
               "status": 308,
@@ -1008,8 +934,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/storage/",
-          "headersMs": 50.9,
-          "totalMs": 62.3,
+          "headersMs": 139.2,
+          "totalMs": 146.2,
           "redirects": [
             {
               "status": 308,
@@ -1020,10 +946,10 @@
         }
       ],
       "metrics": {
-        "headersP50Ms": 72.7,
-        "headersP90Ms": 339.5,
-        "totalP50Ms": 80.1,
-        "totalP90Ms": 341.5
+        "headersP50Ms": 139.2,
+        "headersP90Ms": 234,
+        "totalP50Ms": 146.2,
+        "totalP90Ms": 241.6
       }
     },
     {
@@ -1035,8 +961,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/browser/",
-          "headersMs": 326.7,
-          "totalMs": 336.2,
+          "headersMs": 328.7,
+          "totalMs": 332.2,
           "redirects": [
             {
               "status": 308,
@@ -1049,8 +975,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/browser/",
-          "headersMs": 125.1,
-          "totalMs": 127.1,
+          "headersMs": 252.9,
+          "totalMs": 274.8,
           "redirects": [
             {
               "status": 308,
@@ -1063,8 +989,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/browser/",
-          "headersMs": 95,
-          "totalMs": 101.9,
+          "headersMs": 51.1,
+          "totalMs": 52.8,
           "redirects": [
             {
               "status": 308,
@@ -1075,10 +1001,10 @@
         }
       ],
       "metrics": {
-        "headersP50Ms": 125.1,
-        "headersP90Ms": 326.7,
-        "totalP50Ms": 127.1,
-        "totalP90Ms": 336.2
+        "headersP50Ms": 252.9,
+        "headersP90Ms": 328.7,
+        "totalP50Ms": 274.8,
+        "totalP90Ms": 332.2
       }
     },
     {
@@ -1090,8 +1016,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/performance/",
-          "headersMs": 201.8,
-          "totalMs": 203.9,
+          "headersMs": 281,
+          "totalMs": 283.3,
           "redirects": [
             {
               "status": 308,
@@ -1104,8 +1030,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/performance/",
-          "headersMs": 96.6,
-          "totalMs": 98.4,
+          "headersMs": 76.2,
+          "totalMs": 81.6,
           "redirects": [
             {
               "status": 308,
@@ -1118,8 +1044,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/performance/",
-          "headersMs": 71.4,
-          "totalMs": 72.6,
+          "headersMs": 63.3,
+          "totalMs": 69.8,
           "redirects": [
             {
               "status": 308,
@@ -1130,10 +1056,10 @@
         }
       ],
       "metrics": {
-        "headersP50Ms": 96.6,
-        "headersP90Ms": 201.8,
-        "totalP50Ms": 98.4,
-        "totalP90Ms": 203.9
+        "headersP50Ms": 76.2,
+        "headersP90Ms": 281,
+        "totalP50Ms": 81.6,
+        "totalP90Ms": 283.3
       }
     },
     {
@@ -1145,32 +1071,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://memes.significanthobbies.com/",
-          "headersMs": 595.6,
-          "totalMs": 596.6,
+          "headersMs": 536,
+          "totalMs": 537.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://memes.significanthobbies.com/",
-          "headersMs": 71.6,
-          "totalMs": 77.5,
+          "headersMs": 51.6,
+          "totalMs": 53,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://memes.significanthobbies.com/",
-          "headersMs": 75,
-          "totalMs": 75.9,
+          "headersMs": 50.6,
+          "totalMs": 51.9,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 75,
-        "headersP90Ms": 595.6,
-        "totalP50Ms": 77.5,
-        "totalP90Ms": 596.6
+        "headersP50Ms": 51.6,
+        "headersP90Ms": 536,
+        "totalP50Ms": 53,
+        "totalP90Ms": 537.4
       }
     },
     {
@@ -1182,69 +1108,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://formula.significanthobbies.com/",
-          "headersMs": 587.6,
-          "totalMs": 588.2,
+          "headersMs": 1163.6,
+          "totalMs": 1164.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://formula.significanthobbies.com/",
-          "headersMs": 75.1,
-          "totalMs": 75.7,
+          "headersMs": 71.7,
+          "totalMs": 72.5,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://formula.significanthobbies.com/",
-          "headersMs": 120.3,
-          "totalMs": 121.3,
+          "headersMs": 73.9,
+          "totalMs": 74.8,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 120.3,
-        "headersP90Ms": 587.6,
-        "totalP50Ms": 121.3,
-        "totalP90Ms": 588.2
-      }
-    },
-    {
-      "id": "every-song-is-a-website",
-      "target": "https://music.significanthobbies.com/",
-      "ok": true,
-      "attempts": [
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://music.significanthobbies.com/",
-          "headersMs": 210.3,
-          "totalMs": 211.3,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://music.significanthobbies.com/",
-          "headersMs": 45.7,
-          "totalMs": 46.6,
-          "redirects": []
-        },
-        {
-          "ok": true,
-          "status": 200,
-          "finalUrl": "https://music.significanthobbies.com/",
-          "headersMs": 45.3,
-          "totalMs": 46.3,
-          "redirects": []
-        }
-      ],
-      "metrics": {
-        "headersP50Ms": 45.7,
-        "headersP90Ms": 210.3,
-        "totalP50Ms": 46.6,
-        "totalP90Ms": 211.3
+        "headersP50Ms": 73.9,
+        "headersP90Ms": 1163.6,
+        "totalP50Ms": 74.8,
+        "totalP90Ms": 1164.4
       }
     },
     {
@@ -1256,8 +1145,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/context/",
-          "headersMs": 214,
-          "totalMs": 215.2,
+          "headersMs": 291.2,
+          "totalMs": 295.7,
           "redirects": [
             {
               "status": 308,
@@ -1270,8 +1159,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/context/",
-          "headersMs": 112.7,
-          "totalMs": 118.9,
+          "headersMs": 78.1,
+          "totalMs": 83,
           "redirects": [
             {
               "status": 308,
@@ -1284,8 +1173,8 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://daddyrad.com/context/",
-          "headersMs": 55.8,
-          "totalMs": 56.7,
+          "headersMs": 86.6,
+          "totalMs": 92.9,
           "redirects": [
             {
               "status": 308,
@@ -1296,10 +1185,10 @@
         }
       ],
       "metrics": {
-        "headersP50Ms": 112.7,
-        "headersP90Ms": 214,
-        "totalP50Ms": 118.9,
-        "totalP90Ms": 215.2
+        "headersP50Ms": 86.6,
+        "headersP90Ms": 291.2,
+        "totalP50Ms": 92.9,
+        "totalP90Ms": 295.7
       }
     },
     {
@@ -1311,32 +1200,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://data.highsignal.app/",
-          "headersMs": 290.5,
-          "totalMs": 291.8,
+          "headersMs": 296.1,
+          "totalMs": 300.3,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://data.highsignal.app/",
-          "headersMs": 68.6,
-          "totalMs": 71.2,
+          "headersMs": 47.2,
+          "totalMs": 49.9,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://data.highsignal.app/",
-          "headersMs": 64.1,
-          "totalMs": 65,
+          "headersMs": 47.5,
+          "totalMs": 49.5,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 68.6,
-        "headersP90Ms": 290.5,
-        "totalP50Ms": 71.2,
-        "totalP90Ms": 291.8
+        "headersP50Ms": 47.5,
+        "headersP90Ms": 296.1,
+        "totalP50Ms": 49.9,
+        "totalP90Ms": 300.3
       }
     },
     {
@@ -1348,32 +1237,32 @@
           "ok": true,
           "status": 200,
           "finalUrl": "https://linkedin.significanthobbies.com/",
-          "headersMs": 242,
-          "totalMs": 242.6,
+          "headersMs": 169.8,
+          "totalMs": 170.6,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://linkedin.significanthobbies.com/",
-          "headersMs": 52.4,
-          "totalMs": 52.9,
+          "headersMs": 94.6,
+          "totalMs": 95.4,
           "redirects": []
         },
         {
           "ok": true,
           "status": 200,
           "finalUrl": "https://linkedin.significanthobbies.com/",
-          "headersMs": 48.9,
-          "totalMs": 49.5,
+          "headersMs": 27.5,
+          "totalMs": 28.4,
           "redirects": []
         }
       ],
       "metrics": {
-        "headersP50Ms": 52.4,
-        "headersP90Ms": 242,
-        "totalP50Ms": 52.9,
-        "totalP90Ms": 242.6
+        "headersP50Ms": 94.6,
+        "headersP90Ms": 169.8,
+        "totalP50Ms": 95.4,
+        "totalP90Ms": 170.6
       }
     }
   ]
