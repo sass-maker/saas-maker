@@ -24,6 +24,7 @@ const baseEnv = {
 
 test("TechData collection tools map to distinct bounded usage events", () => {
   assert.equal(techDataEventForTool("search_public_papers"), "papers.search_succeeded");
+  assert.equal(techDataEventForTool("get_product_hunt_product"), "product_hunt.published_product_lookup_succeeded");
   assert.equal(techDataEventForTool("get_public_paper"), "papers.lookup_succeeded");
   assert.equal(techDataEventForTool("search_podcast_claims"), "podcasts.claims_search_succeeded");
   assert.equal(techDataEventForTool("get_podcast_claim"), "podcasts.claim_lookup_succeeded");
