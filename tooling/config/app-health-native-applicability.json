@@ -184,7 +184,7 @@
       "id": "techdata",
       "nativeSessions": "not-applicable",
       "browserVisitors": "applicable",
-      "serverRequests": "not-applicable"
+      "serverRequests": "applicable"
     },
     {
       "id": "domain-inbox",

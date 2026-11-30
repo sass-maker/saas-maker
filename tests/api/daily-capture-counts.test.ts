@@ -298,6 +298,7 @@ describe('daily PII-free capture receipts', () => {
     expect(result.serverRequestsApplicabilityByCatalogId.motion).toBe('not_applicable');
     expect(result.serverRequestsApplicabilityByCatalogId['ai-game']).toBe('not_applicable');
     expect(result.serverRequestsApplicabilityByCatalogId['swe-interview-prep']).toBe('applicable');
+    expect(result.serverRequestsApplicabilityByCatalogId.techdata).toBe('applicable');
     expect(result.serverRequestsApplicabilityByCatalogId).not.toHaveProperty(
       'every-song-is-a-website'
     );
