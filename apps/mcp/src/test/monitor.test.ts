@@ -165,7 +165,7 @@ test("production monitor retains only redacted contract evidence", async () => {
     now: () => new Date("2026-08-12T00:00:00.000Z"),
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 75, failed: 0, skipped: 0, total: 75 });
+  assert.deepEqual(receipt.summary, { passed: 79, failed: 0, skipped: 0, total: 79 });
   assert.equal(receipt.checkedAt, "2026-08-12T00:00:00.000Z");
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("must-never-enter-receipt"), false);
@@ -178,7 +178,7 @@ test("production monitor retains only redacted contract evidence", async () => {
 
 test("production monitor excludes prepared routes until activation", async () => {
   const receipt = await runProductionMonitor({ fetchImpl: productionFetch });
-  assert.deepEqual(receipt.summary, { passed: 55, failed: 0, skipped: 0, total: 55 });
+  assert.deepEqual(receipt.summary, { passed: 59, failed: 0, skipped: 0, total: 59 });
   assert.deepEqual(
     receipt.checks.filter(({ plugin }) => plugin === "saas-maker").map(({ id, status }) => [id, status]),
     [
@@ -203,7 +203,7 @@ test("production monitor can verify private collection pagination without retain
     },
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 57, failed: 0, skipped: 0, total: 57 });
+  assert.deepEqual(receipt.summary, { passed: 61, failed: 0, skipped: 0, total: 61 });
   assert.equal(receipt.checks.filter(({ id }) => id === "authenticated-pagination").length, 2);
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("private-monitor-secret"), false);
@@ -345,6 +345,47 @@ test("secretless TechData route is monitored and probes aligned offsets across a
   assert.deepEqual(pagination?.evidence, { httpStatus: 200, toolName: "search_food_products", pageSize: 2, total: 51, pagesChecked: 3 });
 });
 
+test("TechData collection checks fail independently on an empty upstream result", async () => {
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    if (hostedRoute(url.pathname, url.hostname)?.id === "techdata" && request.method === "POST") {
+      const message = await request.clone().json() as {
+        id: number;
+        method: string;
+        params?: { name?: string };
+      };
+      if (message.method === "tools/call" && message.params?.name === "search_podcast_episodes") {
+        return responseJson({
+          jsonrpc: "2.0",
+          id: message.id,
+          result: { structuredContent: {
+            schemaVersion: "1", ok: true, tool: "search_podcast_episodes", items: [], total: 0,
+          } },
+        });
+      }
+    }
+    return productionFetch(request);
+  };
+  const receipt = await runProductionMonitor({ fetchImpl });
+  assert.equal(receipt.ok, false);
+  assert.equal(receipt.summary.failed, 1);
+  const techdata = receipt.checks.filter((check) => check.plugin === "techdata");
+  assert.deepEqual(techdata.find((check) => check.id === "podcast-episodes-read"), {
+    id: "podcast-episodes-read", plugin: "techdata", status: "failed", errorCode: "tool_call_empty",
+  });
+  for (const [id, toolName] of [
+    ["nomad-read", "search_nomad_places"],
+    ["product-hunt-read", "get_product_hunt_product"],
+    ["research-papers-read", "search_public_papers"],
+  ]) {
+    const check = techdata.find((item) => item.id === id);
+    assert.equal(check?.status, "passed");
+    assert.equal(check?.evidence?.toolName, toolName);
+    assert.equal(check?.evidence?.itemCount, 1);
+  }
+});
+
 test("a live dataset too small for three pages skips pagination instead of failing", async () => {
   const receipt = await runProductionMonitor({ fetchImpl: smallDatasetFetch(3) });
   const check = receipt.checks.find(
@@ -357,7 +398,7 @@ test("a live dataset too small for three pages skips pagination instead of faili
     skipReason: "pagination_dataset_too_small",
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 54, failed: 0, skipped: 1, total: 55 });
+  assert.deepEqual(receipt.summary, { passed: 58, failed: 0, skipped: 1, total: 59 });
 });
 
 test("an empty live dataset skips pagination instead of failing", async () => {
