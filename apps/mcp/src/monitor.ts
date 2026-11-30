@@ -40,6 +40,13 @@ const REPRESENTATIVE_CALLS: Readonly<Record<string, RepresentativeCall>> = Objec
   drank: { name: "get_domain_rating", arguments: { domain: "example.com" } },
 });
 
+const TECHDATA_COLLECTION_CALLS: Readonly<Record<string, RepresentativeCall>> = {
+  "product-hunt-read": { name: "get_product_hunt_product", arguments: { slug: "notion" } },
+  "nomad-read": { name: "search_nomad_places", arguments: { limit: 1 } },
+  "podcast-episodes-read": { name: "search_podcast_episodes", arguments: { limit: 1 } },
+  "research-papers-read": { name: "search_public_papers", arguments: { limit: 1 } },
+};
+
 const PAGINATION_CALLS: Readonly<Record<string, PaginationCall>> = Object.freeze({
   "starboard": { name: "search_repositories", arguments: {} },
   "high-signal": { name: "get_daily_signals", arguments: {} },
@@ -605,6 +612,12 @@ async function monitorRoute(
       checks.push(
         executeCheck("pagination", route.id, () => paginationCheck(fetchImpl, mcpUrl, pagination)),
       );
+    }
+    if (route.id === "techdata") {
+      for (const [checkId, call] of Object.entries(TECHDATA_COLLECTION_CALLS)) {
+        checks.push(executeCheck(checkId, route.id, () =>
+          representativeCallCheck(fetchImpl, mcpUrl, call, 1)));
+      }
     }
   } else {
     checks.push(
