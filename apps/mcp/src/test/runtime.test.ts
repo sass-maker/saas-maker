@@ -40,6 +40,36 @@ test("Starboard repository search filters unmatched upstream fallbacks locally",
   assert.equal(APP_DEFINITIONS.starboard.tools.search_repositories?.localQuery, true);
 });
 
+test("Starboard catalog updates preserve public links, catalog dates, and refresh summary", async () => {
+  const sourceUrl = "https://starboard.codevetter.com/api/catalog-updates?limit=3";
+  const catalogUpdates = {
+    changes: [{
+      fullName: "openai/openai-node",
+      htmlUrl: "https://github.com/openai/openai-node",
+      date: "2026-11-29 12:24:09",
+    }],
+    summary: { changesReturned: 1, minStarsFloor: 5000 },
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("starboard", async (input, init) => {
+    assert.equal(String(input), sourceUrl);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json(catalogUpdates);
+  });
+  const client = new Client({ name: "catalog-updates-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const result = await client.callTool({ name: "list_catalog_updates", arguments: { limit: 3 } });
+    const payload = toolResultSchema.parse(result.structuredContent);
+    assert.equal(payload.ok, true);
+    assert.deepEqual(payload.item, catalogUpdates);
+    assert.deepEqual(payload.provenance, [{ label: "Starboard", url: sourceUrl }]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Calorie nutrition history rejects ranges wider than 366 inclusive days", () => {
   const historyPath = APP_DEFINITIONS.calorie.operations.history!.path;
   assert.equal(
