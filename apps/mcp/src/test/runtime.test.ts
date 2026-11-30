@@ -842,6 +842,13 @@ test("TechData Food preserves bounded API paths, exact recipe lookup, and source
   assert.equal(querySchema.safeParse("a-b-c-d-e-f-g-h-i-j-k-l").success, true);
   assert.equal(app.operations.products!.path({ q: "peanut butter", limit: 2, offset: 4 }),
     "/api/products?q=peanut+butter&page=3&pageSize=2");
+  const categorySchema = app.tools.search_food_products!.inputSchema.category!;
+  assert.equal(categorySchema.safeParse("protein_bar").success, true);
+  assert.equal(categorySchema.safeParse("snacks").success, false);
+  assert.equal(app.operations.products!.path({ category: "protein_bar", limit: 2, offset: 2 }),
+    "/api/products?category=protein_bar&page=2&pageSize=2");
+  assert.equal(app.operations.products!.path({ q: "peanut butter", category: "spread", limit: 2, offset: 0 }),
+    "/api/products?q=peanut+butter&category=spread&page=1&pageSize=2");
   assert.throws(() => app.operations.products!.path({ q: "beans", limit: 3, offset: 1 }),
     /multiple of the requested limit/i);
   const productId = "prd_69de458df3a93c70d7da841d";

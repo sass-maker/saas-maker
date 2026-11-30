@@ -159,6 +159,7 @@ function foodProductSearchPath(args: Record<string, unknown>): string {
   }
   return queryPath("/api/products", {
     q: args.q,
+    category: args.category,
     page: Math.floor(offset / limit) + 1,
     pageSize: limit,
   });
@@ -849,9 +850,13 @@ const techdata: AppDefinition = {
     search_food_products: {
       title: "Search packaged foods",
       description:
-        "Search the public packaged-food catalog. Nutrition observations include their measurement basis, status, and source evidence; use only like-for-like bases when comparing values.",
+        "Search the public packaged-food catalog by keyword or category. Nutrition observations include their measurement basis, status, and source evidence; use only like-for-like bases when comparing values.",
       inputSchema: {
         q: foodSearchQuery,
+        category: z.enum([
+          "protein_powder", "protein_bar", "protein_snack", "soy_product", "dairy",
+          "plant_dairy", "ready_to_drink", "breakfast", "spread", "other",
+        ]).optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
