@@ -1110,6 +1110,52 @@ test("installed High Signal connector methods execute through MCP transport", as
   } finally { await client.close(); await server.close(); }
 });
 
+test("TechData podcast collection statistics retain public counts, policy, and provenance", async () => {
+  const stats = {
+    catalogEpisodes: 9452,
+    episodes: 1242,
+    people: 959,
+    publishedClaims: 32746,
+    publishedReferences: 1152,
+    transcriptEpisodes: 1249,
+    trustedShows: 23,
+    trustPolicy: {
+      withheldShows: 2,
+      wording: "Two shows with unsafe diarization are withheld; unverified speakers inside trusted shows are labeled and excluded from people counts.",
+    },
+  };
+  const provenance = {
+    source: "High Signal Podcasts",
+    sourceUrl: "https://podcasts.highsignal.app",
+    via: "public API",
+    viaUrl: "https://api.podcasts.highsignal.app/api/stats",
+    collectedAt: null,
+    fetchedAt: "2026-12-01T07:39:26.890Z",
+    note: "Live read of published claims. Withheld shows stay out; unverified speakers are labelled, never guessed.",
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    assert.equal(String(input), "https://data.highsignal.app/api/podcasts/stats");
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json({ data: stats, provenance });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-podcast-stats-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    const name = "get_podcast_collection_stats";
+    assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+    const result = toolResultSchema.parse((await client.callTool({ name, arguments: {} })).structuredContent);
+    assert.deepEqual(result.item, stats);
+    assert.deepEqual(result.sourceEvidence, { provenance });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData Food tools preserve record provenance, source basis, and bounded recipes", async () => {
   const product = { id: "prd_69de458df3a93c70d7da841d", name: "Lentil protein", nutrition: {
     proteinGrams: 24, basis: "per_100g", observedAt: "2026-10-01T00:00:00Z", status: "unverified",
