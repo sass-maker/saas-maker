@@ -1310,7 +1310,11 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
     nutrition: { protein: 20, servingBasis: "1 serving", sourceNote: "Publisher estimate" } };
   const fetchImpl: typeof fetch = async (input) => {
     const url = new URL(String(input));
-    if (url.pathname === "/api/products") return Response.json({ products: [product],
+    if (url.pathname === "/api/products") return Response.json({ products: [{ ...product,
+      name: '=Lentil, "protein"\nblend', brand: 'Brand, "One"\nLtd', category: "protein_powder",
+      nutritionStatus: "unverified",
+      nutrition: { proteinGrams: 24.4, calories: null, basis: "per_100g", observedAt: "2026-10-01T00:00:00Z", status: "unverified" },
+    }],
       pagination: { page: Number(url.searchParams.get("page") ?? 1), pageSize: 1, total: 1, pages: 1 } });
     if (url.pathname === `/api/products/${product.id}`) return Response.json(product);
     if (url.pathname === "/api/recipes") return Response.json({ recipes: [recipe], total: 1,
@@ -1323,11 +1327,35 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
   const client = new Client({ name: "food-contract-test", version: "1.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
+    const { tools } = await client.listTools();
+    const exportDefinition = tools.find(({ name }) => name === "export_food_products");
+    assert.equal(exportDefinition?.annotations?.readOnlyHint, true);
+    assert.equal(exportDefinition?.annotations?.destructiveHint, false);
     const products = await client.callTool({ name: "search_food_products", arguments: { q: "lentil", limit: 1, offset: 0 } });
     const search = products.structuredContent as { ok?: boolean; total?: number; items?: Array<Record<string, unknown>> };
     assert.equal(search.ok, true);
     assert.equal(search.total, 1);
     assert.equal((search.items?.[0]?.nutrition as { basis?: string }).basis, "per_100g");
+    const exportTool = "export_food_products";
+    assert.equal(APP_DEFINITIONS.techdata.tools[exportTool]?.inputSchema.page_size?.safeParse(25).success, false);
+    assert.equal(APP_DEFINITIONS.techdata.operations.foodProductExport?.path({ q: "lentil powder", category: "protein_powder", page: 2, page_size: 1 }),
+      "/api/products?q=lentil+powder&category=protein_powder&page=2&pageSize=1");
+    const csvResponse = await client.callTool({ name: exportTool, arguments: { q: "lentil", category: "protein_powder", page_size: 1 } });
+    const csv = toolResultSchema.parse(csvResponse.structuredContent);
+    assert.equal(csv.ok, true);
+    assert.equal(csv.item?.format, "csv");
+    assert.equal(csv.item?.content,
+      "name,brand,category,protein,calories,nutritionStatus\r\n\"'=Lentil, \"\"protein\"\"\nblend\",\"Brand, \"\"One\"\"\nLtd\",protein_powder,24.4 g / 100 g,,unverified\r\n");
+    assert.equal((csv.sourceEvidence?.food as { note?: string }).note?.includes("Missing values are unknown"), true);
+    assert.equal((csv.sourceEvidence?.food as { page?: number }).page, 1);
+    assert.equal(csv.provenance?.[0]?.url, "https://food.significanthobbies.com/api/products?q=lentil&category=protein_powder&page=1&pageSize=1");
+    const jsonResponse = await client.callTool({ name: exportTool, arguments: { q: "lentil", category: "protein_powder", page_size: 1, format: "json" } });
+    const json = toolResultSchema.parse(jsonResponse.structuredContent);
+    const exportedJson = JSON.parse(String(json.item?.content)) as { meta: { sourceUrl: string; collectedAt: null }; rows: Array<Record<string, unknown>> };
+    assert.equal(exportedJson.meta.sourceUrl, "https://food.significanthobbies.com");
+    assert.equal(exportedJson.meta.collectedAt, null);
+    assert.equal(exportedJson.rows[0]?.calories, null);
+    assert.equal(exportedJson.rows[0]?.protein, "24.4 g / 100 g");
     const detail = await client.callTool({ name: "get_food_product", arguments: { id: product.id } });
     assert.equal((detail.structuredContent as { item?: { sourceRecords?: Array<{ sourceUrl: string }> } }).item?.sourceRecords?.[0]?.sourceUrl,
       "https://world.openfoodfacts.org/product/123");

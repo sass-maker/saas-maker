@@ -27,6 +27,7 @@ test("TechData collection tools map to distinct bounded usage events", () => {
   assert.equal(techDataEventForTool("list_ranked_public_papers"), "papers.ranking_read_succeeded");
   assert.equal(techDataEventForTool("get_product_hunt_product"), "product_hunt.published_product_lookup_succeeded");
   assert.equal(techDataEventForTool("browse_product_hunt_catalog"), "product_hunt.catalog_browse_succeeded");
+  assert.equal(techDataEventForTool("export_food_products"), "food.products_export_succeeded");
   assert.equal(techDataEventForTool("get_public_paper"), "papers.lookup_succeeded");
   assert.equal(techDataEventForTool("search_paper_reading_paths"), "papers.reading_paths_search_succeeded");
   assert.equal(techDataEventForTool("get_paper_reading_path"), "papers.reading_path_lookup_succeeded");
@@ -260,6 +261,7 @@ test("successful TechData tools emit named App Health events while errors and QA
   const callTool = async (
     q: string, qa: boolean, scope: Partial<typeof techDataScope> = techDataScope,
     name = "search_food_products",
+    argumentsOverride?: Record<string, unknown>,
   ) => {
     const response = await worker.fetch(
       new Request("https://mcp.highsignal.app/techdata/mcp", {
@@ -271,7 +273,10 @@ test("successful TechData tools emit named App Health events while errors and QA
         },
         body: JSON.stringify({
           jsonrpc: "2.0", id: 1, method: "tools/call",
-          params: { name, arguments: name === "list_techdata_collections" ? {} : { q } },
+          params: {
+            name,
+            arguments: argumentsOverride ?? (name === "list_techdata_collections" ? {} : { q }),
+          },
         }),
       }),
       {
@@ -340,6 +345,15 @@ test("successful TechData tools emit named App Health events while errors and QA
     "techdata.search_succeeded", "techdata.collections_list_succeeded",
   ]);
   assert.doesNotMatch(JSON.stringify(discoveryBatches), /search-query|search-result-id|qa-search|ingest-key/u);
+
+  assert.equal(await callTool("", false, techDataScope, "export_food_products", { page_size: 20 }), true);
+  await Promise.all(waits);
+  assert.equal(await callTool("", true, techDataScope, "export_food_products", { page_size: 20 }), true);
+  await Promise.all(waits);
+  const exportBatches = productBatches.slice(6) as Array<typeof batch>;
+  assert.deepEqual(exportBatches.flatMap(({ events }) => events.map(({ name }) => name)), [
+    "food.products_export_succeeded",
+  ]);
 });
 
 test("unknown paths emit nothing and collector failure preserves the response", async () => {

@@ -9,6 +9,7 @@ import {
 } from "./contracts.js";
 import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./sanitize.js";
 import { ConnectionError } from "./errors.js";
+import { buildFoodProductExport } from "./food-export.js";
 
 export type AppId =
   | "starboard"
@@ -49,6 +50,7 @@ export interface ToolDefinition {
   preserveSnapshotMetadata?: boolean;
   labelFieldsFromSchema?: boolean;
   boundedSourceCollection?: boolean;
+  foodProductExport?: boolean;
 }
 
 export interface AppDefinition {
@@ -98,6 +100,10 @@ function foodSearchTermCount(value: string): number {
 const foodSearchQuery = z.string().trim().max(200)
   .refine((value) => foodSearchTermCount(value) <= 12, "Use at most 12 search terms.")
   .optional();
+const foodProductCategory = z.enum([
+  "protein_powder", "protein_bar", "protein_snack", "soy_product", "dairy",
+  "plant_dairy", "ready_to_drink", "breakfast", "spread", "other",
+]);
 const slug = z.string().trim().min(1).max(160).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const timezone = z.string().trim().min(1).max(100).default("UTC");
@@ -164,6 +170,15 @@ function foodProductSearchPath(args: Record<string, unknown>): string {
     category: args.category,
     page: Math.floor(offset / limit) + 1,
     pageSize: limit,
+  });
+}
+
+function foodProductExportPath(args: Record<string, unknown>): string {
+  return queryPath("/api/products", {
+    q: args.q,
+    category: args.category,
+    page: args.page,
+    pageSize: args.page_size,
   });
 }
 
@@ -347,6 +362,13 @@ export function normalizeToolResult(options: {
   const collectionPayload = tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
   if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
+  }
+
+  if (tool.foodProductExport) {
+    return {
+      ...base,
+      ...buildFoodProductExport({ payload, args, sourceUrl, generatedAt: base.generatedAt }),
+    };
   }
 
   if (tool.detail) {
@@ -867,6 +889,9 @@ const techdata: AppDefinition = {
     products: {
       path: foodProductSearchPath,
     },
+    foodProductExport: {
+      path: foodProductExportPath,
+    },
     product: {
       path: (args) => `/api/products/${encodeURIComponent(String(args.id))}`,
     },
@@ -1012,16 +1037,30 @@ const techdata: AppDefinition = {
       detailFields: ["slug"],
       requireCollection: true,
     },
+    export_food_products: {
+      title: "Export packaged food page",
+      description:
+        "Export one filtered page from the public packaged-food catalog as CSV or JSON using the Food browser's six columns. Includes source evidence, nutrition verification status and measurement basis. Unknown nutrition stays blank/null. This is a single page, not a bulk export.",
+      inputSchema: {
+        q: foodSearchQuery,
+        category: foodProductCategory.optional(),
+        page: z.number().int().min(1).max(100_000).default(1),
+        page_size: z.number().int().min(1).max(24).default(24),
+        format: z.enum(["csv", "json"]).default("csv"),
+      },
+      operation: "foodProductExport",
+      mode: "public-api",
+      collectionKeys: ["products"],
+      requireCollection: true,
+      foodProductExport: true,
+    },
     search_food_products: {
       title: "Search packaged foods",
       description:
         "Search the public packaged-food catalog by keyword or category. Nutrition observations include their measurement basis, status, and source evidence; use only like-for-like bases when comparing values.",
       inputSchema: {
         q: foodSearchQuery,
-        category: z.enum([
-          "protein_powder", "protein_bar", "protein_snack", "soy_product", "dairy",
-          "plant_dairy", "ready_to_drink", "breakfast", "spread", "other",
-        ]).optional(),
+        category: foodProductCategory.optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
