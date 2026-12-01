@@ -23,7 +23,9 @@ const client = new Client({ name: "free-ai-local-protocol-smoke", version: "1.0.
 try {
   await client.connect(transport);
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map(({ name }) => name), ["list_free_ai_models", "get_free_ai_model"]);
+  assert.deepEqual(tools.map(({ name }) => name), [
+    "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger",
+  ]);
   const listed = await client.callTool({ name: "list_free_ai_models", arguments: { limit: 5 } });
   assert.equal(listed.isError, undefined);
   const result = listed.structuredContent;
@@ -34,7 +36,34 @@ try {
   const detail = await client.callTool({ name: "get_free_ai_model", arguments: { id } });
   assert.equal(detail.isError, undefined);
   assert.equal(detail.structuredContent.item.id, id);
-  console.log(JSON.stringify({ tools: tools.map(({ name }) => name), listCount: result.items.length, total: result.total, exactLookup: id, source: result.source.url, retrievedAt: result.source.retrievedAt }));
+  const ledgers = [];
+  for (const project_id of ["meme-lab", "knowledge-base"]) {
+    const response = await client.callTool({
+      name: "get_free_ai_routing_ledger",
+      arguments: { project_id, days: 2 },
+    });
+    assert.equal(response.isError, undefined);
+    assert.equal(response.structuredContent.ledger.project_id, project_id);
+    assert.equal(response.structuredContent.ledger.days, 2);
+    assert.deepEqual(response.structuredContent.ledger.privacy, {
+      stores_prompt_text: false,
+      stores_request_ids: false,
+    });
+    ledgers.push({
+      project_id,
+      days: response.structuredContent.ledger.days,
+      totalRequests: response.structuredContent.ledger.summary.total_requests,
+      attemptCoverage: response.structuredContent.ledger.upstream_attempts.coverage,
+      source: response.structuredContent.source.url,
+      retrievedAt: response.structuredContent.source.retrievedAt,
+    });
+  }
+  console.log(JSON.stringify({
+    tools: tools.map(({ name }) => name),
+    modelCatalogue: { listCount: result.items.length, total: result.total, exactLookup: id,
+      source: result.source.url, retrievedAt: result.source.retrievedAt },
+    routingLedgers: ledgers,
+  }));
 } finally {
   await client.close();
 }

@@ -5,8 +5,11 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
 export const FREE_AI_MODELS_URL = "https://ai-gateway.sassmaker.com/v1/models";
+export const FREE_AI_ROUTING_LEDGER_URL = "https://ai-gateway.sassmaker.com/v1/routing/ledger";
 export const MAX_MODEL_RESPONSE_BYTES = 1_000_000;
 const MAX_LIMIT = 50;
+const LEDGER_PROJECT_IDS = ["meme-lab", "knowledge-base"];
+const MAX_ROUTING_LEDGER_RESPONSE_BYTES = MAX_MODEL_RESPONSE_BYTES;
 
 const modelSchema = z.object({
   id: z.string().min(1).max(200),
@@ -62,7 +65,67 @@ const listOutput = resultBase.extend({
 });
 const detailOutput = resultBase.extend({ item: modelSchema });
 
-async function readBoundedJson(response, maximumBytes = MAX_MODEL_RESPONSE_BYTES) {
+const ledgerBreakdownSchema = z.object({
+  key: z.string(),
+  requests: z.number().nonnegative(),
+  successful: z.number().nonnegative(),
+  failed: z.number().nonnegative(),
+  success_rate: z.number().min(0).max(1),
+  avg_latency_ms: z.number().nonnegative(),
+  avg_attempts: z.number().nonnegative(),
+  fallback_rate: z.number().min(0).max(1),
+});
+const routingLedgerSchema = z.object({
+  ok: z.literal(true),
+  generated_at: z.string().datetime(),
+  days: z.number().int().min(1).max(7),
+  window_start: z.string().optional(),
+  window_end_exclusive: z.string().optional(),
+  project_id: z.enum(LEDGER_PROJECT_IDS),
+  privacy: z.object({
+    stores_prompt_text: z.literal(false),
+    stores_request_ids: z.literal(false),
+  }),
+  summary: z.object({
+    total_requests: z.number().nonnegative(),
+    successful_requests: z.number().nonnegative(),
+    failed_requests: z.number().nonnegative(),
+    success_rate: z.number().min(0).max(1),
+    avg_latency_ms: z.number().nonnegative(),
+    avg_attempts: z.number().nonnegative(),
+    fallback_rate: z.number().min(0).max(1),
+  }),
+  upstream_attempts: z.object({
+    coverage: z.enum(["empty", "complete", "incomplete"]),
+    reported_attempts: z.number().nonnegative(),
+    recorded_attempts: z.number().nonnegative(),
+    successful_attempts: z.number().nonnegative(),
+    failed_attempts: z.number().nonnegative(),
+    unknown_outcome_attempts: z.number().nonnegative(),
+    unreconciled_requests: z.number().nonnegative(),
+    by_provider: z.array(z.object({
+      provider: z.string(),
+      recorded_attempts: z.number().nonnegative(),
+      successful_attempts: z.number().nonnegative(),
+      failed_attempts: z.number().nonnegative(),
+      unknown_outcome_attempts: z.number().nonnegative(),
+    })),
+  }),
+  by_prompt_class: z.array(ledgerBreakdownSchema),
+  by_outcome: z.array(ledgerBreakdownSchema),
+  by_model: z.array(ledgerBreakdownSchema),
+  by_quota_signature: z.array(ledgerBreakdownSchema),
+  top_fallback_signatures: z.array(z.object({
+    signature: z.string(),
+    requests: z.number().nonnegative(),
+    success_rate: z.number().min(0).max(1),
+    avg_latency_ms: z.number().nonnegative(),
+    fallback_rate: z.number().min(0).max(1),
+  })),
+});
+const routingLedgerOutput = resultBase.extend({ ledger: routingLedgerSchema });
+
+async function readBoundedJson(response, maximumBytes = MAX_MODEL_RESPONSE_BYTES, label = "Free AI response") {
   if (!response.body) throw new Error("Free AI returned an empty response.");
   const reader = response.body.getReader();
   const chunks = [];
@@ -74,7 +137,7 @@ async function readBoundedJson(response, maximumBytes = MAX_MODEL_RESPONSE_BYTES
       size += value.byteLength;
       if (size > maximumBytes) {
         await reader.cancel();
-        throw new Error("Free AI model catalogue exceeded the 1 MB response bound.");
+        throw new Error(`${label} exceeded the 1 MB response bound.`);
       }
       chunks.push(value);
     }
@@ -99,11 +162,41 @@ export async function fetchModels(fetchImpl = fetch, now = () => new Date()) {
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) throw new Error(`Free AI model catalogue is unavailable (HTTP ${response.status}).`);
-  const payload = await readBoundedJson(response);
+  const payload = await readBoundedJson(response, MAX_MODEL_RESPONSE_BYTES, "Free AI model catalogue");
   const rows = z.object({ data: z.array(modelSchema).max(200) }).parse(payload).data;
   return {
     rows,
     source: { service: "Free AI", url: FREE_AI_MODELS_URL, retrievedAt: now().toISOString() },
+  };
+}
+
+export async function fetchRoutingLedger(projectId, days = 2, fetchImpl = fetch, now = () => new Date()) {
+  if (!LEDGER_PROJECT_IDS.includes(projectId)) {
+    throw new Error("Choose an explicitly supported project ID: meme-lab or knowledge-base.");
+  }
+  if (!Number.isInteger(days) || days < 1 || days > 7) {
+    throw new Error("Free AI routing ledger days must be an integer from 1 to 7.");
+  }
+  const url = new URL(FREE_AI_ROUTING_LEDGER_URL);
+  url.searchParams.set("project_id", projectId);
+  url.searchParams.set("days", String(days));
+  const response = await fetchImpl(url.toString(), {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Free AI routing ledger is unavailable (HTTP ${response.status}).`);
+  const ledger = routingLedgerSchema.parse(
+    await readBoundedJson(response, MAX_ROUTING_LEDGER_RESPONSE_BYTES, "Free AI routing ledger"),
+  );
+  if (ledger.project_id !== projectId || ledger.days !== days) {
+    throw new Error("Free AI routing ledger returned a different project or time window.");
+  }
+  return {
+    ledger,
+    source: { service: "Free AI", url: url.toString(), retrievedAt: now().toISOString() },
   };
 }
 
@@ -128,7 +221,7 @@ function toolResponse(structuredContent) {
 export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() } = {}) {
   const server = new McpServer(
     { name: "fleet-free-ai-local-readonly", version: "0.1.0" },
-    { capabilities: { tools: {} }, instructions: "Local read-only discovery of Free AI's anonymous public model catalogue. These tools only issue GET https://ai-gateway.sassmaker.com/v1/models; they never call inference or use credentials. Capability and live routing fields are returned as the source publishes them, not independently verified. The source has no pagination; list filters and offsets are applied to each retrieved catalogue snapshot. retrievedAt is local retrieval time, not source update time." },
+    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
   );
 
   server.registerTool("list_free_ai_models", {
@@ -158,6 +251,20 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     const item = rows.find((model) => model.id === id);
     if (!item) throw new Error("No exact model ID was found in the current public catalogue.");
     return toolResponse(detailOutput.parse({ source, item }));
+  });
+
+  server.registerTool("get_free_ai_routing_ledger", {
+    title: "Get Free AI project routing ledger",
+    description: "Read Free AI's public aggregate routing ledger for exactly one supported project (meme-lab or knowledge-base) and a bounded 1–7 day window. This fixed-origin GET never calls inference and returns no prompt text or request IDs. An empty coverage cohort is shown as empty with its requested project, window, and zero counts; it is not evidence that the service is healthy or that there was no traffic outside that window.",
+    inputSchema: {
+      project_id: z.enum(LEDGER_PROJECT_IDS),
+      days: z.number().int().min(1).max(7).default(2),
+    },
+    outputSchema: routingLedgerOutput,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async ({ project_id, days }) => {
+    const { source, ledger } = await fetchRoutingLedger(project_id, days, fetchImpl, now);
+    return toolResponse(routingLedgerOutput.parse({ source, ledger }));
   });
 
   return server;
