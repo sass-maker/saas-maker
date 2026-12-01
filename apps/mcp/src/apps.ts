@@ -755,9 +755,30 @@ const nomadSort = z.string().regex(
   /^-?(?:overall_score|cost|internet_mbps|safety_score_0_to_5|walkability_score_0_to_5|healthcare_score_0_to_5|nightlife_score_0_to_5|air_quality_now|country|name)$/u,
 ).optional();
 
-function nomadPlacesPath(args: Record<string, unknown>): string {
+const nomadFilters = {
+  q: optionalQuery,
+  region: z.array(boundedText).max(8).optional(),
+  country: z.array(boundedText).max(8).optional(),
+  visa: z.array(z.enum(["reported", "not reported"])).max(2).optional(),
+  profile: z.enum(["nomad", "expat", "local", "family"]).optional(),
+  sort: nomadSort,
+  cost: nomadRange,
+  internet: nomadRange,
+  safety: nomadRange,
+  walkability: nomadRange,
+  healthcare: nomadRange,
+  english: nomadRange,
+  female: nomadRange,
+  lgbt: nomadRange,
+  nightlife: nomadRange,
+  cleanliness: nomadRange,
+  temp: nomadRange,
+  aqi: nomadRange,
+};
+
+function nomadPlacesPath(args: Record<string, unknown>, route = "/api/nomad/places"): string {
   const { region, country, visa, ...scalarFilters } = args;
-  const path = queryPath("/api/nomad/places", scalarFilters);
+  const path = queryPath(route, scalarFilters);
   const url = new URL(path, techdataOrigin);
   for (const [key, values] of Object.entries({ region, country, visa })) {
     if (Array.isArray(values)) {
@@ -803,6 +824,10 @@ const techdata: AppDefinition = {
     nomadPlaces: {
       baseUrl: techdataOrigin,
       path: nomadPlacesPath,
+    },
+    nomadExport: {
+      baseUrl: techdataOrigin,
+      path: (args) => nomadPlacesPath(args, "/api/nomad/export"),
     },
     nomadPlace: {
       baseUrl: techdataOrigin,
@@ -936,24 +961,7 @@ const techdata: AppDefinition = {
       title: "Search Nomad Atlas places",
       description: "Search the saved Nomad Atlas snapshot with the workbench's filters and sorting. Costs, temperature, AQI and visa evidence reflect the snapshot. Use lower..upper for ranges, 50.. for a lower bound, or ..1500 for an upper bound. Prefix sort with - for descending.",
       inputSchema: {
-        q: optionalQuery,
-        region: z.array(boundedText).max(8).optional(),
-        country: z.array(boundedText).max(8).optional(),
-        visa: z.array(z.enum(["reported", "not reported"])).max(2).optional(),
-        profile: z.enum(["nomad", "expat", "local", "family"]).optional(),
-        sort: nomadSort,
-        cost: nomadRange,
-        internet: nomadRange,
-        safety: nomadRange,
-        walkability: nomadRange,
-        healthcare: nomadRange,
-        english: nomadRange,
-        female: nomadRange,
-        lgbt: nomadRange,
-        nightlife: nomadRange,
-        cleanliness: nomadRange,
-        temp: nomadRange,
-        aqi: nomadRange,
+        ...nomadFilters,
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
@@ -977,6 +985,13 @@ const techdata: AppDefinition = {
       },
       operation: "nomadComparison", mode: "public-api", detail: true, preserveSourceEvidence: true,
       collectionKeys: ["metrics"], nestedCollection: "data", requireCollection: true,
+    },
+    export_nomad_places: {
+      title: "Export filtered Nomad Atlas places",
+      description:
+        "Get a download link for all Nomad Atlas rows matching the supplied workbench filters. Choose CSV or JSON. The result includes the row count and snapshot provenance. Use lower..upper for ranges and prefix sort with - for descending.",
+      inputSchema: { ...nomadFilters, format: z.enum(["csv", "json"]).default("csv") },
+      operation: "nomadExport", mode: "public-api", detail: true, preserveSourceEvidence: true,
     },
     search_podcast_episodes: {
       title: "Search public podcast episodes",
