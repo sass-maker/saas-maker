@@ -110,6 +110,8 @@ not establish authenticated-owner acceptance for every connection.
   zero returned requests and `coverage: "empty"` do not establish service
   health or traffic outside those windows. The gateway package check passes.
 
+- 2026-12-01 — High Signal adds public Daily Brief date discovery, exact dated
+  edition reads, and paged reader-selection and full-section browsing.
 - 2026-12-01 — TechData adds CSV and JSON export for the four public Research
   Papers tables, preserving their filters, ranking order, and export provenance.
 - 2026-12-01 — TechData adds CSV and JSON export for filtered podcast episodes,

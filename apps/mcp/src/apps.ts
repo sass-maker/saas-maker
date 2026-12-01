@@ -55,6 +55,7 @@ export interface ToolDefinition {
   foodProductExport?: boolean;
   podcastExport?: PodcastExport;
   researchExport?: ResearchExport;
+  highSignalBriefSection?: boolean;
 }
 
 export interface AppDefinition {
@@ -335,6 +336,11 @@ export function normalizeToolResult(options: {
 }): ToolResult {
   const { app, toolName, tool, payload, args, sourceUrl, retrievalMode, freshness } = options;
   const resolvedFreshness = freshness ?? explicitFreshness(payload);
+  if (app.id === "high-signal" && tool.operation === "brief" && args.date !== undefined
+    && objectValue(payload, "editionDate") !== args.date) {
+    throw new ConnectionError("invalid_upstream_response", "High Signal returned a different edition date.");
+  }
+  const briefSection = tool.highSignalBriefSection ? highSignalBriefSection(payload, args) : undefined;
   const retainedSourceEvidence = {
     ...(tool.preserveSourceEvidence && objectValue(payload, "provenance") && typeof objectValue(payload, "provenance") === "object"
       ? {
@@ -344,6 +350,7 @@ export function normalizeToolResult(options: {
         }
       : {}),
     ...(tool.preserveSnapshotMetadata ? snapshotSourceEvidence(payload) : {}),
+    ...(briefSection ? { brief: briefSection.evidence } : {}),
   };
   const base = {
     schemaVersion: "1" as const,
@@ -363,7 +370,9 @@ export function normalizeToolResult(options: {
     tool.detail && tool.detailCollectionKeys ? { ...tool, collectionKeys: tool.detailCollectionKeys } : tool,
     args,
   );
-  const collectionPayload = tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
+  const collectionPayload = briefSection
+    ? { rows: briefSection.rows }
+    : tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
   if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
   }
@@ -603,6 +612,37 @@ const starboard: AppDefinition = {
   },
 };
 
+function highSignalBriefSection(payload: unknown, args: Record<string, unknown>) {
+  const section = String(args.section);
+  const view = args.view === "full" ? "full" : "edition";
+  const fullSection = section === "signals" ? "stocks" : section;
+  const edition = objectValue(payload, "readerEdition");
+  const rows = view === "full" ? objectValue(payload, fullSection) : objectValue(edition, section);
+  const editionDate = objectValue(payload, "editionDate");
+  const region = objectValue(payload, "region");
+  if (!Array.isArray(rows) || typeof editionDate !== "string" || typeof region !== "string") {
+    throw new ConnectionError("invalid_upstream_response", "High Signal did not publish the requested edition section.");
+  }
+  return {
+    rows,
+    evidence: {
+      editionDate,
+      region,
+      timeZone: objectValue(payload, "timeZone") ?? null,
+      publishStatus: objectValue(payload, "publishStatus") ?? null,
+      categoryState: objectValue(objectValue(payload, "categoryStates"), fullSection) ?? null,
+      section,
+      view,
+    },
+  };
+}
+
+const highSignalBriefDate = z.iso.date().optional()
+  .describe("An IST calendar date in YYYY-MM-DD format. Older editions require website verification.");
+const highSignalBriefRegion = z.enum([
+  "global", "north-america", "europe", "south-asia", "east-asia", "southeast-asia", "latam",
+]).optional();
+
 const highSignalNewsDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).optional();
 
 const highSignal: AppDefinition = {
@@ -612,11 +652,15 @@ const highSignal: AppDefinition = {
   baseUrl: "https://highsignal.app",
   baseUrlEnv: "HIGH_SIGNAL_API_URL",
   instructions:
-    "Read-only High Signal data. Use get_daily_brief for the current edition, list_news for the archive, and get_news for retained text and provenance. Use get_source_coverage to discover public source IDs and browse_source to inspect collected events. Stable record IDs and UTC Unix timestamps identify records and source captures.",
+    "Read-only High Signal data. Use list_public_brief_dates to discover public editions, get_daily_brief for edition metadata, and browse_daily_brief_section for the reader selection or full section. Use list_news for the collected news archive and get_news for retained text and provenance. Use get_source_coverage to discover public source IDs and browse_source to inspect collected events. Stable record IDs and UTC Unix timestamps identify records and source captures.",
   operations: {
     brief: {
       baseUrl: "https://api.highsignal.app",
-      path: (a) => queryPath("/brief/daily", { region: a.region }),
+      path: (a) => queryPath("/brief/daily", { region: a.region, date: a.date }),
+    },
+    briefDates: {
+      baseUrl: "https://api.highsignal.app",
+      path: () => "/brief/dates",
     },
     news: {
       baseUrl: "https://api.highsignal.app",
@@ -666,9 +710,30 @@ const highSignal: AppDefinition = {
     // Keep installed connector schemas working when the preferred catalog changes.
     get_daily_brief: {
       title: "Get daily brief",
-      description: "Retrieve the current public Daily Brief, including its edition date and publication state.",
-      inputSchema: { region: boundedText.optional() },
+      description: "Retrieve the current Daily Brief or an exact public edition by IST date. Includes its region, edition date, and publication state. Use browse_daily_brief_section for a paged section.",
+      inputSchema: { region: boundedText.optional(), date: highSignalBriefDate },
       operation: "brief", mode: "public-api", detail: true,
+    },
+    list_public_brief_dates: {
+      title: "List public Daily Brief editions",
+      description: "List edition dates available without signing in, newest first, with region and citation counts from the public date index. Pass nextOffset to continue.",
+      inputSchema: { limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "briefDates", mode: "public-api", collectionKeys: ["dates"],
+      requireCollection: true, localPagination: "collection-length",
+    },
+    browse_daily_brief_section: {
+      title: "Browse a Daily Brief section",
+      description: "Read the reader selection or full published section for a public Daily Brief edition, in source order, with original evidence links. Use nextOffset to continue. Edition news includes related reports.",
+      inputSchema: {
+        date: highSignalBriefDate,
+        region: highSignalBriefRegion,
+        section: z.enum(["news", "signals", "ideas", "trends"]),
+        view: z.enum(["edition", "full"]).default("edition"),
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "brief", mode: "public-api", collectionKeys: ["rows"],
+      requireCollection: true, localPagination: "collection-length", highSignalBriefSection: true,
     },
     list_news: {
       title: "List collected news",
