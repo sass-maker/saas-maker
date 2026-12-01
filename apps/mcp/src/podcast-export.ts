@@ -1,7 +1,7 @@
-import { MAX_COLLECTION_LIMIT, MAX_TEXT_LENGTH, type ToolResult } from "./contracts.js";
+import { MAX_COLLECTION_LIMIT, type ToolResult } from "./contracts.js";
 import { ConnectionError } from "./errors.js";
 import { asRecord } from "./sanitize.js";
-import { toCSV, toJSON, type ExportColumn } from "./tabular-export.js";
+import { renderTabularPage, type ExportColumn } from "./tabular-export.js";
 
 export type PodcastExport = "episodes" | "speakers" | "claims";
 
@@ -104,31 +104,20 @@ export function buildPodcastExport(options: {
     rowCount: rows.length,
     ...(isClaimWindow ? { availableInSearchWindow: total, searchWindowLimit: MAX_COLLECTION_LIMIT } : { total }),
   };
-  const render = (page: Row[]) => format === "csv" ? toCSV(page, exportColumns) : toJSON(page, exportColumns, meta);
-  let page = rows;
-  let content = render(page);
-  while (content.length > MAX_TEXT_LENGTH && page.length > 1) {
-    page = page.slice(0, Math.ceil(page.length / 2));
-    meta.rowCount = page.length;
-    content = render(page);
-  }
-  if (content.length > MAX_TEXT_LENGTH) {
-    throw new ConnectionError("invalid_upstream_response", "A single podcast record exceeds the tool text bound.");
-  }
-  const nextOffset = offset + page.length;
+  const page = renderTabularPage(rows, exportColumns, format, meta);
+  const nextOffset = offset + page.rowCount;
   const hasMore = nextOffset < total;
   return {
     item: asRecord({
       format,
       filename: `podcast-${dataset}-offset-${offset}-${generatedAt.slice(0, 10)}.${format}`,
       offset,
-      rowCount: page.length,
-      content,
-      ...(format === "csv" ? { meta } : {}),
+      ...page,
+      ...(format === "csv" ? { meta: { ...meta, rowCount: page.rowCount } } : {}),
     }),
     ...(isClaimWindow ? {} : { total }),
     nextOffset: hasMore ? nextOffset : null,
     hasMore,
-    truncated: page.length < rows.length,
+    truncated: page.rowCount < rows.length,
   };
 }
