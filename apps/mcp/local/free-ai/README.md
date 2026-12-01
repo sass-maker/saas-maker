@@ -1,9 +1,10 @@
 # Free AI local MCP
 
 This local, read-only stdio server discovers Free AI's public model catalogue.
-It calls only the anonymous `GET https://ai-gateway.sassmaker.com/v1/models`
-endpoint. It does not read environment variables, use credentials, call model
-inference, start a network listener, or change any MCP client configuration.
+It reads the anonymous public model catalogue and aggregate routing ledger at
+`https://ai-gateway.sassmaker.com`. It does not read environment variables, use
+credentials, call model inference, start a network listener, or change any MCP
+client configuration.
 
 ## Tools
 
@@ -15,12 +16,21 @@ inference, start a network listener, or change any MCP client configuration.
 - `get_free_ai_model`: retrieves the same public snapshot and returns a record
   only when its `id` exactly matches the requested ID. There is no per-model
   source route.
+- `get_free_ai_routing_ledger`: fetches aggregate routing data for exactly one
+  of the supported public project IDs (`meme-lab` or `knowledge-base`) over a
+  1–7 day window (2 days by default). The endpoint response is bounded to 1 MB.
+  Results include the requested project and window, source generation time,
+  aggregate counts, and the source's privacy fields. An empty cohort stays
+  visible as zero counts with `coverage: "empty"`; it does not prove service
+  health or describe activity outside the requested window.
 
 Model fields, including health and routing fields, are passed through the
 published schema. Capability and routing values are source-declared, not
 independently verified. `retrievedAt` is when this local server fetched the
 catalogue, not when Free AI last updated it. The source may take several seconds
-to respond because it includes live routing state.
+to respond because it includes live routing state. Ledger queries are fixed to
+the public gateway origin and always include one supported `project_id`; they
+never query an all-project aggregate.
 
 ## Run
 
@@ -52,4 +62,6 @@ pnpm run check:free-ai-local
 
 The focused tests use an in-memory MCP transport and stubbed public response.
 The smoke command starts the actual stdio server as a child process and calls
-the live anonymous endpoint through MCP list and exact-lookup calls.
+the live anonymous endpoint through MCP list, exact-lookup, and explicitly
+scoped two-day ledger calls for both supported projects. It reports the source's
+observed counts and coverage without assuming either is empty.

@@ -61,6 +61,12 @@ activation, and independent authorization by Anime List. Public product routes
 remain anonymous. Calorie uses user-scoped federated read access. CodeVetter and other device-local
 sources remain outside this gateway.
 
+The separate local Free AI stdio adapter reads the public model catalogue and
+aggregate routing ledger. Ledger calls are limited to the explicit `meme-lab`
+and `knowledge-base` project IDs and a seven-day maximum window; they retain
+the source's empty-cohort and privacy fields. This local adapter does not add a
+hosted Worker route or change MCP client configuration.
+
 Mutations outside the approved Anchor and Anime List tool allowlists, device-only data upload,
 unscoped private Significant Hobbies records, and the full local Research Papers
 corpus remain out of scope.
@@ -96,6 +102,13 @@ not establish authenticated-owner acceptance for every connection.
 - ChatGPT web developer mode for hosted MCP registration.
 
 ## Timeline
+
+- 2026-12-01 — The local Free AI stdio adapter adds a bounded public routing
+  ledger read scoped to `meme-lab` or `knowledge-base`. Fixture tests verify
+  anonymous fixed-origin GETs, exact project/window matching, and honest empty
+  cohorts. A real stdio smoke returned a two-day empty cohort for each project;
+  zero returned requests and `coverage: "empty"` do not establish service
+  health or traffic outside those windows. The gateway package check passes.
 
 - 2026-11-30 — TechData's existing anonymous connection adds public reading
   paths, cited works and author rankings. The daily monitor exercises Food,
