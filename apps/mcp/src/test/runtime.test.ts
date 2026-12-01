@@ -983,6 +983,11 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
       ],
     }],
   };
+  const nomadExport = {
+    format: "json",
+    rowCount: 5,
+    downloadUrl: "https://data.highsignal.app/api/nomad/export?profile=family&country=Japan&country=South+Korea&format=json&download=1",
+  };
   const episode = { id: "episode-1", title: "Fixture Podcast" };
   const person = { slug: "verified-speaker", name: "Verified Speaker" };
   const claim = { id: "claim-1", attributionStatus: "speaker_unverified", personName: null };
@@ -997,6 +1002,12 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
         assert.equal(url.searchParams.get("sort"), "-internet_mbps");
         assert.equal(url.searchParams.get("offset"), "2");
         return Response.json({ rows: [place], total: 5, provenance });
+      case "/api/nomad/export":
+        assert.deepEqual(url.searchParams.getAll("country"), ["Japan", "South Korea"]);
+        assert.equal(url.searchParams.get("profile"), "family");
+        assert.equal(url.searchParams.get("format"), "json");
+        assert.equal(url.searchParams.has("download"), false);
+        return Response.json({ data: nomadExport, provenance });
       case "/api/nomad/places/fixture-place":
         return Response.json({ data: place, provenance });
       case "/api/nomad/compare":
@@ -1027,6 +1038,9 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
         country: ["Japan", "South Korea"], profile: "family", cost: "..1500", sort: "-internet_mbps",
         limit: 1, offset: 2,
       }, expected: { items: [place], nextOffset: 3, hasMore: true } },
+      { name: "export_nomad_places", args: {
+        country: ["Japan", "South Korea"], profile: "family", format: "json",
+      }, expected: { item: nomadExport } },
       { name: "get_nomad_place", args: { slug: place.slug }, expected: { item: place } },
       { name: "compare_nomad_places", args: { places: [place.slug, "other-place"] }, expected: { item: comparison, truncated: false } },
       { name: "search_podcast_episodes", args: { show: "fixture-show", limit: 1 }, expected: { items: [episode], nextOffset: 1 } },
@@ -1044,6 +1058,7 @@ test("TechData exposes Nomad filters and public podcast browsing over MCP", asyn
     }
     assert.equal(app.tools.get_podcast_episode!.inputSchema.id!.safeParse("..").success, false);
     assert.equal(app.tools.search_nomad_places!.inputSchema.cost!.safeParse("..").success, false);
+    assert.equal(app.tools.export_nomad_places!.inputSchema.format!.safeParse("html").success, false);
     const comparisonPlaces = app.tools.compare_nomad_places!.inputSchema.places!;
     assert.equal(comparisonPlaces.safeParse([place.slug, place.slug]).success, false);
     assert.equal(comparisonPlaces.safeParse([place.slug, "../other-place"]).success, false);
