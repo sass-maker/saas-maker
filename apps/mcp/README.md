@@ -173,7 +173,11 @@ now** and are outside the release surface. The full eligibility review is in
 
 The SaaS Maker public catalog can also be connected at
 `https://sassmaker.com/mcp` over Streamable HTTP, with no credentials. It serves
-product search and details, public surfaces, and published learnings.
+product search and details, public surfaces and published learnings, bounded
+search and exact detail for the public funding snapshot, and exact-hostname
+Launchdesk destination details. Funding and Launchdesk judgments remain
+distinct from program claims and destination outcomes; each result carries its
+published snapshot or research evidence.
 
 ## Development and verification
 

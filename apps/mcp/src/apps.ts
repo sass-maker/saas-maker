@@ -46,6 +46,8 @@ export interface ToolDefinition {
   requireAvailable?: boolean;
   nestedCollection?: string;
   preserveSourceEvidence?: boolean;
+  preserveSnapshotMetadata?: boolean;
+  labelFieldsFromSchema?: boolean;
   boundedSourceCollection?: boolean;
 }
 
@@ -239,7 +241,7 @@ function explicitPage(payload: unknown):
 }
 
 function explicitFreshness(payload: unknown): string | undefined {
-  for (const key of ["freshness", "generatedAt", "updatedAt", "publishedAt", "collectedAt", "asOf", "date"]) {
+  for (const key of ["freshness", "generatedAt", "updatedAt", "publishedAt", "collectedAt", "exportedAt", "asOf", "date"]) {
     const value = objectValue(payload, key);
     if (typeof value === "string" && value.trim()) return value.trim();
     if (typeof value === "number" && Number.isFinite(value)) {
@@ -265,6 +267,43 @@ function toolCollectionKeys(tool: ToolDefinition, args: Record<string, unknown>)
   return key ? [key] : defaultKeys;
 }
 
+function fundingFieldsWithLabels(item: unknown, schema: unknown): Record<string, unknown> {
+  if (!item || typeof item !== "object" || Array.isArray(item) || !schema || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new ConnectionError("invalid_upstream_response", "Funding response is missing its public field schema.");
+  }
+  const fields = objectValue(item, "fields");
+  if (!fields || typeof fields !== "object" || Array.isArray(fields)) {
+    throw new ConnectionError("invalid_upstream_response", "Funding response is missing a program field record.");
+  }
+  const named: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields)) {
+    const label = objectValue(objectValue(schema, key), "name");
+    if (typeof label !== "string" || !label.trim() || Object.hasOwn(named, label)) {
+      throw new ConnectionError("invalid_upstream_response", "Funding response has an unmapped or duplicate public field.");
+    }
+    named[label] = value;
+  }
+  return { ...(item as Record<string, unknown>), fields: named };
+}
+
+function snapshotSourceEvidence(payload: unknown): Record<string, unknown> {
+  const source = objectValue(payload, "source");
+  const exportedAt = objectValue(payload, "exportedAt");
+  const collection = objectValue(payload, "collection");
+  const count = objectValue(payload, "count");
+  const workspaceRebuilt = objectValue(payload, "workspaceRebuilt");
+  if (
+    typeof source !== "string" || !source.trim() ||
+    typeof exportedAt !== "string" || !exportedAt.trim() ||
+    typeof collection !== "string" || !collection.trim() ||
+    typeof count !== "number" || !Number.isInteger(count) || count < 0 ||
+    typeof workspaceRebuilt !== "string" || !workspaceRebuilt.trim()
+  ) {
+    throw new ConnectionError("invalid_upstream_response", "Funding response is missing its public snapshot evidence.");
+  }
+  return { snapshot: { source, exportedAt, collection, count, workspaceRebuilt } };
+}
+
 export function normalizeToolResult(options: {
   app: AppDefinition;
   toolName: string;
@@ -277,6 +316,16 @@ export function normalizeToolResult(options: {
 }): ToolResult {
   const { app, toolName, tool, payload, args, sourceUrl, retrievalMode, freshness } = options;
   const resolvedFreshness = freshness ?? explicitFreshness(payload);
+  const retainedSourceEvidence = {
+    ...(tool.preserveSourceEvidence && objectValue(payload, "provenance") && typeof objectValue(payload, "provenance") === "object"
+      ? {
+          provenance: objectValue(payload, "provenance"),
+          ...(objectValue(payload, "freshness") === undefined ? {} : { freshness: objectValue(payload, "freshness") }),
+          ...(objectValue(payload, "missing") === undefined ? {} : { missing: objectValue(payload, "missing") }),
+        }
+      : {}),
+    ...(tool.preserveSnapshotMetadata ? snapshotSourceEvidence(payload) : {}),
+  };
   const base = {
     schemaVersion: "1" as const,
     ok: true,
@@ -288,13 +337,7 @@ export function normalizeToolResult(options: {
     hasMore: false,
     truncated: false,
     provenance: [{ label: app.name, url: sourceUrl }],
-    ...(tool.preserveSourceEvidence && objectValue(payload, "provenance") && typeof objectValue(payload, "provenance") === "object"
-      ? { sourceEvidence: asRecord(sanitize({
-          provenance: objectValue(payload, "provenance"),
-          ...(objectValue(payload, "freshness") === undefined ? {} : { freshness: objectValue(payload, "freshness") }),
-          ...(objectValue(payload, "missing") === undefined ? {} : { missing: objectValue(payload, "missing") }),
-        })) }
-      : {}),
+    ...(Object.keys(retainedSourceEvidence).length ? { sourceEvidence: asRecord(sanitize(retainedSourceEvidence)) } : {}),
   };
 
   const collectionKeys = toolCollectionKeys(
@@ -336,6 +379,13 @@ export function normalizeToolResult(options: {
   let source = tool.mergeCollections
     ? findCollections(collectionPayload, collectionKeys)
     : findCollection(collectionPayload, collectionKeys);
+  if (tool.labelFieldsFromSchema) {
+    const schema = objectValue(payload, "schema");
+    if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+      throw new ConnectionError("invalid_upstream_response", "Funding response is missing its public field schema.");
+    }
+    source = source.map((item) => fundingFieldsWithLabels(item, schema));
+  }
   if (tool.cursorPagination) {
     const nextCursor = objectValue(payload, "nextCursor");
     const validCursor = typeof nextCursor === "string" && nextCursor.length > 0 && nextCursor.length <= 512;
@@ -696,6 +746,11 @@ function nomadPlacesPath(args: Record<string, unknown>): string {
 }
 
 const productHuntSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9][a-z0-9-]*$/u);
+const fundingProgramSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
+const publicCatalogDomain = z.string().trim().toLowerCase().max(253)
+  .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u)
+  .refine((value) => !/^(?:\d{1,3}\.){3}\d{1,3}$/u.test(value), "Enter a hostname, not an IP address.");
+const fundingLimitInput = z.number().int().min(1).max(10).default(5);
 
 function productHuntShard(slug: string): string {
   // TechData publishes 256 shards using FNV-1a over the UTF-8 slug.
@@ -1613,11 +1668,49 @@ const saasMaker: AppDefinition = {
   baseUrl: "https://sassmaker.com",
   baseUrlEnv: "SAAS_MAKER_API_URL",
   instructions:
-    "Read-only access to SaaS Maker's privacy-checked public portfolio catalog. Never expose private Fleet configuration, operations, credentials, or owner-only data.",
+    "Read-only access to SaaS Maker's privacy-checked public portfolio, funding snapshot, and Launchdesk destination records. Funding priority and stage-fit fields are SaaS Maker assessments, not program claims; retain Unknown, N/A, evidence quality, source, and export dates. Launchdesk grade, routes, and notes are research judgments with source links and explicit unknowns, not guaranteed outcomes. Never expose private Fleet configuration, operations, credentials, or owner-only data.",
   operations: {
     catalog: { path: () => "/mcp-catalog.json", mode: "public-agent-catalog" },
+    funding: { path: () => "/funding.json", mode: "public-funding-snapshot" },
+    fundingProgram: { path: (args) => `/funding/${encodeURIComponent(String(args.slug))}.json`, mode: "public-funding-record" },
+    launchdeskDestination: {
+      path: (args) => `/launchdesk/${encodeURIComponent(String(args.domain))}.json`,
+      mode: "public-launchdesk-record",
+    },
   },
   tools: {
+    search_public_funding_programs: {
+      title: "Search public funding programs",
+      description:
+        "Search the full public funding snapshot by text and return at most 10 programs. Fields use human-readable labels; result freshness and source evidence identify the imported snapshot. Priority, recommendation, and fit fields are SaaS Maker judgments, not program claims; keep Unknown, N/A, evidence quality, and Last Verified values intact.",
+      inputSchema: { q: boundedText, limit: fundingLimitInput, offset: commonOffsetInput },
+      operation: "funding",
+      mode: "public-funding-snapshot",
+      collectionKeys: ["programs"],
+      requireCollection: true,
+      localQuery: true,
+      localPagination: "collection-length",
+      preserveSnapshotMetadata: true,
+      labelFieldsFromSchema: true,
+    },
+    get_public_funding_program: {
+      title: "Get public funding program",
+      description:
+        "Retrieve one public funding record by exact slug. The record preserves human-readable fields, source links, uncertainty, and any Last Verified value; Priority and Fit for Current Stage are SaaS Maker assessments, not program claims.",
+      inputSchema: { slug: fundingProgramSlug },
+      operation: "fundingProgram",
+      mode: "public-funding-record",
+      detail: true,
+    },
+    get_public_launchdesk_destination: {
+      title: "Get public Launchdesk destination",
+      description:
+        "Retrieve one public Launchdesk destination or research playbook by exact hostname. Preserve its grade, retrieved date, source links, explicit unknowns, and route conditions. This is the published catalog record, not an assurance of acceptance or results; full-catalog search is not provided.",
+      inputSchema: { domain: publicCatalogDomain },
+      operation: "launchdeskDestination",
+      mode: "public-launchdesk-record",
+      detail: true,
+    },
     search_public_products: {
       title: "Search public products",
       description: "Search privacy-checked public SaaS Maker product records.",
