@@ -951,6 +951,7 @@ test("Anime List proxies catalog and private viewing plan reads under the existi
   const viewingPlan = ["get_schedule_items", "get_schedule_timeline"];
   const readNames = ["get_manga_stats", "get_catalog_updates", ...viewingPlan];
   const publicRoute = HOSTED_ROUTES["/anime-list-public/mcp"]!;
+  assert.ok(publicRoute.kind === "native");
   for (const name of viewingPlan) assert.equal(publicRoute.allowedTools?.includes(name), false);
   const seen: Array<{ authorization: string | null; tool: string | undefined; url: string }> = [];
   const fetcher: typeof fetch = async (input, init) => {
