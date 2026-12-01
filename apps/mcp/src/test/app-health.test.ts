@@ -139,7 +139,7 @@ test("TechData request monitoring uses its own scope without a second batch", as
   };
   const techDataUrl = "https://mcp.highsignal.app/techdata/mcp";
   const cases = [
-    { url: techDataUrl, env: settings, scope: ["techdata-fixture-key", "mcp"] },
+    { url: techDataUrl, env: settings, scope: ["techdata-fixture-key", undefined] },
     { url: techDataUrl, env: { ...settings, APP_HEALTH_TECHDATA_ENVIRONMENT_ID: " " }, scope: ["gateway-fixture-key", "production"] },
     { url: techDataUrl, env: { ...settings, APP_HEALTH_TECHDATA_INGEST_KEY: " " }, scope: ["gateway-fixture-key", "production"] },
     { url: "https://mcp.highsignal.app/high-signal/mcp", env: settings, scope: ["gateway-fixture-key", "production"] },
@@ -343,8 +343,8 @@ test("successful TechData tools emit named App Health events while errors and QA
   assert.deepEqual(warnings, []);
   assert.equal(requestBatches.length, 1);
   assert.equal(requestBatches[0]?.authorization, "Bearer test-techdata-ingest-key");
-  const requestBatch = requestBatches[0]?.body as { environment: string; events: EventInput[] };
-  assert.equal(requestBatch.environment, "mcp");
+  const requestBatch = requestBatches[0]?.body as { events: EventInput[] };
+  assert.equal(Object.hasOwn(requestBatch, "environment"), false);
   assert.equal(requestBatch.events.length, 1);
   assert.equal(requestBatch.events[0]?.route, "/techdata/mcp");
   assert.doesNotMatch(JSON.stringify(requestBatch), /sample-query|food-result-id/u);
