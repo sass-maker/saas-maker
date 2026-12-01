@@ -111,7 +111,7 @@ async function nativeMcpResponse(
   }
   const publicTools = [
     "search_anime", "search_manga", "get_anime_detail", "get_manga_detail",
-    "get_anime_stats", "get_random_anime",
+    "get_anime_stats", "get_manga_stats", "get_catalog_updates", "get_random_anime",
   ];
   const personalTools = [
     "list_watchlist", "list_manga_watchlist", "list_watchlist_tags", "get_watchlist_enriched",
@@ -942,6 +942,54 @@ test("Anime List uses the exact delegated permissions for reads and mutations", 
     assert.equal((await handleHostedRequest(call(name), upstream, write)).status, 200, name);
   }
   assert.equal(calls, writes.length + 1);
+});
+
+test("Anime List proxies manga stats and catalog updates under the read grant", async () => {
+  const path = "/anime-list/mcp";
+  const route = HOSTED_ROUTES[path]!;
+  const seen: Array<{ authorization: string | null; tool: string | undefined; url: string }> = [];
+  const fetcher: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const message = await request.clone().json() as { params?: { name?: string } };
+    seen.push({ authorization: request.headers.get("authorization"), tool: message.params?.name, url: request.url });
+    return routeFetch(request);
+  };
+  const readGrant = authorizationFor(path);
+  const list = await handleHostedRequest(
+    requestFor(path, { jsonrpc: "2.0", id: 1, method: "tools/list" }), fetcher, readGrant,
+  );
+  assert.equal(list.status, 200);
+  const tools = ((await json(list)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
+  for (const name of ["get_manga_stats", "get_catalog_updates"]) {
+    const tool = tools.find((candidate) => candidate.name === name);
+    assert.ok(tool, `${name} should be listed under the read grant`);
+    assert.equal(tool.annotations?.readOnlyHint, true);
+    assert.equal(tool.annotations?.destructiveHint, false);
+    assert.deepEqual(route.toolScopes?.[name], ["anime-list.read"]);
+  }
+
+  for (const name of ["get_manga_stats", "get_catalog_updates"]) {
+    const response = await handleHostedRequest(
+      requestFor(path, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {} } }),
+      fetcher,
+      readGrant,
+    );
+    assert.equal(response.status, 200, name);
+    const payload = await json(response);
+    assert.equal(((payload.result as { structuredContent?: { tool?: string } }).structuredContent?.tool), name);
+    assert.equal(seen.at(-1)?.url, "https://anime.significanthobbies.com/api/mcp");
+    assert.equal(seen.at(-1)?.authorization, `Bearer ${upstreamToken(route)}`);
+  }
+
+  const callsBeforeUnauthorizedRead = seen.length;
+  const unauthorized = await handleHostedRequest(
+    requestFor(path, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_manga_stats", arguments: {} } }),
+    fetcher,
+    authorizationFor(path, { scopes: [] }),
+  );
+  assert.equal(unauthorized.status, 403);
+  assert.match(unauthorized.headers.get("www-authenticate") ?? "", /anime-list\.read/u);
+  assert.equal(seen.length, callsBeforeUnauthorizedRead, "unauthorized reads must be rejected before proxying");
 });
 
 test("disabling Anime List writes keeps signed-in reads, filters listings and rejects calls before forwarding", async () => {
