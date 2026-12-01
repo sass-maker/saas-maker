@@ -8,6 +8,7 @@ const techDataEventByTool = {
   compare_nomad_places: "nomad.comparison_succeeded",
   search_podcast_episodes: "podcasts.episodes_search_succeeded",
   get_podcast_episode: "podcasts.episode_lookup_succeeded",
+  get_podcast_collection_stats: "podcasts.collection_stats_read_succeeded",
   search_podcast_people: "podcasts.people_search_succeeded",
   get_podcast_person: "podcasts.person_lookup_succeeded",
   get_product_hunt_product: "product_hunt.published_product_lookup_succeeded",

@@ -741,6 +741,10 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/podcasts/episodes", { q: args.q, show: args.show, limit: args.limit, offset: args.offset }),
     },
+    podcastStats: {
+      baseUrl: techdataOrigin,
+      path: () => "/api/podcasts/stats",
+    },
     podcastEpisode: {
       baseUrl: techdataOrigin,
       path: (args) => `/api/podcasts/episodes/${encodeURIComponent(String(args.id))}`,
@@ -900,6 +904,12 @@ const techdata: AppDefinition = {
       inputSchema: { q: optionalQuery, show: slug.optional(), limit: commonLimitInput, offset: commonOffsetInput },
       operation: "podcastEpisodes", mode: "public-api", collectionKeys: ["sources"], nestedCollection: "data",
       requireCollection: true, preserveSourceEvidence: true,
+    },
+    get_podcast_collection_stats: {
+      title: "Get podcast collection statistics",
+      description: "Read published episode, speaker, claim, and reference counts plus the source's speaker-withholding policy. Counts describe High Signal Podcasts' published API, not total source-platform episodes.",
+      inputSchema: {},
+      operation: "podcastStats", mode: "public-api", detail: true, preserveSourceEvidence: true,
     },
     get_podcast_episode: {
       title: "Get public podcast episode",
