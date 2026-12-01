@@ -115,6 +115,7 @@ async function nativeMcpResponse(
   ];
   const personalTools = [
     "list_watchlist", "list_manga_watchlist", "list_watchlist_tags", "get_watchlist_enriched",
+    "get_schedule_items", "get_schedule_timeline",
   ];
   return Response.json({
     jsonrpc: "2.0",
@@ -944,9 +945,14 @@ test("Anime List uses the exact delegated permissions for reads and mutations", 
   assert.equal(calls, writes.length + 1);
 });
 
-test("Anime List proxies manga stats and catalog updates under the read grant", async () => {
+test("Anime List proxies catalog and private viewing plan reads under the existing read grant", async () => {
   const path = "/anime-list/mcp";
   const route = HOSTED_ROUTES[path]!;
+  const viewingPlan = ["get_schedule_items", "get_schedule_timeline"];
+  const readNames = ["get_manga_stats", "get_catalog_updates", ...viewingPlan];
+  const publicRoute = HOSTED_ROUTES["/anime-list-public/mcp"]!;
+  assert.ok(publicRoute.kind === "native");
+  for (const name of viewingPlan) assert.equal(publicRoute.allowedTools?.includes(name), false);
   const seen: Array<{ authorization: string | null; tool: string | undefined; url: string }> = [];
   const fetcher: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
@@ -960,7 +966,7 @@ test("Anime List proxies manga stats and catalog updates under the read grant", 
   );
   assert.equal(list.status, 200);
   const tools = ((await json(list)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
-  for (const name of ["get_manga_stats", "get_catalog_updates"]) {
+  for (const name of readNames) {
     const tool = tools.find((candidate) => candidate.name === name);
     assert.ok(tool, `${name} should be listed under the read grant`);
     assert.equal(tool.annotations?.readOnlyHint, true);
@@ -968,7 +974,7 @@ test("Anime List proxies manga stats and catalog updates under the read grant", 
     assert.deepEqual(route.toolScopes?.[name], ["anime-list.read"]);
   }
 
-  for (const name of ["get_manga_stats", "get_catalog_updates"]) {
+  for (const name of readNames) {
     const response = await handleHostedRequest(
       requestFor(path, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {} } }),
       fetcher,
@@ -982,13 +988,18 @@ test("Anime List proxies manga stats and catalog updates under the read grant", 
   }
 
   const callsBeforeUnauthorizedRead = seen.length;
-  const unauthorized = await handleHostedRequest(
-    requestFor(path, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_manga_stats", arguments: {} } }),
-    fetcher,
-    authorizationFor(path, { scopes: [] }),
-  );
-  assert.equal(unauthorized.status, 403);
-  assert.match(unauthorized.headers.get("www-authenticate") ?? "", /anime-list\.read/u);
+  for (const name of readNames) {
+    const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: {} } };
+    const missingScope = await handleHostedRequest(
+      requestFor(path, call),
+      fetcher,
+      authorizationFor(path, { scopes: [] }),
+    );
+    assert.equal(missingScope.status, 403, name);
+    assert.match(missingScope.headers.get("www-authenticate") ?? "", /anime-list\.read/u);
+    const anonymous = await handleHostedRequest(requestFor(path, call), fetcher);
+    assert.equal(anonymous.status, 401, name);
+  }
   assert.equal(seen.length, callsBeforeUnauthorizedRead, "unauthorized reads must be rejected before proxying");
 });
 

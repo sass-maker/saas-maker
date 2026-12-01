@@ -184,6 +184,8 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
       get_watchlist: ["anime-list.read"],
       get_watchlist_entry: ["anime-list.read"],
       get_watchlist_stats: ["anime-list.read"],
+      get_schedule_items: ["anime-list.read"],
+      get_schedule_timeline: ["anime-list.read"],
       list_library_tags: ["anime-list.read"],
       discover_titles: ["anime-list.read"],
       get_released_sequels: ["anime-list.read"],
