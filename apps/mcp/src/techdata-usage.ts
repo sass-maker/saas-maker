@@ -14,6 +14,7 @@ const techDataEventByTool = {
   get_product_hunt_product: "product_hunt.published_product_lookup_succeeded",
   browse_product_hunt_catalog: "product_hunt.catalog_browse_succeeded",
   search_food_products: "food.products_search_succeeded",
+  export_food_products: "food.products_export_succeeded",
   get_food_product: "food.product_lookup_succeeded",
   search_vegetarian_recipes: "food.recipes_search_succeeded",
   get_vegetarian_recipe: "food.recipe_lookup_succeeded",
