@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
+export const FREE_AI_ROUTING_STATUS_URL = "https://ai-gateway.sassmaker.com/v1/routing/status";
 export const FREE_AI_MODELS_URL = "https://ai-gateway.sassmaker.com/v1/models";
 export const FREE_AI_ROUTING_LEDGER_URL = "https://ai-gateway.sassmaker.com/v1/routing/ledger";
 export const MAX_MODEL_RESPONSE_BYTES = 1_000_000;
@@ -125,6 +126,30 @@ const routingLedgerSchema = z.object({
 });
 const routingLedgerOutput = resultBase.extend({ ledger: routingLedgerSchema });
 
+const routingStatusSchema = z.object({
+  ok: z.literal(true),
+  generated_at: z.string().datetime(),
+  summary: z.object({
+    fallback_ready: z.boolean(),
+    available_models: z.number().int().nonnegative(),
+    configured_models: z.number().int().nonnegative(),
+    top_provider: z.string().max(120).nullable(),
+  }),
+  fallback_order: z.array(z.object({
+    rank: z.number().int().positive(),
+    id: z.string().min(1).max(200),
+    provider: z.string().min(1).max(120),
+    model: z.string().min(1).max(240),
+    status: z.string().min(1).max(80),
+    success_rate: z.number().min(0).max(1),
+    headroom: z.number().nonnegative(),
+    avg_latency_ms: z.number().nonnegative(),
+    cooldown_until: z.number().nonnegative(),
+    reasons: z.array(z.string().max(240)).max(30),
+  })).max(200),
+});
+const routingStatusOutput = resultBase.extend({ routing: routingStatusSchema });
+
 async function readBoundedJson(response, maximumBytes = MAX_MODEL_RESPONSE_BYTES, label = "Free AI response") {
   if (!response.body) throw new Error("Free AI returned an empty response.");
   const reader = response.body.getReader();
@@ -167,6 +192,24 @@ export async function fetchModels(fetchImpl = fetch, now = () => new Date()) {
   return {
     rows,
     source: { service: "Free AI", url: FREE_AI_MODELS_URL, retrievedAt: now().toISOString() },
+  };
+}
+
+export async function fetchRoutingStatus(fetchImpl = fetch, now = () => new Date()) {
+  const response = await fetchImpl(FREE_AI_ROUTING_STATUS_URL, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Free AI routing status is unavailable (HTTP ${response.status}).`);
+  const routing = routingStatusSchema.parse(
+    await readBoundedJson(response, MAX_MODEL_RESPONSE_BYTES, "Free AI routing status"),
+  );
+  return {
+    routing,
+    source: { service: "Free AI", url: FREE_AI_ROUTING_STATUS_URL, retrievedAt: now().toISOString() },
   };
 }
 
@@ -221,7 +264,7 @@ function toolResponse(structuredContent) {
 export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() } = {}) {
   const server = new McpServer(
     { name: "fleet-free-ai-local-readonly", version: "0.1.0" },
-    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
+    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue, current routing status, and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
   );
 
   server.registerTool("list_free_ai_models", {
@@ -265,6 +308,20 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
   }, async ({ project_id, days }) => {
     const { source, ledger } = await fetchRoutingLedger(project_id, days, fetchImpl, now);
     return toolResponse(routingLedgerOutput.parse({ source, ledger }));
+  });
+
+  server.registerTool("get_free_ai_routing_status", {
+    title: "Get Free AI routing status",
+    description: "Read Free AI's current public fallback order and each model's reported status, latency, headroom, reasons, and cooldown. This GET calls no model and uses no provider quota. Status is reported by the source at its generation time.",
+    inputSchema: {},
+    outputSchema: routingStatusOutput,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async () => {
+    const result = routingStatusOutput.parse(await fetchRoutingStatus(fetchImpl, now));
+    return {
+      content: [{ type: "text", text: "Retrieved Free AI's current public routing status." }],
+      structuredContent: result,
+    };
   });
 
   return server;

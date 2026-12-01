@@ -24,7 +24,7 @@ try {
   await client.connect(transport);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name), [
-    "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger",
+    "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger", "get_free_ai_routing_status",
   ]);
   const listed = await client.callTool({ name: "list_free_ai_models", arguments: { limit: 5 } });
   assert.equal(listed.isError, undefined);
@@ -36,6 +36,10 @@ try {
   const detail = await client.callTool({ name: "get_free_ai_model", arguments: { id } });
   assert.equal(detail.isError, undefined);
   assert.equal(detail.structuredContent.item.id, id);
+  const routingStatus = await client.callTool({ name: "get_free_ai_routing_status", arguments: {} });
+  assert.equal(routingStatus.isError, undefined);
+  assert.equal(routingStatus.structuredContent.source.url, "https://ai-gateway.sassmaker.com/v1/routing/status");
+  assert.ok(Array.isArray(routingStatus.structuredContent.routing.fallback_order));
   const ledgers = [];
   for (const project_id of ["meme-lab", "knowledge-base"]) {
     const response = await client.callTool({
@@ -63,6 +67,10 @@ try {
     modelCatalogue: { listCount: result.items.length, total: result.total, exactLookup: id,
       source: result.source.url, retrievedAt: result.source.retrievedAt },
     routingLedgers: ledgers,
+    routingStatus: {
+      fallbackCount: routingStatus.structuredContent.routing.fallback_order.length,
+      generatedAt: routingStatus.structuredContent.routing.generated_at,
+    },
   }));
 } finally {
   await client.close();

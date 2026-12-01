@@ -8,8 +8,10 @@ import {
   createFreeAiServer,
   fetchModels,
   fetchRoutingLedger,
+  fetchRoutingStatus,
   FREE_AI_MODELS_URL,
   FREE_AI_ROUTING_LEDGER_URL,
+  FREE_AI_ROUTING_STATUS_URL,
 } from "../index.mjs";
 
 const model = (overrides = {}) => ({
@@ -109,6 +111,39 @@ test("local MCP tools filter and page a fetched snapshot and use exact IDs", asy
 test("malformed public catalogue records fail closed", async () => {
   await assert.rejects(() => fetchModels(async () => Response.json({ data: [{ id: "incomplete" }] })), /Invalid input/u);
   await assert.rejects(() => fetchModels(async () => Response.json({ error: "unavailable" }, { status: 503 })), /HTTP 503/u);
+});
+
+test("routing status is anonymous and preserves the reported fallback order", async () => {
+  const summary = { fallback_ready: true, available_models: 1, configured_models: 2, top_provider: "groq" };
+  const row = {
+    rank: 1, id: "chat-one", provider: "groq", model: "model-one", status: "available",
+    success_rate: 1, headroom: 0.9, avg_latency_ms: 120, cooldown_until: 0, reasons: [],
+  };
+  const routing = { ok: true, generated_at: "2026-12-01T09:00:00.000Z", summary, fallback_order: [row] };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createFreeAiServer({ fetchImpl: async (url, init) => {
+    assert.equal(url, FREE_AI_ROUTING_STATUS_URL);
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.equal(new Headers(init.headers).has("authorization"), false);
+    return Response.json({ ...routing, fallback_order: [{ ...row, daily_used: 17 }] });
+  } });
+  const client = new Client({ name: "free-ai-routing-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const result = await client.callTool({ name: "get_free_ai_routing_status", arguments: {} });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(result.structuredContent.routing, routing);
+    assert.equal(result.structuredContent.source.url, FREE_AI_ROUTING_STATUS_URL);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+  await assert.rejects(
+    () => fetchRoutingStatus(async () => Response.json({ ok: true })),
+    /Invalid input/u,
+  );
 });
 
 test("routing ledger is fixed-origin, explicitly project-scoped, bounded, and preserves empty cohorts", async () => {
