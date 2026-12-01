@@ -490,6 +490,14 @@ const starboard: AppDefinition = {
       path: (a) =>
         queryPath(`/api/repos/${encodeURIComponent(String(a.id))}`, { catalogOnly: 1 }),
     },
+    relatedRepositories: {
+      path: (a) =>
+        queryPath(`/api/repos/${encodeURIComponent(String(a.id))}/similar`, {
+          catalogOnly: 1,
+          scope: "global",
+          limit: a.limit,
+        }),
+    },
     preview: { path: (a) => queryPath("/api/project-preview", { repository: a.url }) },
     catalogUpdates: { path: (a) => queryPath("/api/catalog-updates", { limit: a.limit }) },
     tools: {
@@ -521,6 +529,20 @@ const starboard: AppDefinition = {
       operation: "repository",
       mode: "public-api",
       detail: true,
+    },
+    get_related_repositories: {
+      title: "Find related public repositories",
+      description:
+        "Find published Starboard repositories related to a public catalog ID. Returns the selected ranking method. Metadata-based results have no semantic similarity score.",
+      inputSchema: {
+        id: z.number().int().positive(),
+        limit: z.number().int().min(1).max(30).default(10),
+      },
+      operation: "relatedRepositories",
+      mode: "public-api",
+      detail: true,
+      collectionKeys: ["similar"],
+      requireCollection: true,
     },
     preview_project: {
       title: "Preview public project",

@@ -40,6 +40,36 @@ test("Starboard repository search filters unmatched upstream fallbacks locally",
   assert.equal(APP_DEFINITIONS.starboard.tools.search_repositories?.localQuery, true);
 });
 
+test("Starboard MCP requests catalog-only related repositories and preserves ranking provenance", async () => {
+  const sourceUrl = "https://starboard.codevetter.com/api/repos/123/similar?catalogOnly=1&scope=global&limit=3";
+  const related = {
+    reason: "metadata_fallback",
+    similar: [{ id: 456, full_name: "example/related", similarity: null }],
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("starboard", async (input, init) => {
+    assert.equal(String(input), sourceUrl);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json(related);
+  });
+  const client = new Client({ name: "related-catalog-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "get_related_repositories";
+    const { tools } = await client.listTools();
+    assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+    const result = await client.callTool({ name, arguments: { id: 123, limit: 3 } });
+    const payload = toolResultSchema.parse(result.structuredContent);
+    assert.equal(payload.ok, true);
+    assert.deepEqual(payload.item, related);
+    assert.deepEqual(payload.provenance, [{ label: "Starboard", url: sourceUrl }]);
+    assert.equal(APP_DEFINITIONS.starboard.tools[name]!.inputSchema.limit!.safeParse(31).success, false);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Starboard catalog updates preserve public links, catalog dates, and refresh summary", async () => {
   const sourceUrl = "https://starboard.codevetter.com/api/catalog-updates?limit=3";
   const catalogUpdates = {
