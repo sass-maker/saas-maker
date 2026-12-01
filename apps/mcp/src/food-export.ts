@@ -1,37 +1,13 @@
 import { MAX_TEXT_LENGTH, type ToolResult } from "./contracts.js";
 import { ConnectionError } from "./errors.js";
 import { asRecord } from "./sanitize.js";
+import { toCSV, toJSON, type ExportColumn } from "./tabular-export.js";
 
 const FOOD_SOURCE = "https://food.significanthobbies.com";
 const FOOD_SOURCE_NOTE =
   "This page export preserves the displayed nutrition verification status, measurement basis, and unknown values. Observation dates and per-record source evidence are available from get_food_product and are not included here. The Food catalog publication date is not a collection date.";
 
 type FoodRecord = Record<string, unknown>;
-type ExportColumn<T> = { id: string; value: (row: T) => unknown };
-
-function csvCell(value: unknown): string {
-  if (value == null) return "";
-  const text = value instanceof Date ? value.toISOString() : typeof value === "object" ? JSON.stringify(value) : String(value);
-  const numericCell = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(text);
-  const spreadsheetFormula = /^[\s\p{Cc}\p{Cf}]*[=+\-@]/u.test(text);
-  const safe = spreadsheetFormula && !numericCell ? `'${text}` : text;
-  return /[",\n\r]/u.test(safe) ? `"${safe.replace(/"/gu, '""')}"` : safe;
-}
-
-// Keep the public Food export aligned with the UI library's `lib/export.ts` serializer.
-function toCSV<T>(rows: T[], columns: ExportColumn<T>[]): string {
-  const head = columns.map((column) => csvCell(column.id)).join(",");
-  const body = rows.map((row) => columns.map((column) => csvCell(column.value(row))).join(","));
-  return [head, ...body].join("\r\n") + "\r\n";
-}
-
-function toJSON<T>(rows: T[], columns: ExportColumn<T>[], meta: Record<string, unknown>): string {
-  const exportedRows = rows.map((row) => Object.fromEntries(
-    columns.map((column) => [column.id, column.value(row) ?? null]),
-  ));
-  return `${JSON.stringify({ meta, rows: exportedRows }, null, 2)}\n`;
-}
-
 function recordValue(value: unknown): FoodRecord | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as FoodRecord

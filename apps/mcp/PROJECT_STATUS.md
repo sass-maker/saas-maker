@@ -110,6 +110,9 @@ not establish authenticated-owner acceptance for every connection.
   zero returned requests and `coverage: "empty"` do not establish service
   health or traffic outside those windows. The gateway package check passes.
 
+- 2026-12-01 — TechData adds CSV and JSON export for filtered podcast episodes,
+  verified speakers, and the source's bounded claim search window. Exports
+  retain publisher provenance and verified speaker attribution.
 - 2026-11-30 — TechData's existing anonymous connection adds public reading
   paths, cited works and author rankings. The daily monitor exercises Food,
   Product Hunt's published lookup, Nomad Atlas, Podcasts and Research Papers
