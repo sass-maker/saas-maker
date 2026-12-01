@@ -121,7 +121,8 @@ export async function monitorAppHealthRequest(
   const route = appHealthRoute(request);
   if (!route) return handle(stages);
   const url = new URL(request.url);
-  const isMcp = Object.hasOwn(HOSTED_ROUTES, url.pathname) && Boolean(hostedRoute(url.pathname, url.hostname));
+  const mcpRoute = Object.hasOwn(HOSTED_ROUTES, url.pathname) ? hostedRoute(url.pathname, url.hostname) : undefined;
+  const isMcp = Boolean(mcpRoute);
 
   const started = performance.now();
   let status = 500;
@@ -155,7 +156,17 @@ export async function monitorAppHealthRequest(
         });
         ctx?.waitUntil(usageDelivery);
       }
-      const client = makeClient(env);
+      const techDataKey = mcpRoute?.id === "techdata" && env.APP_HEALTH_TECHDATA_ENVIRONMENT_ID?.trim()
+        ? env.APP_HEALTH_TECHDATA_INGEST_KEY?.trim()
+        : undefined;
+      let monitoringEnv = env;
+      if (techDataKey) {
+        monitoringEnv = { ...env, APP_HEALTH_INGEST_KEY: techDataKey };
+        // The scoped key identifies the environment independently of its display name.
+        // Leaving the name out also makes App Health reject a product-wide key.
+        delete monitoringEnv.APP_HEALTH_ENVIRONMENT;
+      }
+      const client = makeClient(monitoringEnv);
       if (client) {
         client.record({
           method: request.method,

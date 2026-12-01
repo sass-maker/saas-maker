@@ -128,6 +128,46 @@ test("monitor records an allowlisted route without request values", async () => 
   assert.equal(logs[0]?.input?.props?.cold, 1);
 });
 
+test("TechData request monitoring uses its own scope without a second batch", async () => {
+  const settings = {
+    ...baseEnv,
+    APP_HEALTH_INGEST_KEY: "gateway-fixture-key",
+    APP_HEALTH_ENVIRONMENT: "production",
+    APP_HEALTH_TECHDATA_INGEST_KEY: "techdata-fixture-key",
+    APP_HEALTH_TECHDATA_ENVIRONMENT_ID: "techdata-mcp-fixture",
+    APP_HEALTH_STAGE_SAMPLE_RATE: "0",
+  };
+  const techDataUrl = "https://mcp.highsignal.app/techdata/mcp";
+  const cases = [
+    { url: techDataUrl, env: settings, scope: ["techdata-fixture-key", undefined] },
+    { url: techDataUrl, env: { ...settings, APP_HEALTH_TECHDATA_ENVIRONMENT_ID: " " }, scope: ["gateway-fixture-key", "production"] },
+    { url: techDataUrl, env: { ...settings, APP_HEALTH_TECHDATA_INGEST_KEY: " " }, scope: ["gateway-fixture-key", "production"] },
+    { url: "https://mcp.highsignal.app/high-signal/mcp", env: settings, scope: ["gateway-fixture-key", "production"] },
+    { url: "https://wrong.example/techdata/mcp", env: settings, scope: null },
+  ];
+  for (const { url, env, scope } of cases) {
+    const spy = clientSpy();
+    const destinations: Array<readonly unknown[]> = [];
+    const waits: Promise<unknown>[] = [];
+    const response = await monitorAppHealthRequest(
+      new Request(url, { method: "POST" }),
+      env,
+      { waitUntil: (promise) => waits.push(promise) },
+      async () => new Response("fixture response", { status: 202 }),
+      (selected) => {
+        destinations.push([selected.APP_HEALTH_INGEST_KEY, selected.APP_HEALTH_ENVIRONMENT]);
+        return spy.client;
+      },
+    );
+    await Promise.all(waits);
+    assert.equal(response.status, 202);
+    assert.equal(await response.text(), "fixture response");
+    assert.deepEqual(destinations, scope ? [scope] : []);
+    assert.equal(spy.events.length, scope ? 1 : 0);
+    assert.equal(spy.flushes, scope ? 1 : 0);
+  }
+});
+
 test("stage log has only bounded schema props and shares the record flush", async () => {
   const spy = clientSpy();
   const waits: Promise<unknown>[] = [];
@@ -230,6 +270,7 @@ test("worker measures OAuth and upstream only when they run and excludes other r
 
 test("successful TechData tools emit named App Health events while errors and QA calls do not", async (t) => {
   const productBatches: unknown[] = [];
+  const requestBatches: Array<{ authorization: string | null; body: unknown }> = [];
   const warnings: unknown[][] = [];
   t.mock.method(console, "warn", (...args: unknown[]) => { warnings.push(args); });
   const upstream = t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -242,6 +283,12 @@ test("successful TechData tools emit named App Health events while errors and QA
         if (productBatches.length === 3) return new Response(null, { status: 503 });
         if (productBatches.length === 4) throw new Error("synthetic credential-bearing transport error");
         return Response.json({ accepted: productBatches.length === 2 ? 0 : 1, duplicates: 0 }, { status: 202 });
+      }
+      if (url.pathname === "/v1/ingest") {
+        requestBatches.push({
+          authorization: new Headers(init?.headers).get("Authorization"),
+          body: JSON.parse(String(init?.body)),
+        });
       }
       return Response.json({ accepted: 1 }, { status: 202 });
     }
@@ -294,6 +341,13 @@ test("successful TechData tools emit named App Health events while errors and QA
   assert.equal(await callTool("sample-query", false), true);
   await Promise.all(waits);
   assert.deepEqual(warnings, []);
+  assert.equal(requestBatches.length, 1);
+  assert.equal(requestBatches[0]?.authorization, "Bearer test-techdata-ingest-key");
+  const requestBatch = requestBatches[0]?.body as { events: EventInput[] };
+  assert.equal(Object.hasOwn(requestBatch, "environment"), false);
+  assert.equal(requestBatch.events.length, 1);
+  assert.equal(requestBatch.events[0]?.route, "/techdata/mcp");
+  assert.doesNotMatch(JSON.stringify(requestBatch), /sample-query|food-result-id/u);
   assert.equal(await callTool("same-query-from-monitor", true), true);
   assert.equal(await callTool("generic-gateway-key-only", false, {}), true);
   assert.equal(await callTool("missing-product-environment", false, {

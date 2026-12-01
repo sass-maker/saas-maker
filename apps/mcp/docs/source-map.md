@@ -23,8 +23,10 @@ TechData's public discovery and lookup tools emit first-party App Health usage e
 reads. The event contains a fixed operation name and route, a timestamp, and random
 delivery identifiers. Queries, source records, and caller identity are excluded.
 These server events use a TechData-scoped `APP_HEALTH_TECHDATA_INGEST_KEY` and the
-matching `APP_HEALTH_TECHDATA_ENVIRONMENT_ID`. Delivery is disabled until both
-are configured.
+matching `APP_HEALTH_TECHDATA_ENVIRONMENT_ID`. Use a private key scoped to that
+environment. When both settings are configured, App Health resolves request monitoring
+from that key's own environment scope and receives one request batch. A product-wide
+key cannot accept these batches because they omit the environment name.
 The monitor declares its requests with `X-Fleet-QA: 1`, which omits those calls from
 product-event reporting. Clients can opt out with the same header, so counts are
 observed successful calls. Delivery runs outside the tool response and reports
