@@ -26,6 +26,84 @@ test("large nested research rows stay intact when compact JSON fits", () => {
   assert.deepEqual(JSON.parse(page.content).rows, rows);
 });
 
+test("High Signal discovers public editions and pages only the requested edition section", async () => {
+  const requests: string[] = [];
+  const brief = {
+    editionDate: "2026-12-01", region: "europe", timeZone: "Asia/Kolkata", publishStatus: "published",
+    categoryStates: { stocks: { status: "ready" } },
+    news: Array.from({ length: 53 }, (_, i) => ({
+      id: `story-${i}`, source_references: [{ url: "https://example.test/evidence" }],
+    })),
+    stocks: [{ id: "signal-one" }],
+    readerEdition: {
+      news: [{ story: { id: "editorial-story" }, related: [{ id: "related-story" }] }],
+      signals: [{ id: "selected-signal" }],
+      ideas: [],
+      trends: [],
+    },
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("high-signal", async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://api.highsignal.app");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    assert.equal(new Headers(init?.headers).has("cookie"), false);
+    requests.push(url.pathname + url.search);
+    if (url.pathname === "/brief/dates") {
+      return Response.json({ dates: [{ date: "2026-12-01" }, { date: "2026-11-30" }] });
+    }
+    if (url.searchParams.get("date") === "2026-10-01") {
+      return Response.json({ error: "history_verification_required" }, { status: 403 });
+    }
+    return Response.json(brief);
+  });
+  const client = new Client({ name: "high-signal-brief-editions", version: "1" });
+  await Promise.all([client.connect(clientTransport), server.connect(serverTransport)]);
+  try {
+    const call = async (name: string, args: Record<string, unknown>) =>
+      toolResultSchema.parse((await client.callTool({ name, arguments: args })).structuredContent);
+    const editions = await call("list_public_brief_dates", { limit: 1 });
+    assert.deepEqual(editions.items, [{ date: "2026-12-01" }]);
+    assert.equal(editions.total, 2);
+    assert.equal(editions.nextOffset, 1);
+    const exact = await call("get_daily_brief", { region: "europe", date: "2026-12-01" });
+    assert.equal(exact.item?.editionDate, "2026-12-01");
+    assert.equal(exact.item?.region, "europe");
+    const picked = await call("browse_daily_brief_section", { section: "news", region: "europe", date: "2026-12-01" });
+    assert.deepEqual(picked.items, brief.readerEdition.news);
+    assert.equal(picked.total, 1);
+    const full = await call("browse_daily_brief_section", { section: "news", view: "full", region: "europe", date: "2026-12-01", offset: 50, limit: 2 });
+    assert.deepEqual(full.items, brief.news.slice(50, 52));
+    assert.equal(full.nextOffset, 52);
+    assert.equal(full.total, 53);
+    const signals = await call("browse_daily_brief_section", { section: "signals", view: "full", region: "europe" });
+    assert.deepEqual(signals.items, brief.stocks);
+    assert.deepEqual(signals.sourceEvidence?.brief, {
+      editionDate: "2026-12-01", region: "europe", timeZone: "Asia/Kolkata", publishStatus: "published",
+      categoryState: { status: "ready" }, section: "signals", view: "full",
+    });
+
+    const protectedResult = await call("browse_daily_brief_section", { section: "news", date: "2026-10-01" });
+    assert.equal(protectedResult.error?.code, "unauthorized");
+    const wrongEdition = await call("get_daily_brief", { date: "2026-12-02" });
+    assert.equal(wrongEdition.error?.code, "invalid_upstream_response");
+    const invalidDate = await client.callTool({ name: "get_daily_brief", arguments: { date: "2026-11-31" } });
+    assert.equal(invalidDate.isError, true);
+    assert.deepEqual(requests, [
+      "/brief/dates",
+      "/brief/daily?region=europe&date=2026-12-01",
+      "/brief/daily?region=europe&date=2026-12-01",
+      "/brief/daily?region=europe&date=2026-12-01",
+      "/brief/daily?region=europe",
+      "/brief/daily?date=2026-10-01",
+      "/brief/daily?date=2026-12-02",
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData research exports apply workbench filters and keep row attribution", async () => {
   const provenance = {
     source: "Research Papers", sourceUrl: "https://papers.highsignal.app", via: "public export",
@@ -774,7 +852,9 @@ test("SaaS Maker funding and Launchdesk detail use separate exact public records
 test("High Signal preserves installed tool names and exposes source browsing", () => {
   const app = APP_DEFINITIONS["high-signal"];
   assert.deepEqual(Object.keys(app.tools), [
-    "get_daily_brief", "list_news", "get_news", "search_signals", "get_signal",
+    "get_daily_brief",
+    "list_public_brief_dates",
+    "browse_daily_brief_section", "list_news", "get_news", "search_signals", "get_signal",
     "get_track_record", "get_daily_signals", "get_signal_evidence", "get_entity",
     "get_source_coverage", "browse_source",
   ]);
