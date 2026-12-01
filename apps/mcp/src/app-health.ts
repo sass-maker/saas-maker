@@ -159,11 +159,14 @@ export async function monitorAppHealthRequest(
       const techDataKey = mcpRoute?.id === "techdata" && env.APP_HEALTH_TECHDATA_ENVIRONMENT_ID?.trim()
         ? env.APP_HEALTH_TECHDATA_INGEST_KEY?.trim()
         : undefined;
-      // The scoped key identifies the environment independently of its display name.
-      // Leaving the name out also makes App Health reject a product-wide key.
-      const client = makeClient(techDataKey
-        ? { ...env, APP_HEALTH_INGEST_KEY: techDataKey, APP_HEALTH_ENVIRONMENT: undefined }
-        : env);
+      let monitoringEnv = env;
+      if (techDataKey) {
+        monitoringEnv = { ...env, APP_HEALTH_INGEST_KEY: techDataKey };
+        // The scoped key identifies the environment independently of its display name.
+        // Leaving the name out also makes App Health reject a product-wide key.
+        delete monitoringEnv.APP_HEALTH_ENVIRONMENT;
+      }
+      const client = makeClient(monitoringEnv);
       if (client) {
         client.record({
           method: request.method,
