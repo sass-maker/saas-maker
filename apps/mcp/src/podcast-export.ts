@@ -53,7 +53,7 @@ export function buildPodcastExport(options: {
   args: Row;
   sourceUrl: string;
   generatedAt: string;
-}): Pick<ToolResult, "item" | "total" | "nextOffset" | "hasMore"> {
+}): Pick<ToolResult, "item" | "total" | "nextOffset" | "hasMore" | "truncated"> {
   const { dataset, payload, args, sourceUrl, generatedAt } = options;
   const { key, id, columns: exportColumns } = datasets[dataset];
   const envelope = record(payload);
@@ -104,23 +104,31 @@ export function buildPodcastExport(options: {
     rowCount: rows.length,
     ...(isClaimWindow ? { availableInSearchWindow: total, searchWindowLimit: MAX_COLLECTION_LIMIT } : { total }),
   };
-  const content = format === "csv" ? toCSV(rows, exportColumns) : toJSON(rows, exportColumns, meta);
-  if (content.length > MAX_TEXT_LENGTH) {
-    throw new ConnectionError("invalid_upstream_response", "Podcast export exceeds the 20,000-character tool text bound. Reduce limit.");
+  const render = (page: Row[]) => format === "csv" ? toCSV(page, exportColumns) : toJSON(page, exportColumns, meta);
+  let page = rows;
+  let content = render(page);
+  while (content.length > MAX_TEXT_LENGTH && page.length > 1) {
+    page = page.slice(0, Math.ceil(page.length / 2));
+    meta.rowCount = page.length;
+    content = render(page);
   }
-  const nextOffset = offset + rows.length;
+  if (content.length > MAX_TEXT_LENGTH) {
+    throw new ConnectionError("invalid_upstream_response", "A single podcast record exceeds the tool text bound.");
+  }
+  const nextOffset = offset + page.length;
   const hasMore = nextOffset < total;
   return {
     item: asRecord({
       format,
       filename: `podcast-${dataset}-offset-${offset}-${generatedAt.slice(0, 10)}.${format}`,
       offset,
-      rowCount: rows.length,
+      rowCount: page.length,
       content,
       ...(format === "csv" ? { meta } : {}),
     }),
     ...(isClaimWindow ? {} : { total }),
     nextOffset: hasMore ? nextOffset : null,
     hasMore,
+    truncated: page.length < rows.length,
   };
 }

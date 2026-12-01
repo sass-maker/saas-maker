@@ -9,7 +9,7 @@ function csvCell(value: unknown): string {
   return /[",\n\r]/u.test(safe) ? `"${safe.replace(/"/gu, '""')}"` : safe;
 }
 
-// Keep the public Food export aligned with the UI library's `lib/export.ts` serializer.
+// Keep public data exports aligned with the UI library's `lib/export.ts` serializer.
 export function toCSV<T>(rows: T[], columns: ExportColumn<T>[]): string {
   const head = columns.map((column) => csvCell(column.id)).join(",");
   const body = rows.map((row) => columns.map((column) => csvCell(column.value(row))).join(","));

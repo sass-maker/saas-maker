@@ -35,6 +35,8 @@ test("TechData podcast exports preserve filters, bounded claim windows, and veri
       data = { total: 3, sources: [{ id: "e2", title: "=title", publishedAt: "2026-11-28", sourceUrl: "https://example.test/episode" }] };
     } else if (url.pathname.endsWith("/people")) {
       data = { total: 1, people: [{ slug: "speaker", name: "Public Name", org: "Research Lab", claimCount: 2, sourceCount: 1 }] };
+    } else if (url.searchParams.get("q") === "long") {
+      data = { claims: ["long-1", "long-2"].map((id) => ({ id, assertion: "public ".repeat(1800) })) };
     } else {
       data = {
         claims: [
@@ -76,12 +78,25 @@ test("TechData podcast exports preserve filters, bounded claim windows, and veri
     assert.match(String(second.item?.content), /Public Name,speaker,verified_speaker/u);
     const absent = await call("export_podcast_claims", { type: "observation", offset: 2 });
     assert.equal(absent.error?.code, "not_found");
+
+    const bounded = await call("export_podcast_claims", { q: "long", limit: 2, format: "json" });
+    assert.equal(bounded.truncated, true);
+    assert.equal(bounded.nextOffset, 1);
+    const boundedContent = JSON.parse(String(bounded.item?.content));
+    assert.equal(boundedContent.meta.rowCount, 1);
+    assert.deepEqual(boundedContent.rows.map((row: { id: string }) => row.id), ["long-1"]);
+    const resumed = await call("export_podcast_claims", { q: "long", limit: 2, offset: 1, format: "json" });
+    assert.equal(resumed.nextOffset, null);
+    assert.deepEqual(JSON.parse(String(resumed.item?.content)).rows.map((row: { id: string }) => row.id), ["long-2"]);
+
     assert.deepEqual(checkedRequests, [
       "/api/podcasts/episodes?show=demo&limit=1&offset=1",
       "/api/podcasts/people?q=lab&limit=20&offset=0",
       "/api/podcasts/claims?type=observation",
       "/api/podcasts/claims?type=observation",
       "/api/podcasts/claims?type=observation",
+      "/api/podcasts/claims?q=long",
+      "/api/podcasts/claims?q=long",
     ]);
   } finally {
     await client.close();
