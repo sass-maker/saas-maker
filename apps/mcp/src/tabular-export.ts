@@ -1,3 +1,6 @@
+import { MAX_TEXT_LENGTH } from "./contracts.js";
+import { ConnectionError } from "./errors.js";
+
 export type ExportColumn<T> = { id: string; value: (row: T) => unknown };
 
 function csvCell(value: unknown): string {
@@ -16,9 +19,29 @@ export function toCSV<T>(rows: T[], columns: ExportColumn<T>[]): string {
   return [head, ...body].join("\r\n") + "\r\n";
 }
 
-export function toJSON<T>(rows: T[], columns: ExportColumn<T>[], meta: Record<string, unknown>): string {
+export function toJSON<T>(rows: T[], columns: ExportColumn<T>[], meta: Record<string, unknown>, space = 2): string {
   const exportedRows = rows.map((row) => Object.fromEntries(
     columns.map((column) => [column.id, column.value(row) ?? null]),
   ));
-  return `${JSON.stringify({ meta, rows: exportedRows }, null, 2)}\n`;
+  return `${JSON.stringify({ meta, rows: exportedRows }, null, space)}\n`;
+}
+
+
+export function renderTabularPage<T>(
+  rows: T[], columns: ExportColumn<T>[], format: "csv" | "json", meta: Record<string, unknown>,
+): { content: string; rowCount: number } {
+  let rowCount = rows.length;
+  for (;;) {
+    const page = rows.slice(0, rowCount);
+    const content = format === "csv" ? toCSV(page, columns) : toJSON(page, columns, { ...meta, rowCount });
+    if (content.length <= MAX_TEXT_LENGTH) return { content, rowCount };
+    if (rowCount <= 1) {
+      if (format === "json") {
+        const compact = toJSON(page, columns, { ...meta, rowCount }, 0);
+        if (compact.length <= MAX_TEXT_LENGTH) return { content: compact, rowCount };
+      }
+      throw new ConnectionError("invalid_upstream_response", "A single export record exceeds the tool text bound.");
+    }
+    rowCount = Math.ceil(rowCount / 2);
+  }
 }

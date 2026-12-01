@@ -11,6 +11,7 @@ import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./san
 import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
+import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
 export type AppId =
   | "starboard"
@@ -53,6 +54,7 @@ export interface ToolDefinition {
   boundedSourceCollection?: boolean;
   foodProductExport?: boolean;
   podcastExport?: PodcastExport;
+  researchExport?: ResearchExport;
 }
 
 export interface AppDefinition {
@@ -364,6 +366,13 @@ export function normalizeToolResult(options: {
   const collectionPayload = tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
   if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
+  }
+
+  if (tool.researchExport) {
+    return {
+      ...base,
+      ...buildResearchExport({ dataset: tool.researchExport, payload, args, sourceUrl, generatedAt: base.generatedAt }),
+    };
   }
 
   if (tool.podcastExport) {
@@ -841,11 +850,15 @@ const podcastClaimFilters = {
   from: z.string().date().optional(), to: z.string().date().optional(),
 };
 
-const podcastExportFormat = {
+const tabularExportFormat = {
   format: z.enum(["csv", "json"]).default("csv"),
   limit: z.number().int().min(1).max(MAX_COLLECTION_LIMIT).default(20),
   offset: commonOffsetInput,
 };
+
+const researchFacet = z.array(boundedText).max(8).optional();
+const researchSort = <T extends readonly [string, ...string[]]>(fields: T) =>
+  z.templateLiteral([z.enum(fields), ":", z.enum(["asc", "desc"])]).optional();
 
 const techdata: AppDefinition = {
   id: "techdata",
@@ -919,6 +932,10 @@ const techdata: AppDefinition = {
         venue: args.venue, decision: args.decision, topic: args.topic, sort: args.sort,
         limit: args.limit, offset: args.offset,
       }),
+    },
+    paperExport: {
+      baseUrl: techdataOrigin,
+      path: researchPaperExportPath,
     },
     paperRankings: {
       baseUrl: "https://papers.highsignal.app",
@@ -1187,6 +1204,47 @@ const techdata: AppDefinition = {
       operation: "papers", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
       requireCollection: true, preserveSourceEvidence: true,
     },
+    export_public_papers: {
+      title: "Export filtered public papers",
+      description: "Export a CSV or JSON slice of the public Research Papers table. Select up to eight values for each facet and use a year range such as 2020..2024. Pass nextOffset to continue.",
+      inputSchema: {
+        ...tabularExportFormat, q: optionalQuery, category: researchFacet, venue: researchFacet,
+        decision: researchFacet, topic: researchFacet,
+        list: z.array(z.enum(["top_papers", "hot", "sleepers", "review_top_papers"])).max(4).optional(),
+        year: z.string().regex(/^(?:\d{4}\.\.(?:\d{4})?|\.\.\d{4})$/u).optional(),
+        sort: paperSort.optional(),
+      },
+      operation: "paperExport", mode: "public-api", preserveSourceEvidence: true, researchExport: "papers",
+    },
+    export_paper_reading_paths: {
+      title: "Export public reading paths",
+      description: "Export filtered public reading paths as CSV or JSON. Include ordered readings, source links, and the published attribution status.",
+      inputSchema: {
+        ...tabularExportFormat, q: optionalQuery, difficulty: researchFacet, status: researchFacet,
+        tag: researchFacet, track: researchFacet,
+        sort: researchSort(["title", "difficulty", "status", "readings", "estimate"]),
+      },
+      operation: "paperPaths", mode: "public-api", preserveSourceEvidence: true, researchExport: "paths",
+    },
+    export_top_cited_works: {
+      title: "Export published cited works",
+      description: "Export filtered cited works as CSV or JSON with their distinct global and in-corpus counts. The source listing is the published sample.",
+      inputSchema: {
+        ...tabularExportFormat, q: optionalQuery, topic: researchFacet,
+        year: z.array(z.string().regex(/^\d{4}$/u)).max(8).optional(),
+        sort: researchSort(["title", "publication_year", "global_citations", "in_corpus_citations", "primary_topic"]),
+      },
+      operation: "citedWorks", mode: "public-api", preserveSourceEvidence: true, researchExport: "cited-works",
+    },
+    export_top_research_authors: {
+      title: "Export published research authors",
+      description: "Export filtered author rankings as CSV or JSON. Filter by listed arXiv paper IDs and preserve the published counts and sample membership.",
+      inputSchema: {
+        ...tabularExportFormat, q: optionalQuery, paper: researchFacet,
+        sort: researchSort(["author", "n_papers", "sum_citations", "sum_pr"]),
+      },
+      operation: "researchAuthors", mode: "public-api", preserveSourceEvidence: true, researchExport: "authors",
+    },
     list_ranked_public_papers: {
       title: "List published paper rankings",
       description: "Read the original Research Papers hot or sleeper ranking in published order. Optionally filter by paper source before paginating. Each response links to the exact public export.",
@@ -1246,19 +1304,19 @@ const techdata: AppDefinition = {
     export_podcast_episodes: {
       title: "Export public podcast episodes",
       description: "Export a page of episodes with published claims as CSV or JSON, in source order. Filter by words or publisher slug. Source URLs and publication dates are retained.",
-      inputSchema: { ...podcastExportFormat, q: optionalQuery, show: slug.optional() },
+      inputSchema: { ...tabularExportFormat, q: optionalQuery, show: slug.optional() },
       operation: "podcastEpisodes", mode: "public-api", preserveSourceEvidence: true, podcastExport: "episodes",
     },
     export_podcast_speakers: {
       title: "Export verified podcast speakers",
       description: "Export a filtered page of verified speakers as CSV or JSON, with their public roles and claim and episode counts.",
-      inputSchema: { ...podcastExportFormat, q: optionalQuery },
+      inputSchema: { ...tabularExportFormat, q: optionalQuery },
       operation: "podcastPeople", mode: "public-api", preserveSourceEvidence: true, podcastExport: "speakers",
     },
     export_podcast_claims: {
       title: "Export published podcast claims",
       description: "Export a slice of the newest 50 public matches as CSV or JSON using the claim search filters. Use nextOffset to continue within that search window. Only verified speakers are named.",
-      inputSchema: { ...podcastExportFormat, ...podcastClaimFilters },
+      inputSchema: { ...tabularExportFormat, ...podcastClaimFilters },
       operation: "podcastClaims", mode: "public-api", preserveSourceEvidence: true, podcastExport: "claims",
     },
     get_podcast_claim: {

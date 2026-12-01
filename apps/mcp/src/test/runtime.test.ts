@@ -10,6 +10,94 @@ import { ConnectionError } from "../errors.js";
 import { ReadClient } from "../http.js";
 import { sanitize, sanitizationTruncated } from "../sanitize.js";
 import { buildServer } from "../server.js";
+import { renderTabularPage, toJSON } from "../tabular-export.js";
+
+test("large nested research rows stay intact when compact JSON fits", () => {
+  const papers = Array.from({ length: 100 }, (_, index) => ({
+    id: `paper-${index}`,
+    source: { title: "public source ".repeat(8), category: "reading" },
+  }));
+  const rows = [{ papers }];
+  const columns = [{ id: "papers", value: (row: { papers: typeof papers }) => row.papers }];
+  assert.ok(toJSON(rows, columns, {}).length > 20_000);
+  const page = renderTabularPage(rows, columns, "json", {});
+  assert.equal(page.rowCount, 1);
+  assert.ok(page.content.length <= 20_000);
+  assert.deepEqual(JSON.parse(page.content).rows, rows);
+});
+
+test("TechData research exports apply workbench filters and keep row attribution", async () => {
+  const provenance = {
+    source: "Research Papers", sourceUrl: "https://papers.highsignal.app", via: "public export",
+    viaUrl: "https://papers.highsignal.app/data/top_papers.json",
+    collectedAt: null, fetchedAt: "2026-12-01T14:11:00Z",
+  };
+  const calls: string[] = [];
+  const [transport, peer] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", async (input) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://data.highsignal.app");
+    calls.push(url.pathname + url.search);
+    const records: Record<string, unknown> = {
+      papers: { total: 9, rows: [{ id: "paper-4", title: "Paper", submitted_date: "2021-05-01", authors: ["Name"] }] },
+      paths: { rows: [
+        { id: "health", title: "Health", tags: ["evaluation"], tracks: ["basic"], difficulty: "easy", papers: [{ title: "Measure small effects" }] },
+        { id: "second", title: "Second", tags: ["evaluation"], tracks: ["basic"], difficulty: "easy", papers: [{ title: "Measure large effects" }] },
+        { id: "unrelated", title: "Measure", tags: ["other"], tracks: ["basic"], difficulty: "hard" },
+      ] },
+      "cited-works": { rows: [
+        { title: "Smaller", primary_topic: "Methods", publication_year: 2020, global_citations: 7, in_corpus_citations: 2 },
+        { title: "Larger", primary_topic: "Methods", publication_year: 2020, global_citations: 8, in_corpus_citations: 3 },
+        { title: "Other year", primary_topic: "Methods", publication_year: 2022, global_citations: 20 },
+      ] },
+      authors: { rows: [
+        { author: "Áda Example", n_papers: 7, sum_citations: 15, top_arxiv_ids: ["2301.00001"] },
+        { author: "Other", n_papers: 8, sum_citations: 18, top_arxiv_ids: ["2301.00002"] },
+      ] },
+    };
+    return Response.json({ data: records[url.pathname.split("/").at(-1)!], provenance, freshness: { papers: "current" }, missing: [] });
+  });
+  const client = new Client({ name: "techdata-research-export", version: "1" });
+  await Promise.all([client.connect(transport), server.connect(peer)]);
+  const call = async (name: string, args: Record<string, unknown>) =>
+    toolResultSchema.parse((await client.callTool({ name, arguments: args })).structuredContent);
+  try {
+    const paper = await call("export_public_papers", {
+      format: "json", list: ["hot", "sleepers"], category: ["cs.AI", "cs.LG"], year: "2020..2024",
+      sort: "citation_count:desc", limit: 1, offset: 3,
+    });
+    assert.equal(paper.ok, true);
+    assert.equal(paper.nextOffset, 4);
+    assert.equal(paper.total, 9);
+    const paperFile = JSON.parse(String(paper.item?.content));
+    assert.equal(paperFile.rows[0].year, 2021);
+    assert.deepEqual(paperFile.meta.filters.list, ["hot", "sleepers"]);
+    assert.equal(paperFile.rows[0].license, "CC-BY 4.0");
+    assert.equal(paperFile.rows[0].viaUrl, provenance.viaUrl);
+
+    const path = await call("export_paper_reading_paths", {
+      q: "measure", track: ["basic"], tag: ["evaluation"], sort: "title:desc", limit: 1, format: "json",
+    });
+    assert.equal(path.nextOffset, 1);
+    assert.equal(JSON.parse(String(path.item?.content)).rows[0].id, "second");
+    const cited = await call("export_top_cited_works", {
+      topic: ["Methods"], year: ["2020"], sort: "global_citations:desc", format: "json",
+    });
+    assert.equal(cited.total, 2);
+    assert.deepEqual(JSON.parse(String(cited.item?.content)).rows.map((row: { title: string }) => row.title), ["Larger", "Smaller"]);
+    const author = await call("export_top_research_authors", { q: "Ada", paper: ["2301.00001"] });
+    assert.equal(author.item?.rowCount, 1);
+    assert.match(String(author.item?.content), /Áda Example,7,15/u);
+    assert.match(String(author.item?.content), /CC-BY 4\.0/u);
+    assert.deepEqual(calls, [
+      "/api/papers/papers?year=2020..2024&sort=citation_count%3Adesc&limit=1&offset=3&list=hot&list=sleepers&category=cs.AI&category=cs.LG",
+      "/api/papers/paths", "/api/papers/cited-works", "/api/papers/authors",
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
 
 test("TechData podcast exports preserve filters, bounded claim windows, and verified names", async () => {
   const sourceOrigin = "https://data.highsignal.app";
