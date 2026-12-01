@@ -398,6 +398,62 @@ test("Starboard catalog updates preserve public links, catalog dates, and refres
   }
 });
 
+test("Starboard tool evidence is bounded to public Discover and strips account fields", async () => {
+  const sourceUrl =
+    "https://starboard.codevetter.com/api/tools?scope=discover&tool=react&min_stars=10000&min_confidence=75&q=ui&limit=1&offset=1";
+  const evidence = {
+    scope: "discover",
+    minStars: 10_000,
+    minConfidence: 75,
+    tool: { toolKey: "react", toolName: "React", repoCount: 3, category: "library" },
+    repos: [{
+      id: 11,
+      full_name: "catalog/fixture",
+      html_url: "https://github.com/catalog/fixture",
+      list_id: "account-list-marker",
+      notes: "account-note-marker",
+      tool: { toolKey: "react", confidence: 90, sources: ["package.json"], account: "account-marker" },
+    }],
+    page: { offset: 1, limit: 1, hasMore: true },
+    summaryOwner: "account-summary-marker",
+  };
+  let differentScope = false;
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("starboard", async (input, init) => {
+    assert.equal(String(input), sourceUrl);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json(differentScope ? { ...evidence, scope: "user" } : evidence);
+  });
+  const client = new Client({ name: "tool-evidence-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "list_repositories_using_tool";
+    const args = { tool: "react", min_confidence: 75, q: "ui", limit: 1, offset: 1 };
+    const result = await client.callTool({ name, arguments: args });
+    const payload = toolResultSchema.parse(result.structuredContent);
+    assert.equal(payload.ok, true);
+    assert.deepEqual(payload.provenance, [{ label: "Starboard", url: sourceUrl }]);
+    assert.deepEqual(payload.item?.page, evidence.page);
+    assert.equal(payload.hasMore, true);
+    assert.equal(payload.nextOffset, 2);
+    assert.deepEqual(payload.item?.repos, [{
+      id: 11,
+      full_name: "catalog/fixture",
+      html_url: "https://github.com/catalog/fixture",
+      evidence: { confidence: 90, sources: ["package.json"] },
+    }]);
+    assert.doesNotMatch(JSON.stringify(result), /account-/);
+    assert.equal(APP_DEFINITIONS.starboard.tools[name]!.inputSchema.limit!.safeParse(11).success, false);
+    differentScope = true;
+    const denied = await client.callTool({ name, arguments: args });
+    assert.equal(denied.isError, true);
+    assert.doesNotMatch(JSON.stringify(denied), /account-/);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Calorie nutrition history rejects ranges wider than 366 inclusive days", () => {
   const historyPath = APP_DEFINITIONS.calorie.operations.history!.path;
   assert.equal(
