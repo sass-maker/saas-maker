@@ -1404,10 +1404,12 @@ test("TechData MCP exposes paginated public reading paths and rankings with sour
     { id: "paper-2", title: "Second by ID, first in the path" },
     { id: "paper-1", title: "First by ID, second in the path" },
   ] };
+  const sharedDoi = "https://doi.org/10.1234/published-table";
   const works = [
-    { title: "Attention one", global_citations: 500, in_corpus_citations: 7 },
-    { title: "Attention two", global_citations: 300, in_corpus_citations: 4 },
+    { title: "Attention one", doi: sharedDoi, global_citations: 500, in_corpus_citations: 7 },
+    { title: "Attention two", doi: sharedDoi, global_citations: 300, in_corpus_citations: 4 },
     { title: "Different topic", global_citations: 200, in_corpus_citations: 1 },
+    { title: "Only arXiv", arxiv_id: "2501.01234", global_citations: 100, in_corpus_citations: 1 },
   ];
   const author = { author: "Example Author", n_papers: 14, top_arxiv_ids: ["2401.01234"] };
   const provenance = { source: "Public export", collectedAt: "2026-11-30" };
@@ -1436,6 +1438,10 @@ test("TechData MCP exposes paginated public reading paths and rankings with sour
       { name: "search_top_cited_works", args: { q: "Attention", limit: 1 }, expected: { items: [works[0]], total: 2, nextOffset: 1 } },
       { name: "search_top_cited_works", args: { q: "Attention", limit: 1, offset: 1 }, expected: { items: [works[1]], total: 2, nextOffset: null } },
       { name: "search_top_research_authors", args: { q: "2401.01234", limit: 1 }, expected: { items: [author], total: 1 } },
+      { name: "get_top_cited_work", args: { id: sharedDoi, title: works[1]!.title }, expected: { item: works[1] } },
+      { name: "get_top_cited_work", args: { id: works[2]!.title }, expected: { item: works[2] } },
+      { name: "get_top_cited_work", args: { id: works[3]!.arxiv_id }, expected: { item: works[3] } },
+      { name: "get_top_research_author", args: { id: author.author }, expected: { item: author } },
     ];
     for (const { name, args, expected } of cases) {
       assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
@@ -1445,6 +1451,13 @@ test("TechData MCP exposes paginated public reading paths and rankings with sour
       assert.deepEqual(payload.sourceEvidence, { provenance });
       for (const [key, value] of Object.entries(expected)) assert.deepEqual(payload[key], value);
     }
+    const ambiguousWork = await client.callTool({ name: "get_top_cited_work", arguments: { id: sharedDoi } });
+    assert.equal(ambiguousWork.isError, true);
+    assert.match(JSON.stringify(ambiguousWork.structuredContent), /Supply the exact title/);
+    const partialAuthor = await client.callTool({ name: "get_top_research_author", arguments: { id: "Example" } });
+    assert.equal(partialAuthor.isError, true);
+    const authorError = partialAuthor.structuredContent as { error?: { code: string } };
+    assert.equal(authorError.error?.code, "not_found");
     assert.equal(APP_DEFINITIONS.techdata.tools.get_paper_reading_path!.inputSchema.id!.safeParse("../paths").success, false);
   } finally {
     await client.close();
