@@ -772,10 +772,19 @@ async function handleNative(
       result.serverInfo = serverInfo;
     }
     if (result && allowlist && message.method === "tools/list" && Array.isArray(result.tools)) {
-      result.tools = result.tools.filter((tool) =>
+      const visibleTools = result.tools.filter((tool): tool is Record<string, unknown> =>
         tool && typeof tool === "object" && !Array.isArray(tool) &&
         allowlist.has(String((tool as Record<string, unknown>).name ?? ""))
       );
+      if (route.id === "anchor") {
+        for (const tool of visibleTools) {
+          if (tool.name === "anchor_list_records" || tool.name === "anchor_get_record") {
+            const description = typeof tool.description === "string" ? tool.description : "";
+            tool.description = `${description} For record details, pass the nested record.id UUID from anchor_list_records to anchor_get_record. The outer id is the sync record name.`.trim();
+          }
+        }
+      }
+      result.tools = visibleTools;
     }
     const responseHeaders = new Headers(bounded.headers);
     responseHeaders.delete("Content-Length");
