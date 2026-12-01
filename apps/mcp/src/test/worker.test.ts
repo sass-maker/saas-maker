@@ -140,6 +140,7 @@ const routeFetch: typeof fetch = async (input, init) => {
     return Response.json({ jsonrpc: "2.0", id: message.id, result: {
       tools: Object.entries(route.toolScopes!).map(([name, scopes]) => ({
         name,
+        description: `Native description for ${name}.`,
         inputSchema: { type: "object", properties: {} },
         annotations: { readOnlyHint: !scopes.includes(route.writeScope!), destructiveHint: name === "anchor_delete_record" },
       })),
@@ -811,8 +812,14 @@ test("Anchor completes discovery after an empty initialized acknowledgement", as
     jsonrpc: "2.0", id: 2, method: "tools/list",
   }), routeFetch, authorization);
   assert.equal(listed.status, 200);
-  const result = (await json(listed)).result as { tools: { name: string }[] };
+  const result = (await json(listed)).result as { tools: { name: string; description: string }[] };
   assert.deepEqual(result.tools.map((tool) => tool.name), Object.keys(HOSTED_ROUTES["/anchor/mcp"]!.toolScopes!));
+  for (const name of ["anchor_list_records", "anchor_get_record"]) {
+    const description = result.tools.find((tool) => tool.name === name)!.description;
+    assert.ok(description.startsWith(`Native description for ${name}.`));
+    assert.match(description, /pass the nested record\.id UUID from anchor_list_records to anchor_get_record/);
+  }
+  assert.equal(result.tools.find((tool) => tool.name === "anchor_get_capabilities")!.description, "Native description for anchor_get_capabilities.");
 });
 
 test("Anchor rejects invalid notification acknowledgements and empty tool responses", async () => {
