@@ -31,6 +31,45 @@ test("all shared connections expose only fixed relative GET operations", () => {
   }
 });
 
+test("Significant Hobbies reads fixed public hobby detail without forwarding credentials", async () => {
+  const sourceUrl = "https://live.significanthobbies.com/api/mcp/hobbies/drawing";
+  const detail = {
+    id: "drawing",
+    name: "Drawing",
+    roadmap: [{ id: "today", goal: "Practice drawing" }],
+    resources: [{ name: "Drawabox", url: "https://drawabox.com" }],
+    related: [{ id: "woodworking", name: "Woodworking" }],
+  };
+  let requests = 0;
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("significant-hobbies", async (input, init) => {
+    requests++;
+    assert.equal(String(input), sourceUrl);
+    const headers = new Headers(init?.headers);
+    assert.equal(headers.has("authorization"), false);
+    assert.equal(headers.has("cookie"), false);
+    return Response.json({ item: detail });
+  });
+  const client = new Client({ name: "public-hobby-detail-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    assert.equal(tools.find((tool) => tool.name === "get_hobby")?.annotations?.readOnlyHint, true);
+    const response = await client.callTool({ name: "get_hobby", arguments: { id: "drawing" } });
+    const payload = toolResultSchema.parse(response.structuredContent);
+    assert.equal(payload.ok, true);
+    assert.deepEqual(payload.item, detail);
+    assert.deepEqual(payload.provenance, [{ label: "Significant Hobbies", url: sourceUrl }]);
+
+    const invalid = await client.callTool({ name: "get_hobby", arguments: { id: "private/profile" } });
+    assert.equal(invalid.isError, true);
+    assert.equal(requests, 1);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Starboard repository reads cannot populate the application cache", () => {
   const path = APP_DEFINITIONS.starboard.operations.repository!.path({ id: 123 });
   assert.equal(path, "/api/repos/123?catalogOnly=1");

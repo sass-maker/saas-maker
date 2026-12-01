@@ -1339,6 +1339,7 @@ const significantHobbies: AppDefinition = {
           offset: a.offset,
         }),
     },
+    hobby: { path: (a) => `/api/mcp/hobbies/${encodeURIComponent(String(a.id))}` },
     experiences: {
       path: (a) =>
         queryPath("/api/mcp/experiences", {
@@ -1368,6 +1369,14 @@ const significantHobbies: AppDefinition = {
       operation: "hobbies",
       mode: "public-api",
       collectionKeys: ["items", "hobbies"],
+    },
+    get_hobby: {
+      title: "Get public hobby",
+      description: "Read a public hobby's roadmap, resources, and related hobbies. Use the exact id returned by search_hobbies.",
+      inputSchema: { id: z.string().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) },
+      operation: "hobby",
+      mode: "public-api",
+      detail: true,
     },
     search_experiences: {
       title: "Search public experiences",
