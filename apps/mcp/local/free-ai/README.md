@@ -1,7 +1,7 @@
 # Free AI local MCP
 
 This local, read-only stdio server discovers Free AI's public model catalogue.
-It reads the anonymous public model catalogue and aggregate routing ledger at
+It reads the anonymous public model catalogue, current routing status, and aggregate routing ledger at
 `https://ai-gateway.sassmaker.com`. It does not read environment variables, use
 credentials, call model inference, start a network listener, or change any MCP
 client configuration.
@@ -23,6 +23,9 @@ client configuration.
   aggregate counts, and the source's privacy fields. An empty cohort stays
   visible as zero counts with `coverage: "empty"`; it does not prove service
   health or describe activity outside the requested window.
+
+- `get_free_ai_routing_status`: returns the public fallback order, model status,
+  latency, headroom, and cooldown without running model inference.
 
 Model fields, including health and routing fields, are passed through the
 published schema. Capability and routing values are source-declared, not
