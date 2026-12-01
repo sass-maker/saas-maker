@@ -43,6 +43,10 @@ export interface ToolDefinition {
   detailCollectionKeys?: readonly string[];
   detailArgument?: string;
   detailFields?: readonly string[];
+  exactCollectionDetail?: {
+    idFields: readonly string[];
+    disambiguateBy?: string;
+  };
   localFilters?: Record<string, readonly string[]>;
   localPagination?: "source-total" | "collection-length";
   cursorPagination?: boolean;
@@ -415,6 +419,24 @@ export function normalizeToolResult(options: {
       if (candidate === undefined) {
         throw new ConnectionError("not_found", `${tool.title} was not found.`);
       }
+    }
+    if (tool.exactCollectionDetail) {
+      const { idFields, disambiguateBy } = tool.exactCollectionDetail;
+      const qualifier = disambiguateBy ? args[disambiguateBy] : undefined;
+      const matches = findCollection(collectionPayload, collectionKeys).filter((row) => {
+        const id = idFields.map((field) => objectValue(row, field))
+          .find((value) => typeof value === "string" && value.length > 0);
+        return id === args.id
+          && (disambiguateBy === undefined || qualifier === undefined || objectValue(row, disambiguateBy) === qualifier);
+      });
+      if (matches.length === 0) {
+        throw new ConnectionError("not_found", `${tool.title} was not found.`);
+      }
+      if (matches.length > 1) {
+        const hint = disambiguateBy && qualifier === undefined ? ` Supply the exact ${disambiguateBy} from the search result.` : "";
+        throw new ConnectionError("invalid_input", `The published ranking contains multiple rows for this identifier.${hint}`);
+      }
+      candidate = matches[0];
     }
     if (tool.requireAvailable && objectValue(candidate, "available") !== true) {
       throw new ConnectionError("upstream_unavailable", "The public record is temporarily unavailable.");
@@ -1352,12 +1374,31 @@ const techdata: AppDefinition = {
       operation: "citedWorks", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
       requireCollection: true, localQuery: true, preserveSourceEvidence: true,
     },
+    get_top_cited_work: {
+      title: "Get a published cited work",
+      description: "Open one cited-work row from search_top_cited_works. Use the row's DOI as published, its arXiv ID if the DOI is absent, or its exact title if neither is present. If the identifier matches multiple rows, supply the exact title too.",
+      inputSchema: {
+        id: z.string().min(1).max(512),
+        title: z.string().min(1).max(512).optional(),
+      },
+      operation: "citedWorks", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
+      detail: true, requireCollection: true, preserveSourceEvidence: true,
+      exactCollectionDetail: { idFields: ["doi", "arxiv_id", "title"], disambiguateBy: "title" },
+    },
     search_top_research_authors: {
       title: "Search published top research authors",
       description: "Browse or search TechData's public author rankings, paper counts, citation totals and listed arXiv IDs. The listed IDs are the published sample for each author.",
       inputSchema: { q: optionalQuery, limit: commonLimitInput, offset: commonOffsetInput },
       operation: "researchAuthors", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
       requireCollection: true, localQuery: true, preserveSourceEvidence: true,
+    },
+    get_top_research_author: {
+      title: "Get a published research author",
+      description: "Open an author ranking by the exact author name returned by search_top_research_authors. Includes the published paper and citation totals and its sample of arXiv IDs.",
+      inputSchema: { id: z.string().min(1).max(256) },
+      operation: "researchAuthors", mode: "public-api", collectionKeys: ["rows"], nestedCollection: "data",
+      detail: true, requireCollection: true, preserveSourceEvidence: true,
+      exactCollectionDetail: { idFields: ["author"] },
     },
     search_podcast_claims: {
       title: "Search podcast claims",
