@@ -151,12 +151,20 @@ const routeFetch: typeof fetch = async (input, init) => {
     const message = await request.clone().json() as { id: number; method: string };
     if (message.method !== "tools/list") return nativeMcpResponse(request, "swe-interview-prep-learning");
     const route = HOSTED_ROUTES["/swe-interview-prep/mcp"]!;
+    const softwareWarsTools = ["get_software_wars_status", "get_software_wars_leaderboard"];
     return Response.json({ jsonrpc: "2.0", id: message.id, result: {
-      tools: Object.entries(route.toolScopes!).map(([name, scopes]) => ({
+      tools: [
+        ...Object.entries(route.toolScopes!).filter(([name]) => !softwareWarsTools.includes(name)).map(([name, scopes]) => ({
+          name,
+          inputSchema: { type: "object", properties: {} },
+          annotations: { readOnlyHint: !scopes.includes(route.writeScope!), destructiveHint: name === "delete_learning_record" },
+        })),
+        ...softwareWarsTools.map((name) => ({
         name,
         inputSchema: { type: "object", properties: {} },
-        annotations: { readOnlyHint: !scopes.includes(route.writeScope!), destructiveHint: name === "delete_learning_record" },
-      })),
+        annotations: { readOnlyHint: true, destructiveHint: false },
+        })),
+      ],
     } });
   }
   if (request.url === "https://personal-platform.sarthakagrawal927.workers.dev/mcp") {
@@ -370,6 +378,36 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
       activation,
     );
   const writeGrant = authorizationFor(path, { scopes: ["swe-interview-prep.read", "swe-interview-prep.write"] });
+
+  const readList = await handleHostedRequest(
+    requestFor(path, { jsonrpc: "2.0", id: 1, method: "tools/list" }), fetcher, authorizationFor(path),
+  );
+  assert.equal(readList.status, 200);
+  const listedReadTools = ((await json(readList)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
+  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard"]) {
+    const tool = listedReadTools.find((candidate) => candidate.name === name);
+    assert.ok(tool, `${name} should be listed under the read grant`);
+    assert.equal(tool.annotations?.readOnlyHint, true);
+    assert.equal(tool.annotations?.destructiveHint, false);
+    assert.deepEqual(route.toolScopes?.[name], ["swe-interview-prep.read"]);
+  }
+  assert.equal(listedReadTools.some(({ name }) => name === "create_course"), false);
+
+  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard"]) {
+    const response = await call(name);
+    assert.equal(response.status, 200, name);
+    const payload = await json(response);
+    assert.equal(((payload.result as { structuredContent?: { tool?: string } }).structuredContent?.tool), name);
+    assert.equal(seen.at(-1)?.url, "https://learn.significanthobbies.com/api/mcp");
+    assert.equal(seen.at(-1)?.authorization, `Bearer ${upstreamToken(route)}`);
+  }
+
+  const callsBeforeUnauthorizedRead = seen.length;
+  const unauthorizedRead = await call("get_software_wars_status", authorizationFor(path, { scopes: [] }));
+  assert.equal(unauthorizedRead.status, 403);
+  assert.match(unauthorizedRead.headers.get("www-authenticate") ?? "", /swe-interview-prep\.read/u);
+  assert.equal(seen.length, callsBeforeUnauthorizedRead, "requests without read permission must be rejected before proxying");
+  seen.length = 0;
 
   const read = await call("get_daily_learning_priority");
   assert.equal(read.status, 200);
