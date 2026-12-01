@@ -1040,7 +1040,7 @@ const techdata: AppDefinition = {
     export_food_products: {
       title: "Export packaged food page",
       description:
-        "Export one filtered page from the public packaged-food catalog as CSV or JSON using the Food browser's six columns. Includes source evidence, nutrition verification status and measurement basis. Unknown nutrition stays blank/null. This is a single page, not a bulk export.",
+        "Export one filtered page from the public packaged-food catalog as CSV or JSON using the Food browser's six columns. The rows include nutrition status and measurement basis, with unknown nutrition left blank/null; page-level provenance is included. Observation dates and per-record evidence are available from get_food_product. This is a single page, not a bulk export.",
       inputSchema: {
         q: foodSearchQuery,
         category: foodProductCategory.optional(),

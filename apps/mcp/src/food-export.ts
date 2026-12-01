@@ -4,7 +4,7 @@ import { asRecord } from "./sanitize.js";
 
 const FOOD_SOURCE = "https://food.significanthobbies.com";
 const FOOD_SOURCE_NOTE =
-  "Nutrition and ingredients retain the source's verification status, observation date and measurement basis. Missing values are unknown. The Food catalog publication date is not a collection date.";
+  "This page export preserves the displayed nutrition verification status, measurement basis, and unknown values. Observation dates and per-record source evidence are available from get_food_product and are not included here. The Food catalog publication date is not a collection date.";
 
 type FoodRecord = Record<string, unknown>;
 type ExportColumn<T> = { id: string; value: (row: T) => unknown };
@@ -12,7 +12,9 @@ type ExportColumn<T> = { id: string; value: (row: T) => unknown };
 function csvCell(value: unknown): string {
   if (value == null) return "";
   const text = value instanceof Date ? value.toISOString() : typeof value === "object" ? JSON.stringify(value) : String(value);
-  const safe = /^[=+\-@\t\r]/u.test(text) && !/^-?\d/u.test(text) ? `'${text}` : text;
+  const numericCell = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu.test(text);
+  const spreadsheetFormula = /^[\s\p{Cc}\p{Cf}]*[=+\-@]/u.test(text);
+  const safe = spreadsheetFormula && !numericCell ? `'${text}` : text;
   return /[",\n\r]/u.test(safe) ? `"${safe.replace(/"/gu, '""')}"` : safe;
 }
 
