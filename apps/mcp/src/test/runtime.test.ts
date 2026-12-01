@@ -11,6 +11,99 @@ import { ReadClient } from "../http.js";
 import { sanitize, sanitizationTruncated } from "../sanitize.js";
 import { buildServer } from "../server.js";
 
+test("TechData podcast exports preserve filters, bounded claim windows, and verified names", async () => {
+  const sourceOrigin = "https://data.highsignal.app";
+  const upstream = "https://api.podcasts.highsignal.app";
+  const publicEvidence = {
+    source: "High Signal Podcasts",
+    sourceUrl: "https://podcasts.highsignal.app",
+    via: "public API",
+    viaUrl: `${upstream}/api/sources?limit=1&offset=1`,
+    collectedAt: null,
+    fetchedAt: "2026-12-01T13:55:00.000Z",
+  };
+  const checkedRequests: string[] = [];
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", async (input, init) => {
+    const url = new URL(String(input));
+    assert.equal(url.origin, sourceOrigin);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    const path = url.pathname + url.search;
+    checkedRequests.push(path);
+    let data: Record<string, unknown>;
+    if (url.pathname.endsWith("/episodes")) {
+      data = { total: 3, sources: [{ id: "e2", title: "=title", publishedAt: "2026-11-28", sourceUrl: "https://example.test/episode" }] };
+    } else if (url.pathname.endsWith("/people")) {
+      data = { total: 1, people: [{ slug: "speaker", name: "Public Name", org: "Research Lab", claimCount: 2, sourceCount: 1 }] };
+    } else if (url.searchParams.get("q") === "long") {
+      data = { claims: ["long-1", "long-2"].map((id) => ({ id, assertion: "public ".repeat(1800) })) };
+    } else {
+      data = {
+        claims: [
+          { id: "c1", assertion: "No verified attribution", attributionStatus: "speaker_unverified", personSlug: "discard-this", personName: "Unverified Fixture" },
+          { id: "c2", assertion: "Verified attribution", attributionStatus: "verified_speaker", personSlug: "speaker", personName: "Public Name" },
+        ],
+      };
+    }
+    return Response.json({ data, provenance: publicEvidence });
+  });
+  const client = new Client({ name: "techdata-podcast-exports", version: "1" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const call = async (name: string, args: Record<string, unknown>) =>
+      toolResultSchema.parse((await client.callTool({ name, arguments: args })).structuredContent);
+    const episodes = await call("export_podcast_episodes", { show: "demo", limit: 1, offset: 1 });
+    assert.equal(episodes.ok, true);
+    assert.equal(episodes.nextOffset, 2);
+    assert.equal(episodes.total, 3);
+    assert.match(String(episodes.item?.content), /'=title/u);
+    assert.equal((episodes.item?.meta as { fetchedAt?: string }).fetchedAt, publicEvidence.fetchedAt);
+
+    const speakers = await call("export_podcast_speakers", { q: "lab", format: "json" });
+    assert.equal(speakers.ok, true);
+    const speakerRows = JSON.parse(String(speakers.item?.content)).rows;
+    assert.deepEqual(speakerRows.map(({ slug, claimCount }: { slug: string; claimCount: number }) => [slug, claimCount]), [["speaker", 2]]);
+
+    const first = await call("export_podcast_claims", { type: "observation", limit: 1, format: "json" });
+    assert.equal(first.ok, true);
+    assert.equal(first.total, undefined);
+    assert.equal(first.nextOffset, 1);
+    const claimExport = JSON.parse(String(first.item?.content));
+    assert.equal(claimExport.meta.availableInSearchWindow, 2);
+    assert.equal(claimExport.rows[0].speaker, "unverified speaker");
+    assert.equal(claimExport.rows[0].personSlug, null);
+    assert.doesNotMatch(String(first.item?.content), /Unverified Fixture|discard-this/u);
+    const second = await call("export_podcast_claims", { type: "observation", offset: 1, limit: 1 });
+    assert.equal(second.nextOffset, null);
+    assert.match(String(second.item?.content), /Public Name,speaker,verified_speaker/u);
+    const absent = await call("export_podcast_claims", { type: "observation", offset: 2 });
+    assert.equal(absent.error?.code, "not_found");
+
+    const bounded = await call("export_podcast_claims", { q: "long", limit: 2, format: "json" });
+    assert.equal(bounded.truncated, true);
+    assert.equal(bounded.nextOffset, 1);
+    const boundedContent = JSON.parse(String(bounded.item?.content));
+    assert.equal(boundedContent.meta.rowCount, 1);
+    assert.deepEqual(boundedContent.rows.map((row: { id: string }) => row.id), ["long-1"]);
+    const resumed = await call("export_podcast_claims", { q: "long", limit: 2, offset: 1, format: "json" });
+    assert.equal(resumed.nextOffset, null);
+    assert.deepEqual(JSON.parse(String(resumed.item?.content)).rows.map((row: { id: string }) => row.id), ["long-2"]);
+
+    assert.deepEqual(checkedRequests, [
+      "/api/podcasts/episodes?show=demo&limit=1&offset=1",
+      "/api/podcasts/people?q=lab&limit=20&offset=0",
+      "/api/podcasts/claims?type=observation",
+      "/api/podcasts/claims?type=observation",
+      "/api/podcasts/claims?type=observation",
+      "/api/podcasts/claims?q=long",
+      "/api/podcasts/claims?q=long",
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("all shared connections expose only fixed relative GET operations", () => {
   for (const app of Object.values(APP_DEFINITIONS)) {
     for (const [name, operation] of Object.entries(app.operations)) {

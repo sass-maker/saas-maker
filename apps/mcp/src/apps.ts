@@ -10,6 +10,7 @@ import {
 import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./sanitize.js";
 import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
+import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 
 export type AppId =
   | "starboard"
@@ -51,6 +52,7 @@ export interface ToolDefinition {
   labelFieldsFromSchema?: boolean;
   boundedSourceCollection?: boolean;
   foodProductExport?: boolean;
+  podcastExport?: PodcastExport;
 }
 
 export interface AppDefinition {
@@ -362,6 +364,13 @@ export function normalizeToolResult(options: {
   const collectionPayload = tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
   if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
+  }
+
+  if (tool.podcastExport) {
+    return {
+      ...base,
+      ...buildPodcastExport({ dataset: tool.podcastExport, payload, args, sourceUrl, generatedAt: base.generatedAt }),
+    };
   }
 
   if (tool.foodProductExport) {
@@ -826,6 +835,18 @@ function productHuntShard(slug: string): string {
   return (hash % 256).toString(16).padStart(2, "0");
 }
 
+const podcastClaimFilters = {
+  q: optionalQuery, person: z.string().trim().min(1).max(120).optional(),
+  type: z.enum(["belief", "prediction", "recommendation", "evaluation", "observation", "preference", "commitment", "disagreement", "uncertainty"]).optional(),
+  from: z.string().date().optional(), to: z.string().date().optional(),
+};
+
+const podcastExportFormat = {
+  format: z.enum(["csv", "json"]).default("csv"),
+  limit: z.number().int().min(1).max(MAX_COLLECTION_LIMIT).default(20),
+  offset: commonOffsetInput,
+};
+
 const techdata: AppDefinition = {
   id: "techdata",
   name: "TechData",
@@ -1218,13 +1239,27 @@ const techdata: AppDefinition = {
     search_podcast_claims: {
       title: "Search podcast claims",
       description: "Search up to 50 newest public podcast claims using the source API's filters. This endpoint does not expose pagination or total counts. Speaker names are provided only when attributionStatus is verified_speaker; preserve speaker_unverified labels.",
-      inputSchema: {
-        q: optionalQuery, person: z.string().trim().min(1).max(120).optional(),
-        type: z.enum(["belief", "prediction", "recommendation", "evaluation", "observation", "preference", "commitment", "disagreement", "uncertainty"]).optional(),
-        from: z.string().date().optional(), to: z.string().date().optional(),
-      },
+      inputSchema: podcastClaimFilters,
       operation: "podcastClaims", mode: "public-api", collectionKeys: ["claims"], nestedCollection: "data",
       requireCollection: true, preserveSourceEvidence: true, boundedSourceCollection: true,
+    },
+    export_podcast_episodes: {
+      title: "Export public podcast episodes",
+      description: "Export a page of episodes with published claims as CSV or JSON, in source order. Filter by words or publisher slug. Source URLs and publication dates are retained.",
+      inputSchema: { ...podcastExportFormat, q: optionalQuery, show: slug.optional() },
+      operation: "podcastEpisodes", mode: "public-api", preserveSourceEvidence: true, podcastExport: "episodes",
+    },
+    export_podcast_speakers: {
+      title: "Export verified podcast speakers",
+      description: "Export a filtered page of verified speakers as CSV or JSON, with their public roles and claim and episode counts.",
+      inputSchema: { ...podcastExportFormat, q: optionalQuery },
+      operation: "podcastPeople", mode: "public-api", preserveSourceEvidence: true, podcastExport: "speakers",
+    },
+    export_podcast_claims: {
+      title: "Export published podcast claims",
+      description: "Export a slice of the newest 50 public matches as CSV or JSON using the claim search filters. Use nextOffset to continue within that search window. Only verified speakers are named.",
+      inputSchema: { ...podcastExportFormat, ...podcastClaimFilters },
+      operation: "podcastClaims", mode: "public-api", preserveSourceEvidence: true, podcastExport: "claims",
     },
     get_podcast_claim: {
       title: "Get podcast claim and evidence",
