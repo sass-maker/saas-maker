@@ -375,6 +375,152 @@ test("operation routes stay on their verified surfaces", () => {
   assert.throws(() => APP_DEFINITIONS.drank.tools.get_domain_rating!.inputSchema.domain!.parse("[::1]"));
 });
 
+test("SaaS Maker public funding and Launchdesk tools use exact bounded routes and validated identifiers", () => {
+  const app = APP_DEFINITIONS["saas-maker"];
+  assert.equal(app.operations.funding!.path({}), "/funding.json");
+  assert.equal(app.operations.fundingProgram!.path({ slug: "solo-founder-program" }), "/funding/solo-founder-program.json");
+  assert.equal(app.operations.launchdeskDestination!.path({ domain: "10words.io" }), "/launchdesk/10words.io.json");
+  assert.deepEqual(Object.keys(app.tools), [
+    "search_public_funding_programs", "get_public_funding_program", "get_public_launchdesk_destination",
+    "search_public_products", "get_public_product", "list_public_surfaces", "list_public_learnings",
+  ]);
+  assert.equal(app.tools.search_public_funding_programs!.inputSchema.q!.safeParse("").success, false);
+  assert.equal(app.tools.search_public_funding_programs!.inputSchema.limit!.safeParse(11).success, false);
+  assert.equal(app.tools.get_public_funding_program!.inputSchema.slug!.safeParse("../private").success, false);
+  const domain = app.tools.get_public_launchdesk_destination!.inputSchema.domain!;
+  assert.equal(domain.parse("10WORDS.IO"), "10words.io");
+  for (const invalid of ["https://example.com/path", "example.com:443", "127.0.0.1", "localhost"]) {
+    assert.equal(domain.safeParse(invalid).success, false, invalid);
+  }
+  assert.equal(app.tools.search_public_launchdesk_destinations, undefined);
+});
+
+test("SaaS Maker funding search labels imported fields, preserves uncertainty, and pages filtered matches", async () => {
+  const schema = {
+    "Aa1": { name: "Organization", type: "text" },
+    "Bb2": { name: "Priority", type: "select" },
+    "Cc3": { name: "Fit for Current Stage", type: "select" },
+    "Dd4": { name: "Evidence Quality", type: "select" },
+    "Ee5": { name: "External Status", type: "select" },
+  };
+  const programs = [
+    { id: "program-1", slug: "solo-founder-program", name: "Solo Founder Program", fields: {
+      Aa1: "Solo Founder Program", Bb2: "P1", Cc3: "Unknown", Dd4: "Partial", Ee5: "N/A",
+    } },
+    { id: "program-2", slug: "solo-lab", name: "Solo Lab", fields: {
+      Aa1: "Solo Lab", Bb2: "P2", Cc3: "Not assessed", Dd4: "Verified", Ee5: "Unknown",
+    } },
+    { id: "program-3", slug: "venture-fund", name: "Venture Fund", fields: {
+      Aa1: "Venture Fund", Bb2: "P3", Cc3: "Unknown", Dd4: "Partial", Ee5: "Open",
+    } },
+  ];
+  const snapshot = {
+    collection: "01 — Master Opportunity Directory",
+    source: "Funding & Accelerators workspace (imported from Notion)",
+    exportedAt: "2026-09-26T12:08:37.450Z",
+    workspaceRebuilt: "2026-08-02",
+    count: 307,
+    schema,
+    programs,
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    assert.equal(String(input), "https://sassmaker.com/funding.json");
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json(snapshot);
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("saas-maker", fetchImpl);
+  const client = new Client({ name: "saas-maker-funding-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const first = toolResultSchema.parse((await client.callTool({
+      name: "search_public_funding_programs", arguments: { q: "solo", limit: 1, offset: 0 },
+    })).structuredContent);
+    assert.equal(first.ok, true);
+    assert.equal(first.total, 2);
+    assert.equal(first.freshness, snapshot.exportedAt);
+    assert.equal(first.hasMore, true);
+    assert.equal(first.nextOffset, 1);
+    assert.deepEqual(first.items?.[0], {
+      id: "program-1", slug: "solo-founder-program", name: "Solo Founder Program",
+      fields: {
+        Organization: "Solo Founder Program", Priority: "P1", "Fit for Current Stage": "Unknown",
+        "Evidence Quality": "Partial", "External Status": "N/A",
+      },
+    });
+    assert.deepEqual(first.sourceEvidence, { snapshot: {
+      source: snapshot.source,
+      exportedAt: snapshot.exportedAt,
+      collection: snapshot.collection,
+      count: snapshot.count,
+      workspaceRebuilt: snapshot.workspaceRebuilt,
+    } });
+
+    const second = toolResultSchema.parse((await client.callTool({
+      name: "search_public_funding_programs", arguments: { q: "solo", limit: 1, offset: 1 },
+    })).structuredContent);
+    assert.equal(second.total, 2);
+    assert.equal(second.items?.[0]?.slug, "solo-lab");
+    assert.equal(second.hasMore, false);
+    assert.equal(second.nextOffset, null);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("SaaS Maker funding and Launchdesk detail use separate exact public records", async () => {
+  const funding = {
+    slug: "solo-founder-program",
+    name: "Solo Founder Program",
+    fields: { "Official URL": "https://program.example", "Fit for Current Stage": "Unknown" },
+    html: "/funding/solo-founder-program",
+  };
+  const launchdesk = {
+    domain: "10words.io",
+    name: "10 Words",
+    grade: "researched",
+    retrieved: "2026-09-25",
+    sources: [{ url: "https://10words.io/submit", title: "Submission information" }],
+    zeroCostRoute: "conditional",
+    conditions: ["Requires an account"],
+    unknowns: ["Current review timing is not confirmed."],
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    const url = new URL(String(input));
+    assert.equal(url.origin, "https://sassmaker.com");
+    if (url.pathname === "/funding/solo-founder-program.json") {
+      return Response.json(funding, { headers: { "last-modified": "Sat, 26 Sep 2026 12:08:37 GMT" } });
+    }
+    if (url.pathname === "/launchdesk/10words.io.json") return Response.json(launchdesk);
+    throw new Error(`Unexpected public SaaS Maker path: ${url.pathname}`);
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("saas-maker", fetchImpl);
+  const client = new Client({ name: "saas-maker-public-detail-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const fundingResult = toolResultSchema.parse((await client.callTool({
+      name: "get_public_funding_program", arguments: { slug: "solo-founder-program" },
+    })).structuredContent);
+    assert.deepEqual(fundingResult.item, funding);
+    assert.equal(fundingResult.provenance[0]?.url, "https://sassmaker.com/funding/solo-founder-program.json");
+    assert.equal(fundingResult.freshness, "Sat, 26 Sep 2026 12:08:37 GMT");
+
+    const launchdeskResult = toolResultSchema.parse((await client.callTool({
+      name: "get_public_launchdesk_destination", arguments: { domain: "10WORDS.IO" },
+    })).structuredContent);
+    assert.deepEqual(launchdeskResult.item, launchdesk);
+    assert.equal(launchdeskResult.provenance[0]?.url, "https://sassmaker.com/launchdesk/10words.io.json");
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("High Signal preserves installed tool names and exposes source browsing", () => {
   const app = APP_DEFINITIONS["high-signal"];
   assert.deepEqual(Object.keys(app.tools), [
