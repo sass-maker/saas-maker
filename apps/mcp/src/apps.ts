@@ -402,6 +402,17 @@ export function normalizeToolResult(options: {
     };
   }
 
+  if (app.id === "starboard" && tool.operation === "toolRepositories") {
+    const evidence = publicStarboardToolEvidence(payload, args);
+    return {
+      ...base,
+      item: asRecord(evidence),
+      hasMore: evidence.page.hasMore,
+      nextOffset: evidence.page.hasMore ? evidence.page.offset + evidence.repos.length : null,
+      truncated: sanitizationTruncated(evidence),
+    };
+  }
+
   if (tool.detail) {
     let candidate =
       objectValue(payload, "item") ??
@@ -515,6 +526,52 @@ export function normalizeToolResult(options: {
   };
 }
 
+const starboardDiscoverMinimum = 10_000;
+
+function starboardEvidenceFields(source: unknown, keys: readonly string[]) {
+  return Object.fromEntries(
+    keys.map((key) => [key, objectValue(source, key)]).filter(([, value]) => value !== undefined),
+  );
+}
+
+function publicStarboardToolEvidence(payload: unknown, args: Record<string, unknown>) {
+  const summary = objectValue(payload, "tool");
+  const repos = objectValue(payload, "repos");
+  const page = objectValue(payload, "page");
+  if (
+    objectValue(payload, "scope") !== "discover" ||
+    objectValue(payload, "minStars") !== starboardDiscoverMinimum ||
+    objectValue(payload, "minConfidence") !== args.min_confidence ||
+    objectValue(summary, "toolKey") !== args.tool ||
+    !Array.isArray(repos) || repos.length > readLimit(args) ||
+    objectValue(page, "offset") !== readOffset(args) ||
+    objectValue(page, "limit") !== readLimit(args) ||
+    typeof objectValue(page, "hasMore") !== "boolean"
+  ) {
+    throw new ConnectionError("invalid_upstream_response", "Starboard returned a different public tool evidence scope.");
+  }
+  return {
+    scope: "discover",
+    minStars: starboardDiscoverMinimum,
+    minConfidence: args.min_confidence,
+    ...starboardEvidenceFields(payload, ["disclaimer"]),
+    tool: starboardEvidenceFields(
+      summary, ["toolKey", "toolName", "category", "url", "repoCount", "avgConfidence", "maxConfidence"],
+    ),
+    repos: repos.map((repo) => ({
+      ...starboardEvidenceFields(
+        repo, ["id", "full_name", "html_url", "language", "stargazers_count", "archived", "updated_at"],
+      ),
+      evidence: starboardEvidenceFields(objectValue(repo, "tool"), ["confidence", "sources"]),
+    })),
+    page: {
+      offset: readOffset(args),
+      limit: readLimit(args),
+      hasMore: repos.length > 0 && objectValue(page, "hasMore") === true,
+    },
+  };
+}
+
 const starboard: AppDefinition = {
   id: "starboard",
   name: "Starboard",
@@ -552,6 +609,17 @@ const starboard: AppDefinition = {
     tools: {
       path: (a) =>
         queryPath("/api/tools", { q: a.q, category: a.category, limit: a.limit, offset: a.offset }),
+    },
+    toolRepositories: {
+      path: (a) => queryPath("/api/tools", {
+        scope: "discover",
+        tool: a.tool,
+        min_stars: starboardDiscoverMinimum,
+        min_confidence: a.min_confidence,
+        q: a.q,
+        limit: a.limit,
+        offset: a.offset,
+      }),
     },
   },
   tools: {
@@ -630,6 +698,21 @@ const starboard: AppDefinition = {
       operation: "tools",
       mode: "public-api",
       collectionKeys: ["tools", "items"],
+    },
+    list_repositories_using_tool: {
+      title: "Browse public repositories using a tool",
+      description: "Browse Starboard's public tool adoption evidence by exact tool key, with a confidence filter and source paths. Use a toolKey from inspect_tool_adoption.",
+      inputSchema: {
+        tool: z.string().trim().min(1).max(80).regex(/^[a-z0-9][a-z0-9._+\/-]*$/),
+        min_confidence: z.number().int().min(0).max(100).default(0),
+        q: z.string().trim().max(120).optional(),
+        limit: z.number().int().min(1).max(10).default(5),
+        offset: commonOffsetInput,
+      },
+      operation: "toolRepositories",
+      mode: "public-api",
+      collectionKeys: ["repos"],
+      requireCollection: true,
     },
   },
 };
