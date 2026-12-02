@@ -1680,6 +1680,7 @@ const significantHobbies: AppDefinition = {
         queryPath("/api/mcp/experiences", {
           q: a.q,
           category: a.category,
+          kind: a.kind,
           limit: a.limit,
           offset: a.offset,
         }),
@@ -1715,10 +1716,11 @@ const significantHobbies: AppDefinition = {
     },
     search_experiences: {
       title: "Search public experiences",
-      description: "Search public experience ideas with bounded results.",
+      description: "Search public experiences by category or kind, including ideas, milestones, and places (destinations).",
       inputSchema: {
         q: optionalQuery,
         category: z.string().trim().max(80).optional(),
+        kind: z.enum(["idea", "milestone", "destination"]).optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },

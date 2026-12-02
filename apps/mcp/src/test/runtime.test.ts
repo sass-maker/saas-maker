@@ -329,6 +329,49 @@ test("Significant Hobbies reads fixed public hobby detail without forwarding cre
   }
 });
 
+test("Significant Hobbies experience search preserves the public kind filter across pages", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const urls: string[] = [];
+  const server = buildServer("significant-hobbies", async (input, init) => {
+    const url = new URL(String(input));
+    urls.push(url.href);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    const offset = Number(url.searchParams.get("offset"));
+    return Response.json({
+      items: [{ slug: offset === 0 ? "stonehenge-england" : "visit-machu-picchu", kind: "destination" }],
+      total: 2,
+      nextOffset: offset === 0 ? 1 : null,
+    });
+  });
+  const client = new Client({ name: "public-experience-kind-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "search_experiences";
+    const args = { kind: "destination", limit: 1 };
+    const first = await client.callTool({ name, arguments: args });
+    const firstPage = toolResultSchema.parse(first.structuredContent);
+    assert.equal(firstPage.ok, true);
+    assert.equal(firstPage.nextOffset, 1);
+    assert.equal(firstPage.items?.[0]?.kind, "destination");
+
+    const second = await client.callTool({ name, arguments: { ...args, offset: firstPage.nextOffset } });
+    const secondPage = toolResultSchema.parse(second.structuredContent);
+    assert.equal(secondPage.ok, true);
+    assert.equal(secondPage.nextOffset, null);
+    assert.equal(secondPage.items?.[0]?.slug, "visit-machu-picchu");
+
+    const invalid = await client.callTool({ name, arguments: { kind: "private" } });
+    assert.equal(invalid.isError, true);
+    assert.deepEqual(urls, [
+      "https://live.significanthobbies.com/api/mcp/experiences?kind=destination&limit=1&offset=0",
+      "https://live.significanthobbies.com/api/mcp/experiences?kind=destination&limit=1&offset=1",
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Starboard repository reads cannot populate the application cache", () => {
   const path = APP_DEFINITIONS.starboard.operations.repository!.path({ id: 123 });
   assert.equal(path, "/api/repos/123?catalogOnly=1");
