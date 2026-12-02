@@ -1401,8 +1401,11 @@ test("High Signal installed methods retain their original response semantics", (
   assert.deepEqual(normalize("search_signals", { signals }, { q: "beta" }).items?.map(x => x.slug), ["beta"]);
   assert.equal(normalize("get_signal", { signals }, { slug: "alpha" }).item?.slug, "alpha");
   assert.throws(() => normalize("get_signal", { signals }, { slug: "missing" }), /not found/i);
-  assert.equal(normalize("get_track_record", { buckets: [{ hit: 2, miss: 1 }] }).items?.[0]?.hit, 2);
+  const trackRecord = normalize("get_track_record", { cohort: "live", buckets: [{ hit: 2, miss: 1 }] });
+  assert.equal(trackRecord.items?.[0]?.hit, 2);
+  assert.deepEqual(trackRecord.sourceEvidence, { trackRecord: { cohort: "live" } });
   assert.equal(app.operations.trackRecord!.path({}), "/track-record?cohort=live");
+  assert.throws(() => normalize("get_track_record", { cohort: "live", buckets: [] }, { cohort: "backfill" }), /different track record cohort/i);
 });
 
 test("TechData discovery uses the public workbench and preserves partial search evidence", async () => {
@@ -1869,7 +1872,11 @@ test("installed High Signal connector methods execute through MCP transport", as
     const url = new URL(String(input));
     if (url.pathname === "/brief/daily") return Response.json({ editionDate: "2026-09-07", stocks: [], publishStatus: "pending" });
     if (url.pathname === "/signals.json") return Response.json({ signals: [{ slug: "alpha", title: "Alpha" }] });
-    if (url.pathname === "/track-record") return Response.json({ buckets: [{ hit: 2, miss: 1 }] });
+    if (url.pathname === "/track-record") {
+      const cohort = url.searchParams.get("cohort");
+      const buckets = cohort === "backfill" ? [{ hit: 5, miss: 4 }, { hit: 6, miss: 3 }] : [{ hit: 2, miss: 1 }];
+      return Response.json({ cohort, buckets });
+    }
     return Response.json({ error: "unexpected_path" }, { status: 404 });
   };
   const server = buildServer("high-signal", fetchImpl);
@@ -1884,6 +1891,15 @@ test("installed High Signal connector methods execute through MCP transport", as
       assert.notEqual(result.isError, true, name);
       assert.equal((result.structuredContent as { ok?: boolean } | undefined)?.ok, true, name);
     }
+    const replay = await client.callTool({ name: "get_track_record", arguments: { cohort: "backfill", limit: 1, offset: 1 } });
+    assert.notEqual(replay.isError, true);
+    const replayResult = toolResultSchema.parse(replay.structuredContent);
+    assert.deepEqual(replayResult.sourceEvidence, { trackRecord: { cohort: "backfill" } });
+    assert.deepEqual(replayResult.items, [{ hit: 6, miss: 3 }]);
+    assert.equal(replayResult.total, 2);
+    assert.equal(replayResult.nextOffset, null);
+    const invalid = await client.callTool({ name: "get_track_record", arguments: { cohort: "all" } });
+    assert.equal(invalid.isError, true);
   } finally { await client.close(); await server.close(); }
 });
 

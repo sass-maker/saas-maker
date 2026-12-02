@@ -348,6 +348,12 @@ export function normalizeToolResult(options: {
     && objectValue(payload, "editionDate") !== args.date) {
     throw new ConnectionError("invalid_upstream_response", "High Signal returned a different edition date.");
   }
+  const trackRecordCohort = app.id === "high-signal" && tool.operation === "trackRecord"
+    ? args.cohort ?? "live"
+    : undefined;
+  if (trackRecordCohort !== undefined && objectValue(payload, "cohort") !== trackRecordCohort) {
+    throw new ConnectionError("invalid_upstream_response", "High Signal returned a different track record cohort.");
+  }
   const briefSection = tool.highSignalBriefSection ? highSignalBriefSection(payload, args) : undefined;
   const starboardToolCatalog = app.id === "starboard" && tool.operation === "tools"
     ? publicStarboardToolCatalog(payload, args)
@@ -362,6 +368,7 @@ export function normalizeToolResult(options: {
       : {}),
     ...(tool.preserveSnapshotMetadata ? snapshotSourceEvidence(payload) : {}),
     ...(briefSection ? { brief: briefSection.evidence } : {}),
+    ...(trackRecordCohort === undefined ? {} : { trackRecord: { cohort: trackRecordCohort } }),
     ...(starboardToolCatalog ? { catalog: starboardToolCatalog.evidence } : {}),
   };
   const base = {
@@ -839,7 +846,7 @@ const highSignal: AppDefinition = {
     feed: { path: () => "/signals.json" },
     trackRecord: {
       baseUrl: "https://api.highsignal.app",
-      path: () => "/track-record?cohort=live",
+      path: (a) => queryPath("/track-record", { cohort: a.cohort ?? "live" }),
     },
     daily: {
       baseUrl: "https://api.highsignal.app",
@@ -937,8 +944,13 @@ const highSignal: AppDefinition = {
     },
     get_track_record: {
       title: "Get track record",
-      description: "Retrieve bounded live prediction outcome buckets. Small resolved samples are not calibrated confidence evidence.",
-      inputSchema: { limit: commonLimitInput, offset: commonOffsetInput },
+      description: "Page through live prediction outcomes or historical replay outcomes in a separate cohort. Interpret small resolved samples with care.",
+      inputSchema: {
+        cohort: z.enum(["live", "backfill"]).optional()
+          .describe("Live published predictions (default) or historical replay (backfill)."),
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
       operation: "trackRecord", mode: "public-api", collectionKeys: ["buckets"], requireCollection: true,
     },
     get_daily_signals: {
