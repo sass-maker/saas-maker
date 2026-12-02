@@ -548,6 +548,22 @@ test("Starboard tool evidence is bounded to public Discover and strips account f
   }
 });
 
+test("Calorie reads identify legacy journal coverage in results and discovery", () => {
+  const app = APP_DEFINITIONS.calorie;
+  const sourceUrl = "https://calorie.significanthobbies.com/api/mcp";
+  assert.equal(Object.keys(app.tools).length, 4);
+  for (const [toolName, tool] of Object.entries(app.tools)) {
+    assert.match(tool.description, /legacy Calorie Worker/i);
+    const payload = tool.detail ? { date: "2026-11-01" } : { items: [{ id: "fixture-entry" }] };
+    const result = normalizeToolResult({ app, toolName, tool, payload, args: {}, sourceUrl });
+    assert.deepEqual(result.sourceEvidence, {
+      journal: { backend: "legacy-worker-d1", coverage: "legacy-journal" },
+    });
+    assert.equal(result.retrievalMode, "owner-api");
+    assert.deepEqual(tool.detail ? result.item : result.items?.[0], tool.detail ? payload : { id: "fixture-entry" });
+  }
+});
+
 test("Calorie nutrition history rejects ranges wider than 366 inclusive days", () => {
   const historyPath = APP_DEFINITIONS.calorie.operations.history!.path;
   assert.equal(
