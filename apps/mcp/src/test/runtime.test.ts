@@ -807,8 +807,10 @@ test("SaaS Maker public funding and Launchdesk tools use exact bounded routes an
   assert.equal(app.operations.funding!.path({}), "/funding.json");
   assert.equal(app.operations.fundingProgram!.path({ slug: "solo-founder-program" }), "/funding/solo-founder-program.json");
   assert.equal(app.operations.launchdeskDestination!.path({ domain: "10words.io" }), "/launchdesk/10words.io.json");
+  assert.equal(app.operations.launchdeskCatalog!.path({}), "/launchdesk/catalog.json");
   assert.deepEqual(Object.keys(app.tools), [
     "search_public_funding_programs", "get_public_funding_program", "get_public_launchdesk_destination",
+    "search_public_launchdesk_destinations",
     "search_public_products", "get_public_product", "list_public_surfaces", "list_public_learnings",
   ]);
   assert.equal(app.tools.search_public_funding_programs!.inputSchema.q!.safeParse("").success, false);
@@ -819,7 +821,68 @@ test("SaaS Maker public funding and Launchdesk tools use exact bounded routes an
   for (const invalid of ["https://example.com/path", "example.com:443", "127.0.0.1", "localhost"]) {
     assert.equal(domain.safeParse(invalid).success, false, invalid);
   }
-  assert.equal(app.tools.search_public_launchdesk_destinations, undefined);
+});
+
+test("Launchdesk search combines the public filters and paginates without treating unknown rating as zero", async () => {
+  const makeRow = (name: string, dr: number | null, overrides: Record<string, unknown> = {}) => {
+    const domain = `${name.toLowerCase()}.example`;
+    return {
+      name, domain, dr, category: "Directory", type: null, pricing: "free", link: "follow",
+      retrieved: "2026-11-13", measured: null, sourceUrl: null, hasSubmissionRoute: true,
+      hasPlaybook: true, canonicalUrl: `https://sassmaker.com/launchdesk/${domain}`,
+      ...overrides,
+    };
+  };
+  const snapshot = {
+    freshness: "2026-09-25",
+    destinations: [
+      makeRow("Unreported", null),
+      makeRow("Alpha", 62),
+      makeRow("Beta", 79),
+      makeRow("NoFollow", 90, { link: "nofollow" }),
+      makeRow("Catalog", 91, { hasPlaybook: false }),
+      makeRow("Paid", 92, { pricing: "paid" }),
+      makeRow("NoRoute", 93, { hasSubmissionRoute: false }),
+    ],
+  };
+  const sourceUrl = "https://sassmaker.com/launchdesk/catalog.json";
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("saas-maker", async (input, init) => {
+    assert.equal(String(input), sourceUrl);
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json(snapshot);
+  });
+  const client = new Client({ name: "launchdesk-public-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "search_public_launchdesk_destinations";
+    const args = {
+      category: "Directory", link: "follow", pricing: "free", minimum_dr: 60,
+      submission_route_only: true, playbook: "has_playbook", limit: 1,
+    };
+    const search = async (arguments_: Record<string, unknown>) =>
+      toolResultSchema.parse((await client.callTool({ name, arguments: arguments_ })).structuredContent);
+
+    const first = await search(args);
+    assert.equal(first.total, 2);
+    assert.equal(first.nextOffset, 1);
+    assert.equal(first.items?.[0]?.name, "Beta");
+    assert.equal(first.freshness, snapshot.freshness);
+    assert.deepEqual(first.provenance, [{ label: "SaaS Maker", url: sourceUrl }]);
+    const second = await search({ ...args, offset: 1 });
+    assert.equal(second.items?.[0]?.name, "Alpha");
+    assert.equal(second.nextOffset, null);
+
+    const ascending = await search({ ...args, minimum_dr: 0, sort_direction: "asc", limit: 10 });
+    assert.deepEqual(ascending.items?.map((row) => row.dr), [62, 79, null]);
+    const byName = await search({ q: "beta.example", limit: 10 });
+    assert.equal(byName.total, 1);
+    assert.equal(byName.items?.[0]?.domain, "beta.example");
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test("SaaS Maker funding search labels imported fields, preserves uncertainty, and pages filtered matches", async () => {

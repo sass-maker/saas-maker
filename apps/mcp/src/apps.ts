@@ -10,6 +10,7 @@ import {
 import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./sanitize.js";
 import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
+import { launchdeskFilters, queryLaunchdeskCatalog } from "./launchdesk-catalog.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
@@ -339,6 +340,9 @@ export function normalizeToolResult(options: {
   freshness?: string;
 }): ToolResult {
   const { app, toolName, tool, payload, args, sourceUrl, retrievalMode, freshness } = options;
+  const launchdeskCatalog = app.id === "saas-maker" && tool.operation === "launchdeskCatalog"
+    ? queryLaunchdeskCatalog(payload, args)
+    : undefined;
   const resolvedFreshness = freshness ?? explicitFreshness(payload);
   if (app.id === "high-signal" && tool.operation === "brief" && args.date !== undefined
     && objectValue(payload, "editionDate") !== args.date) {
@@ -376,7 +380,7 @@ export function normalizeToolResult(options: {
   );
   const collectionPayload = briefSection
     ? { rows: briefSection.rows }
-    : tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload;
+    : launchdeskCatalog ?? (tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload);
   if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
   }
@@ -2090,7 +2094,7 @@ const saasMaker: AppDefinition = {
   baseUrl: "https://sassmaker.com",
   baseUrlEnv: "SAAS_MAKER_API_URL",
   instructions:
-    "Read-only access to SaaS Maker's privacy-checked public portfolio, funding snapshot, and Launchdesk destination records. Funding priority and stage-fit fields are SaaS Maker assessments, not program claims; retain Unknown, N/A, evidence quality, source, and export dates. Launchdesk grade, routes, and notes are research judgments with source links and explicit unknowns, not guaranteed outcomes. Never expose private Fleet configuration, operations, credentials, or owner-only data.",
+    "Read-only access to SaaS Maker's privacy-checked public portfolio, funding snapshot, and Launchdesk destination catalog and records. Funding priority and stage-fit fields are SaaS Maker assessments, not program claims; retain Unknown, N/A, evidence quality, source, and export dates. Launchdesk grade, routes, and notes are research judgments with source links and explicit unknowns, not guaranteed outcomes. Never expose private Fleet configuration, operations, credentials, or owner-only data.",
   operations: {
     catalog: { path: () => "/mcp-catalog.json", mode: "public-agent-catalog" },
     funding: { path: () => "/funding.json", mode: "public-funding-snapshot" },
@@ -2098,6 +2102,10 @@ const saasMaker: AppDefinition = {
     launchdeskDestination: {
       path: (args) => `/launchdesk/${encodeURIComponent(String(args.domain))}.json`,
       mode: "public-launchdesk-record",
+    },
+    launchdeskCatalog: {
+      path: () => "/launchdesk/catalog.json",
+      mode: "public-launchdesk-snapshot",
     },
   },
   tools: {
@@ -2127,11 +2135,21 @@ const saasMaker: AppDefinition = {
     get_public_launchdesk_destination: {
       title: "Get public Launchdesk destination",
       description:
-        "Retrieve one public Launchdesk destination or research playbook by exact hostname. Preserve its grade, retrieved date, source links, explicit unknowns, and route conditions. This is the published catalog record, not an assurance of acceptance or results; full-catalog search is not provided.",
+        "Retrieve one public Launchdesk destination or research playbook by exact hostname. Preserve its grade, retrieved date, source links, explicit unknowns, and route conditions. This is the published catalog record, not an assurance of acceptance or results.",
       inputSchema: { domain: publicCatalogDomain },
       operation: "launchdeskDestination",
       mode: "public-launchdesk-record",
       detail: true,
+    },
+    search_public_launchdesk_destinations: {
+      title: "Search public Launchdesk destinations",
+      description: "Browse and filter the published Launchdesk catalog by name or domain, category, link type, price, reported domain rating, submission route, or playbook. Unreported values remain unknown. Use the returned domain to read evidence or a playbook.",
+      inputSchema: { ...launchdeskFilters, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "launchdeskCatalog",
+      mode: "public-launchdesk-snapshot",
+      collectionKeys: ["destinations"],
+      requireCollection: true,
+      localPagination: "collection-length",
     },
     search_public_products: {
       title: "Search public products",
