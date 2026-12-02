@@ -1,7 +1,7 @@
 # Free AI local MCP
 
 This local, read-only stdio server discovers Free AI's public model catalogue.
-It reads the anonymous public model catalogue, current routing status, provider statistics, and the aggregate routing ledger at
+It reads the anonymous public model catalogue, current routing status, provider statistics, a published benchmark fixture, and the aggregate routing ledger at
 `https://ai-gateway.sassmaker.com`. It does not read environment variables, use
 credentials, call model inference, start a network listener, or change any MCP
 client configuration.
@@ -30,6 +30,9 @@ client configuration.
   attempts. Results include active and total models, attempts, success rate,
   average latency, and public quota status. Missing values are null, including
   success and latency for providers with zero recorded attempts.
+- `get_free_ai_benchmark_optimizer`: reads the public Benchmark & Cost Optimizer
+  fixture, including the model matrix, workload routes, example experiments,
+  cost basis, and fixture generation time.
 
 Model fields, including health and routing fields, are passed through the
 published schema. Capability and routing values are source-declared, not

@@ -26,6 +26,7 @@ try {
   assert.deepEqual(tools.map(({ name }) => name), [
     "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger", "get_free_ai_routing_status",
     "get_free_ai_provider_stats",
+    "get_free_ai_benchmark_optimizer",
   ]);
   const listed = await client.callTool({ name: "list_free_ai_models", arguments: { limit: 5 } });
   assert.equal(listed.isError, undefined);
@@ -46,6 +47,13 @@ try {
   const providerTable = providerStats.structuredContent;
   assert.equal(providerTable.source.url, "https://ai-gateway.sassmaker.com/v1/stats/providers");
   assert.ok(providerTable.items.length > 0, "live public provider table is non-empty");
+  const benchmarkResult = await client.callTool({ name: "get_free_ai_benchmark_optimizer", arguments: {} });
+  assert.equal(benchmarkResult.isError, undefined);
+  assert.equal(benchmarkResult.structuredContent.source.url, "https://ai-gateway.sassmaker.com/v1/benchmark/optimizer");
+  const benchmark = benchmarkResult.structuredContent.benchmark;
+  assert.equal(benchmark.source, "fixture");
+  assert.equal(benchmark.privacy.uses_synthetic_benchmarks, true);
+  assert.ok(benchmark.workloads.length && benchmark.candidates.length);
   const ledgers = [];
   for (const project_id of ["meme-lab", "knowledge-base"]) {
     const response = await client.callTool({
@@ -73,6 +81,13 @@ try {
     modelCatalogue: { listCount: result.items.length, total: result.total, exactLookup: id,
       source: result.source.url, retrievedAt: result.source.retrievedAt },
     routingLedgers: ledgers,
+    benchmark: {
+      workloadCount: benchmark.workloads.length,
+      candidateCount: benchmark.candidates.length,
+      recommendationCount: benchmark.routes_by_workload.length,
+      experimentCount: benchmark.experiments.length,
+      fixture: benchmark.source,
+    },
     providerStats: { count: providerTable.items.length, source: providerTable.source.url },
     routingStatus: {
       fallbackCount: routingStatus.structuredContent.routing.fallback_order.length,
