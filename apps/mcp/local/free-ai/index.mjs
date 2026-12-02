@@ -7,6 +7,7 @@ import { z } from "zod";
 export const FREE_AI_ROUTING_STATUS_URL = "https://ai-gateway.sassmaker.com/v1/routing/status";
 export const FREE_AI_MODELS_URL = "https://ai-gateway.sassmaker.com/v1/models";
 export const FREE_AI_ROUTING_LEDGER_URL = "https://ai-gateway.sassmaker.com/v1/routing/ledger";
+export const FREE_AI_PROVIDER_STATS_URL = "https://ai-gateway.sassmaker.com/v1/stats/providers";
 export const MAX_MODEL_RESPONSE_BYTES = 1_000_000;
 const MAX_LIMIT = 50;
 const LEDGER_PROJECT_IDS = ["meme-lab", "knowledge-base"];
@@ -150,6 +151,28 @@ const routingStatusSchema = z.object({
 });
 const routingStatusOutput = resultBase.extend({ routing: routingStatusSchema });
 
+const reportedNumber = z.number().nonnegative().nullable().catch(null);
+const providerStatsSchema = z.object({
+  provider: z.string().trim().min(1).max(120),
+  total_models: reportedNumber,
+  active_models: reportedNumber,
+  total_attempts: reportedNumber,
+  success_rate: z.number().min(0).max(1).nullable().catch(null),
+  avg_latency_ms: reportedNumber,
+});
+const publicQuotaSchema = z.object({
+  status: z.string().trim().min(1).max(80).nullable().catch(null),
+  remaining: reportedNumber,
+  limit: reportedNumber,
+}).nullable().catch(null);
+const providerStatsPayload = z.object({
+  stats: z.array(providerStatsSchema).max(200),
+  quotas: z.record(z.string(), publicQuotaSchema).catch({}),
+});
+const providerStatsOutput = resultBase.extend({
+  items: z.array(providerStatsSchema.extend({ quota: publicQuotaSchema })),
+});
+
 async function readBoundedJson(response, maximumBytes = MAX_MODEL_RESPONSE_BYTES, label = "Free AI response") {
   if (!response.body) throw new Error("Free AI returned an empty response.");
   const reader = response.body.getReader();
@@ -213,6 +236,35 @@ export async function fetchRoutingStatus(fetchImpl = fetch, now = () => new Date
   };
 }
 
+async function fetchProviderStats(fetchImpl, now) {
+  const response = await fetchImpl(FREE_AI_PROVIDER_STATS_URL, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    redirect: "error",
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`Free AI provider stats are unavailable (HTTP ${response.status}).`);
+  const { stats, quotas } = providerStatsPayload.parse(
+    await readBoundedJson(response, MAX_MODEL_RESPONSE_BYTES, "Free AI provider stats"),
+  );
+  const items = stats
+    .sort((a, b) => (b.total_attempts ?? 0) - (a.total_attempts ?? 0))
+    .map((row) => {
+      const hasAttempts = row.total_attempts > 0;
+      return {
+        ...row,
+        success_rate: hasAttempts ? row.success_rate : null,
+        avg_latency_ms: hasAttempts ? row.avg_latency_ms : null,
+        quota: Object.hasOwn(quotas, row.provider) ? quotas[row.provider] : null,
+      };
+    });
+  return {
+    items,
+    source: { service: "Free AI", url: FREE_AI_PROVIDER_STATS_URL, retrievedAt: now().toISOString() },
+  };
+}
+
 export async function fetchRoutingLedger(projectId, days = 2, fetchImpl = fetch, now = () => new Date()) {
   if (!LEDGER_PROJECT_IDS.includes(projectId)) {
     throw new Error("Choose an explicitly supported project ID: meme-lab or knowledge-base.");
@@ -264,7 +316,7 @@ function toolResponse(structuredContent) {
 export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() } = {}) {
   const server = new McpServer(
     { name: "fleet-free-ai-local-readonly", version: "0.1.0" },
-    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue, current routing status, and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
+    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue, current routing status, provider statistics, and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
   );
 
   server.registerTool("list_free_ai_models", {
@@ -320,6 +372,20 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     const result = routingStatusOutput.parse(await fetchRoutingStatus(fetchImpl, now));
     return {
       content: [{ type: "text", text: "Retrieved Free AI's current public routing status." }],
+      structuredContent: result,
+    };
+  });
+
+  server.registerTool("get_free_ai_provider_stats", {
+    title: "Get Free AI provider statistics",
+    description: "Read the public provider table from the Free AI status page. Returns model availability, routing attempts, success rates, average latency, and public quota status in descending attempt order. Missing measurements and latency or success without attempt history are null. This GET runs no model inference.",
+    inputSchema: {},
+    outputSchema: providerStatsOutput,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async () => {
+    const result = providerStatsOutput.parse(await fetchProviderStats(fetchImpl, now));
+    return {
+      content: [{ type: "text", text: "Retrieved Free AI's public provider statistics." }],
       structuredContent: result,
     };
   });

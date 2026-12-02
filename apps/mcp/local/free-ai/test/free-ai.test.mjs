@@ -10,6 +10,7 @@ import {
   fetchRoutingLedger,
   fetchRoutingStatus,
   FREE_AI_MODELS_URL,
+  FREE_AI_PROVIDER_STATS_URL,
   FREE_AI_ROUTING_LEDGER_URL,
   FREE_AI_ROUTING_STATUS_URL,
 } from "../index.mjs";
@@ -216,6 +217,7 @@ test("routing ledger is fixed-origin, explicitly project-scoped, bounded, and pr
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(({ name }) => name), [
       "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger", "get_free_ai_routing_status",
+      "get_free_ai_provider_stats",
     ]);
     const populated = await client.callTool({
       name: "get_free_ai_routing_ledger", arguments: { project_id: "meme-lab", days: 2 },
@@ -303,3 +305,50 @@ function validEmptyLedger() {
     top_fallback_signatures: [],
   };
 }
+
+test("provider stats expose only the public status table and preserve unavailable measurements", async () => {
+  const fetchImpl = async (url, init) => {
+    assert.equal(url, FREE_AI_PROVIDER_STATS_URL);
+    assert.equal(init.method, "GET");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.equal(new Headers(init.headers).get("authorization"), null);
+    assert.equal(new Headers(init.headers).get("cookie"), null);
+    return Response.json({
+      stats: [
+        { provider: "idle", total_models: 2, active_models: 1, total_attempts: 0, success_rate: 0, avg_latency_ms: 0 },
+        { provider: "used", total_models: 5, active_models: 4, total_attempts: 12, success_rate: 0.75,
+          avg_latency_ms: 118.5, failure_breakdown: { example: 1 } },
+        { provider: "incomplete", total_models: 1, total_attempts: 3, success_rate: 1.1 },
+      ],
+      quotas: {
+        used: { status: "limited", remaining: 2, limit: 10, reason: "upstream diagnostic detail" },
+        offTable: { status: "ready" },
+      },
+    });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createFreeAiServer({ fetchImpl, now: () => new Date("2026-12-02T15:00:00.000Z") });
+  const client = new Client({ name: "free-ai-provider-stats-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    assert.equal(tools.find(({ name }) => name === "get_free_ai_provider_stats").annotations.readOnlyHint, true);
+    const result = await client.callTool({ name: "get_free_ai_provider_stats", arguments: {} });
+    assert.equal(result.isError, undefined);
+    assert.deepEqual(result.structuredContent, {
+      source: { service: "Free AI", url: FREE_AI_PROVIDER_STATS_URL, retrievedAt: "2026-12-02T15:00:00.000Z" },
+      items: [
+        { provider: "used", total_models: 5, active_models: 4, total_attempts: 12, success_rate: 0.75,
+          avg_latency_ms: 118.5, quota: { status: "limited", remaining: 2, limit: 10 } },
+        { provider: "incomplete", total_models: 1, active_models: null, total_attempts: 3, success_rate: null,
+          avg_latency_ms: null, quota: null },
+        { provider: "idle", total_models: 2, active_models: 1, total_attempts: 0, success_rate: null,
+          avg_latency_ms: null, quota: null },
+      ],
+    });
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
