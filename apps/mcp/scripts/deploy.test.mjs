@@ -27,6 +27,23 @@ if (tool === 'git') {
   else if (key !== 'fetch --quiet origin') process.exit(90);
 } else if (tool === 'gh') {
   if (args[0] === 'auth') process.exit(scenario === 'unauthenticated' ? 1 : 0);
+  if (args[0] === 'api') {
+    if (args[1] !== 'repos/sass-maker/saas-maker/actions/runs/12345678901') process.exit(92);
+    if (scenario === 'exact-missing') process.exit(1);
+    const repo = 'sass-maker/saas-maker';
+    process.stdout.write(JSON.stringify({
+      id: scenario === 'exact-wrong-id' ? 12345678902 : 12345678901,
+      repository: {full_name: scenario === 'exact-wrong-repo' ? 'another/saas-maker' : repo},
+      head_repository: {full_name: scenario === 'exact-fork' ? 'fork/saas-maker' : repo},
+      path: scenario === 'exact-wrong-workflow' ? '.github/workflows/ci.yml' : '.github/workflows/mcp-ci.yml',
+      head_branch: scenario === 'exact-wrong-branch' ? 'feature' : 'main',
+      head_sha: scenario === 'exact-stale-ci' ? 'b'.repeat(40) : '${sha}',
+      event: scenario === 'exact-pr' ? 'pull_request' : 'workflow_dispatch',
+      status: scenario === 'exact-pending' ? 'in_progress' : 'completed',
+      conclusion: scenario === 'exact-failed' ? 'failure' : 'success',
+    }));
+    process.exit(0);
+  }
   if (args[0] !== 'run' || args[1] !== 'list') process.exit(91);
   if (args[args.indexOf('--workflow') + 1] !== 'mcp-ci.yml') process.exit(92);
   if (args[args.indexOf('-R') + 1] !== 'sass-maker/saas-maker') process.exit(93);
@@ -38,14 +55,15 @@ if (tool === 'git') {
 } else process.exit(94);
 `;
 
-async function attempt(t, scenario) {
+async function attempt(t, scenario, args = []) {
   const scratch = await mkdtemp(join(tmpdir(), 'mcp-deploy-test-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const capture = join(scratch, 'calls.jsonl');
+  await writeFile(capture, '');
   for (const name of ['git', 'gh', 'pnpm']) {
     await writeFile(join(scratch, name), stub, { mode: 0o755 });
   }
-  const result = spawnSync(process.execPath, [deploy], {
+  const result = spawnSync(process.execPath, [deploy, ...args], {
     cwd: tmpdir(),
     encoding: 'utf8',
     env: {
@@ -56,7 +74,8 @@ async function attempt(t, scenario) {
     },
   });
   assert.ifError(result.error);
-  const calls = (await readFile(capture, 'utf8')).trim().split('\n').map(JSON.parse);
+  const output = (await readFile(capture, 'utf8')).trim();
+  const calls = output ? output.split('\n').map(JSON.parse) : [];
   return { ...result, calls };
 }
 
@@ -88,4 +107,35 @@ test('deploy reports a failed Worker upload', async (t) => {
   const result = await attempt(t, 'upload-failed');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /wrangler deploy exited with status 1/u);
+});
+
+const exactRunArgs = ['--ci-run-id', '12345678901'];
+
+test('deploy can verify a successful exact main MCP workflow run directly', async (t) => {
+  const result = await attempt(t, 'exact-success', ['--', ...exactRunArgs]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.calls.some((call) => call.tool === 'gh' && call.args[0] === 'api'), true);
+  assert.equal(result.calls.some((call) => call.tool === 'gh' && call.args[0] === 'run'), false);
+  assert.deepEqual(result.calls.find((call) => call.tool === 'pnpm')?.args, [
+    'exec', 'wrangler', 'deploy', '--tag', sha,
+  ]);
+});
+
+for (const scenario of [
+  'exact-wrong-id', 'exact-wrong-repo', 'exact-fork', 'exact-wrong-workflow',
+  'exact-wrong-branch', 'exact-stale-ci', 'exact-pr', 'exact-pending', 'exact-failed', 'exact-missing',
+]) {
+  test(`deploy blocks ${scenario} before any Worker upload`, async (t) => {
+    const result = await attempt(t, scenario, exactRunArgs);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /could not read GitHub Actions run|not a successful mcp-ci.yml run/u);
+    assert.equal(result.calls.some((call) => call.tool === 'pnpm'), false);
+  });
+}
+
+test('deploy rejects malformed explicit run arguments before querying GitHub', async (t) => {
+  const result = await attempt(t, 'exact-success', ['--ci-run-id', '../workflow']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /expected --ci-run-id/u);
+  assert.deepEqual(result.calls, []);
 });
