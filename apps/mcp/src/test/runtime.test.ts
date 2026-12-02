@@ -1432,12 +1432,13 @@ test("TechData exposes exact Reddit capture reads and denies expired or mismatch
     if (query === "removed") {
       return Response.json({ error: "revision-removed", internal: "fixture-private-upstream-error" }, { status: 410 });
     }
-    if (url.pathname.startsWith(base + "/export/")) {
+    if (url.pathname.toLowerCase().startsWith(base.toLowerCase() + "/export/")) {
       const kind = url.pathname.endsWith("/comments") ? "comments" : "posts";
       const format = url.searchParams.get("format") ?? "csv";
       const download = new URL(url);
       download.searchParams.set("download", "1");
       if (query === "foreign-link") download.hostname = "unrelated.invalid";
+      if (query === "canonical-case") download.pathname = base + "/export/" + kind;
       if (query === "wrong-filter") download.searchParams.delete("q");
       return Response.json({ data: { kind, format, rowCount: 2, downloadUrl: download.href, capture }, provenance });
     }
@@ -1481,6 +1482,12 @@ test("TechData exposes exact Reddit capture reads and denies expired or mismatch
     assert.equal(postsFile?.item?.kind, "posts");
     assert.equal(postsFile?.item?.format, "json");
     assert.equal(commentsFile?.item?.kind, "comments");
+    const canonical = await client.callTool({
+      name: exp, arguments: { ...selected, subreddit: "ai_agents", kind: "posts", q: "canonical-case" },
+    });
+    const canonicalLink = toolResultSchema.parse(canonical.structuredContent).item?.downloadUrl;
+    assert.equal(typeof canonicalLink, "string");
+    assert.match(String(canonicalLink), /AI_Agents/);
     const listRequest = requests.find((url) => url.pathname === base + "/posts");
     assert.equal(listRequest?.searchParams.get("v"), prefix);
     assert.deepEqual(listRequest?.searchParams.getAll("label"), ["Tooling", "Help"]);

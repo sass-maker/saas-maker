@@ -1061,20 +1061,25 @@ function verifyRedditCapture(payload: unknown, args: Record<string, unknown>) {
       throw new ConnectionError("invalid_upstream_response", "TechData returned a different Reddit thread.");
     }
   }
-  if (args.kind !== undefined) verifyRedditDownload(result, args);
+  if (args.kind !== undefined) verifyRedditDownload(result, args, subreddit);
 }
 
-function verifyRedditDownload(result: unknown, args: Record<string, unknown>) {
+function verifyRedditDownload(result: unknown, args: Record<string, unknown>, subreddit: string) {
   const rawLink = objectValue(result, "downloadUrl");
   const link = typeof rawLink === "string" && URL.canParse(rawLink) ? new URL(rawLink) : null;
   const expected = new URL(redditCapturePath(args, `export/${encodeURIComponent(String(args.kind))}`), techdataOrigin);
+  const canonicalPath = new URL(
+    redditCapturePath({ ...args, subreddit }, `export/${encodeURIComponent(String(args.kind))}`),
+    techdataOrigin,
+  ).pathname;
   const query = new URLSearchParams(link?.search);
   const downloadFlags = query.getAll("download");
   query.delete("download");
   query.sort();
   expected.searchParams.sort();
   if (
-    !link || link.origin !== expected.origin || link.pathname !== expected.pathname ||
+    !link || link.origin !== expected.origin ||
+    (link.pathname !== expected.pathname && link.pathname !== canonicalPath) ||
     link.username || link.password || link.hash ||
     downloadFlags.length !== 1 || downloadFlags[0] !== "1" ||
     query.toString() !== expected.searchParams.toString() ||
