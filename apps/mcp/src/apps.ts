@@ -369,6 +369,8 @@ export function normalizeToolResult(options: {
     ...(tool.preserveSnapshotMetadata ? snapshotSourceEvidence(payload) : {}),
     ...(briefSection ? { brief: briefSection.evidence } : {}),
     ...(trackRecordCohort === undefined ? {} : { trackRecord: { cohort: trackRecordCohort } }),
+    ...(app.id === "high-signal" && tool.operation === "sourceAccuracy"
+      ? { sourceAccuracy: { cohort: args.cohort ?? "live" } } : {}),
     ...(starboardToolCatalog ? { catalog: starboardToolCatalog.evidence } : {}),
   };
   const base = {
@@ -813,6 +815,8 @@ const highSignalBriefRegion = z.enum([
 ]).optional();
 
 const highSignalNewsDate = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).optional();
+const highSignalCohort = z.enum(["live", "backfill"]).optional()
+  .describe("Live published predictions (default) or historical replay (backfill).");
 
 const highSignal: AppDefinition = {
   id: "high-signal",
@@ -847,6 +851,10 @@ const highSignal: AppDefinition = {
     trackRecord: {
       baseUrl: "https://api.highsignal.app",
       path: (a) => queryPath("/track-record", { cohort: a.cohort ?? "live" }),
+    },
+    sourceAccuracy: {
+      baseUrl: "https://api.highsignal.app",
+      path: () => "/track-record/source-accuracy",
     },
     daily: {
       baseUrl: "https://api.highsignal.app",
@@ -946,12 +954,22 @@ const highSignal: AppDefinition = {
       title: "Get track record",
       description: "Page through live prediction outcomes or historical replay outcomes in a separate cohort. Interpret small resolved samples with care.",
       inputSchema: {
-        cohort: z.enum(["live", "backfill"]).optional()
-          .describe("Live published predictions (default) or historical replay (backfill)."),
+        cohort: highSignalCohort,
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
       operation: "trackRecord", mode: "public-api", collectionKeys: ["buckets"], requireCollection: true,
+    },
+    get_source_accuracy: {
+      title: "Get source accuracy",
+      description: "Read outcome counts and reported hit rates grouped by evidence source class. Live predictions and historical replay are separate cohorts. Interpret small samples with care.",
+      inputSchema: {
+        cohort: highSignalCohort,
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "sourceAccuracy", mode: "public-api", collectionKeys: ["live"], requireCollection: true,
+      collectionKeyByArgument: { argument: "cohort", values: { live: "live", backfill: "backfill" } },
     },
     get_daily_signals: {
       title: "Get daily signals",

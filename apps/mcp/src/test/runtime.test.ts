@@ -1068,7 +1068,7 @@ test("High Signal preserves installed tool names and exposes source browsing", (
     "get_daily_brief",
     "list_public_brief_dates",
     "browse_daily_brief_section", "list_news", "get_news", "search_signals", "get_signal",
-    "get_track_record", "get_daily_signals", "get_signal_evidence", "get_entity",
+    "get_track_record", "get_source_accuracy", "get_daily_signals", "get_signal_evidence", "get_entity",
     "get_source_coverage", "browse_source",
   ]);
   const input = app.tools.get_entity!.inputSchema.entity_id!;
@@ -1406,6 +1406,7 @@ test("High Signal installed methods retain their original response semantics", (
   assert.deepEqual(trackRecord.sourceEvidence, { trackRecord: { cohort: "live" } });
   assert.equal(app.operations.trackRecord!.path({}), "/track-record?cohort=live");
   assert.throws(() => normalize("get_track_record", { cohort: "live", buckets: [] }, { cohort: "backfill" }), /different track record cohort/i);
+  assert.throws(() => normalize("get_source_accuracy", { live: [] }, { cohort: "backfill" }), /missing its public collection/i);
 });
 
 test("TechData discovery uses the public workbench and preserves partial search evidence", async () => {
@@ -1877,6 +1878,12 @@ test("installed High Signal connector methods execute through MCP transport", as
       const buckets = cohort === "backfill" ? [{ hit: 5, miss: 4 }, { hit: 6, miss: 3 }] : [{ hit: 2, miss: 1 }];
       return Response.json({ cohort, buckets });
     }
+    if (url.pathname === "/track-record/source-accuracy") {
+      return Response.json({
+        live: [{ sourceType: "official", hit: 0, miss: 1, hitRate: 0 }],
+        backfill: [{ sourceType: "archive", hit: 1, miss: 0, hitRate: 1 }, { sourceType: "news", hitRate: null }],
+      });
+    }
     return Response.json({ error: "unexpected_path" }, { status: 404 });
   };
   const server = buildServer("high-signal", fetchImpl);
@@ -1900,6 +1907,16 @@ test("installed High Signal connector methods execute through MCP transport", as
     assert.equal(replayResult.nextOffset, null);
     const invalid = await client.callTool({ name: "get_track_record", arguments: { cohort: "all" } });
     assert.equal(invalid.isError, true);
+    const sourceAccuracy = async (args: Record<string, unknown>) => toolResultSchema.parse(
+      (await client.callTool({ name: "get_source_accuracy", arguments: args })).structuredContent,
+    );
+    const liveAccuracy = await sourceAccuracy({});
+    assert.deepEqual(liveAccuracy.sourceEvidence, { sourceAccuracy: { cohort: "live" } });
+    assert.deepEqual(liveAccuracy.items, [{ sourceType: "official", hit: 0, miss: 1, hitRate: 0 }]);
+    const backfillAccuracy = await sourceAccuracy({ cohort: "backfill", limit: 1, offset: 1 });
+    assert.deepEqual(backfillAccuracy.sourceEvidence, { sourceAccuracy: { cohort: "backfill" } });
+    assert.deepEqual(backfillAccuracy.items, [{ sourceType: "news", hitRate: null }]);
+    assert.equal(backfillAccuracy.total, 2);
   } finally { await client.close(); await server.close(); }
 });
 
