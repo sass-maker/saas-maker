@@ -1352,6 +1352,66 @@ test("TechData Product Hunt returns one exact published record from a bounded pu
   }
 });
 
+test("TechData retains Reddit community expiry, filters, provenance and the export link", async () => {
+  const query = {
+    q: "agents",
+    coverage: ["complete", "partial"],
+    date: ["2026-11-23", "2026-11-24"],
+    sort: "date:desc",
+  };
+  const provenance = { source: "Reddit, via Reddit Insights capture runs", collectedAt: "2026-11-24" };
+  const row = { subreddit: "AI_Agents", date: "2026-11-24", revision: "a".repeat(40), coverage: "complete" };
+  const downloadUrl = "https://data.highsignal.app/api/reddit/communities/export?download=1&format=json";
+  const requests: URL[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    if (url.pathname === "/api/reddit/communities/export") {
+      return Response.json({ data: { format: "json", rowCount: 1, availability: "current", downloadUrl }, provenance });
+    }
+    const availability = url.searchParams.get("q") === "expired" ? "expired" : "current";
+    const rows = availability === "expired" ? [] : [row];
+    return Response.json({ rows, total: rows.length, availability, provenance });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-reddit-communities-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const names = ["browse_reddit_communities", "export_reddit_communities"] as const;
+    const { tools } = await client.listTools();
+    for (const name of names) assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+    const [current, expired, download] = await Promise.all([
+      client.callTool({ name: names[0], arguments: { ...query, limit: 5, offset: 1 } }),
+      client.callTool({ name: names[0], arguments: { q: "expired" } }),
+      client.callTool({ name: names[1], arguments: { ...query, format: "json" } }),
+    ]);
+    const currentList = toolResultSchema.parse(current.structuredContent);
+    assert.equal(currentList.item?.availability, "current");
+    assert.deepEqual(currentList.item?.rows, [row]);
+    assert.deepEqual(currentList.sourceEvidence, { provenance });
+    const expiredList = toolResultSchema.parse(expired.structuredContent);
+    assert.equal(expiredList.item?.availability, "expired");
+    assert.deepEqual(expiredList.item?.rows, []);
+    const exported = toolResultSchema.parse(download.structuredContent);
+    assert.deepEqual(exported.item, { format: "json", rowCount: 1, availability: "current", downloadUrl });
+
+    const filtered = requests.find((url) => url.searchParams.get("limit") === "5")!;
+    assert.equal(filtered.origin + filtered.pathname, "https://data.highsignal.app/api/reddit/communities");
+    assert.deepEqual(filtered.searchParams.getAll("coverage"), query.coverage);
+    assert.deepEqual(filtered.searchParams.getAll("date"), query.date);
+    assert.equal(filtered.searchParams.get("sort"), query.sort);
+    assert.equal(filtered.searchParams.get("offset"), "1");
+    assert.equal(requests.find((url) => url.pathname.endsWith("/export"))?.searchParams.has("download"), false);
+    const invalid = await client.callTool({ name: names[0], arguments: { date: ["../snapshots"] } });
+    assert.equal(invalid.isError, true);
+    assert.equal(requests.length, 3);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData exposes Nomad filters and public podcast browsing over MCP", async () => {
   const app = APP_DEFINITIONS.techdata;
   const provenance = { source: "Fixture source", collectedAt: "2026-11-30" };
