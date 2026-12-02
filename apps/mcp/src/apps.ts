@@ -986,16 +986,39 @@ const nomadFilters = {
   aqi: nomadRange,
 };
 
-function nomadPlacesPath(args: Record<string, unknown>, route = "/api/nomad/places"): string {
-  const { region, country, visa, ...scalarFilters } = args;
-  const path = queryPath(route, scalarFilters);
-  const url = new URL(path, techdataOrigin);
-  for (const [key, values] of Object.entries({ region, country, visa })) {
+function techdataFilteredPath(
+  route: string,
+  scalarFilters: Record<string, unknown>,
+  facetFilters: Record<string, unknown>,
+): string {
+  const url = new URL(queryPath(route, scalarFilters), techdataOrigin);
+  for (const [key, values] of Object.entries(facetFilters)) {
     if (Array.isArray(values)) {
       for (const value of values) url.searchParams.append(key, String(value));
     }
   }
   return url.pathname + url.search;
+}
+
+function nomadPlacesPath(args: Record<string, unknown>, route = "/api/nomad/places"): string {
+  const { region, country, visa, ...scalarFilters } = args;
+  return techdataFilteredPath(route, scalarFilters, { region, country, visa });
+}
+
+const redditCommunityFilters = {
+  q: optionalQuery,
+  coverage: z.array(boundedText).max(8).optional(),
+  date: z.array(z.string().date()).max(14).optional(),
+  sort: z.templateLiteral([
+    z.enum(["subreddit", "posts", "comments", "coverage", "date", "dates"]),
+    ":",
+    z.enum(["asc", "desc"]),
+  ]).optional(),
+};
+
+function redditCommunityPath(args: Record<string, unknown>, route = "/api/reddit/communities"): string {
+  const { coverage, date, ...scalarFilters } = args;
+  return techdataFilteredPath(route, scalarFilters, { coverage, date });
 }
 
 const productHuntSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9][a-z0-9-]*$/u);
@@ -1046,6 +1069,14 @@ const techdata: AppDefinition = {
     search: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/search", { q: args.q, collection: args.collection, limit: args.limit }),
+    },
+    redditCommunities: {
+      baseUrl: techdataOrigin,
+      path: redditCommunityPath,
+    },
+    redditCommunityExport: {
+      baseUrl: techdataOrigin,
+      path: (args) => redditCommunityPath(args, "/api/reddit/communities/export"),
     },
     nomadPlaces: {
       baseUrl: techdataOrigin,
@@ -1186,6 +1217,28 @@ const techdata: AppDefinition = {
       detail: true,
       collectionKeys: ["hits"],
       requireCollection: true,
+    },
+    browse_reddit_communities: {
+      title: "Browse TechData Reddit communities",
+      description:
+        "Browse retained public Reddit communities with capture dates, coverage and pinned source revisions. Filter by subreddit, date, or coverage. An expired availability status means the source currently has no retained captures.",
+      inputSchema: { ...redditCommunityFilters, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "redditCommunities",
+      mode: "public-api",
+      detail: true,
+      collectionKeys: ["rows"],
+      requireCollection: true,
+      preserveSourceEvidence: true,
+    },
+    export_reddit_communities: {
+      title: "Export TechData Reddit communities",
+      description:
+        "Get a CSV or JSON download link for all retained Reddit communities matching the workbench filters. The download rechecks retention when opened and includes source attribution.",
+      inputSchema: { ...redditCommunityFilters, ...tabularExportFormat },
+      operation: "redditCommunityExport",
+      mode: "public-api",
+      detail: true,
+      preserveSourceEvidence: true,
     },
     search_nomad_places: {
       title: "Search Nomad Atlas places",
