@@ -1412,6 +1412,111 @@ test("TechData retains Reddit community expiry, filters, provenance and the expo
   }
 });
 
+test("TechData exposes exact Reddit capture reads and denies expired or mismatched evidence", async () => {
+  const revision = "ab".repeat(32);
+  const prefix = revision.slice(0, 12);
+  const capture = {
+    subreddit: "AI_Agents",
+    date: "2026-11-24",
+    source: { revision },
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  };
+  const selected = { subreddit: capture.subreddit, date: capture.date, revision };
+  const provenance = { source: "Reddit, via Reddit Insights capture runs", revision };
+  const base = "/api/reddit/captures/2026-11-24/AI_Agents";
+  const requests: URL[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    requests.push(url);
+    const query = url.searchParams.get("q");
+    if (query === "removed") {
+      return Response.json({ error: "revision-removed", internal: "fixture-private-upstream-error" }, { status: 410 });
+    }
+    if (url.pathname.startsWith(base + "/export/")) {
+      const kind = url.pathname.endsWith("/comments") ? "comments" : "posts";
+      const format = url.searchParams.get("format") ?? "csv";
+      const download = new URL(url);
+      download.searchParams.set("download", "1");
+      if (query === "foreign-link") download.hostname = "unrelated.invalid";
+      if (query === "wrong-filter") download.searchParams.delete("q");
+      return Response.json({ data: { kind, format, rowCount: 2, downloadUrl: download.href, capture }, provenance });
+    }
+    if (url.pathname.startsWith(base + "/posts/")) {
+      const id = url.pathname.endsWith("/mismatch") ? "other" : "thread";
+      return Response.json({
+        post: { id, body: "retained thread" }, comments: [{ id: "reply", postId: id, parentId: "t3_thread" }],
+        retainedComments: 2, offset: 1, capture, provenance,
+      });
+    }
+    const selectedCapture = query === "wrong-revision"
+      ? { ...capture, source: { revision: prefix + "0".repeat(52) } }
+      : query === "expired-payload"
+        ? { ...capture, expiresAt: "2026-01-01T00:00:00Z" } : capture;
+    return Response.json({ rows: [{ id: "thread", title: "retained thread" }], total: 2, offset: 1, capture: selectedCapture, provenance });
+  };
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", fetchImpl);
+  const client = new Client({ name: "techdata-reddit-capture-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const browse = "browse_reddit_threads";
+    const detail = "get_reddit_thread";
+    const exp = "export_reddit_capture";
+    const { tools } = await client.listTools();
+    for (const name of [browse, detail, exp]) {
+      assert.equal(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, true);
+    }
+    const outcomes = await Promise.all([
+      client.callTool({ name: browse, arguments: { ...selected, q: "agents", label: ["Tooling", "Help"], score: "3..20", sort: "score:asc", offset: 1 } }),
+      client.callTool({ name: detail, arguments: { ...selected, revision: prefix, post_id: "thread", limit: 1, offset: 1 } }),
+      client.callTool({ name: exp, arguments: { ...selected, kind: "posts", format: "json", q: "agents" } }),
+      client.callTool({ name: exp, arguments: { ...selected, kind: "comments" } }),
+    ]);
+    for (const outcome of outcomes) assert.notEqual(outcome.isError, true, JSON.stringify(outcome.structuredContent));
+    const [threads, thread, postsFile, commentsFile] = outcomes.map((result) => toolResultSchema.parse(result.structuredContent));
+    assert.deepEqual(threads?.item?.rows, [{ id: "thread", title: "retained thread" }]);
+    assert.deepEqual(threads?.sourceEvidence, { provenance });
+    assert.deepEqual(thread?.item?.comments, [{ id: "reply", postId: "thread", parentId: "t3_thread" }]);
+    assert.equal(thread?.item?.retainedComments, 2);
+    assert.equal(postsFile?.item?.kind, "posts");
+    assert.equal(postsFile?.item?.format, "json");
+    assert.equal(commentsFile?.item?.kind, "comments");
+    const listRequest = requests.find((url) => url.pathname === base + "/posts");
+    assert.equal(listRequest?.searchParams.get("v"), prefix);
+    assert.deepEqual(listRequest?.searchParams.getAll("label"), ["Tooling", "Help"]);
+    assert.equal(listRequest?.searchParams.get("offset"), "1");
+    assert.equal(listRequest?.searchParams.get("score"), "3..20");
+    assert.equal(requests.find((url) => url.pathname === base + "/export/posts")?.searchParams.has("download"), false);
+    const before = requests.length;
+    const removed = await client.callTool({ name: browse, arguments: { ...selected, q: "removed" } });
+    assert.equal(removed.isError, true);
+    const removedResult = toolResultSchema.parse(removed.structuredContent);
+    assert.equal(removedResult.error?.code, "not_found");
+    assert.match(removedResult.error?.message ?? "", /expired or was removed/);
+    assert.ok(!JSON.stringify(removedResult).includes("fixture-private-upstream-error"));
+    assert.equal(requests.length, before + 1, "a removed revision is never retried");
+    const invalid = await Promise.all([
+      client.callTool({ name: browse, arguments: { ...selected, q: "wrong-revision" } }),
+      client.callTool({ name: detail, arguments: { ...selected, post_id: "mismatch" } }),
+      client.callTool({ name: exp, arguments: { ...selected, kind: "posts", q: "foreign-link" } }),
+      client.callTool({ name: exp, arguments: { ...selected, kind: "posts", q: "wrong-filter" } }),
+    ]);
+    for (const response of invalid) {
+      assert.equal(response.isError, true);
+      assert.equal(toolResultSchema.parse(response.structuredContent).error?.code, "invalid_upstream_response");
+    }
+    const expired = await client.callTool({ name: browse, arguments: { ...selected, q: "expired-payload" } });
+    assert.equal(toolResultSchema.parse(expired.structuredContent).error?.code, "not_found");
+    const requestCount = requests.length;
+    const invalidSelector = await client.callTool({ name: browse, arguments: { ...selected, revision: "../catalog" } });
+    assert.equal(invalidSelector.isError, true);
+    assert.equal(requests.length, requestCount, "reject invalid selectors before fetching");
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("TechData exposes Nomad filters and public podcast browsing over MCP", async () => {
   const app = APP_DEFINITIONS.techdata;
   const provenance = { source: "Fixture source", collectedAt: "2026-11-30" };
