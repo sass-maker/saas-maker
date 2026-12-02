@@ -10,6 +10,7 @@ import {
 import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./sanitize.js";
 import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
+import type { ReadOperation } from "./http.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
@@ -72,21 +73,7 @@ export interface AppDefinition {
   tokenPrefix?: string;
   instructions: string;
   tools: Record<string, ToolDefinition>;
-  operations: Record<
-    string,
-    {
-      path: (args: Record<string, unknown>) => string;
-      auth?: boolean;
-      baseUrl?: string;
-      mode?: string;
-      invalidRequestMessage?: string;
-      fallback?: {
-        baseUrl: string;
-        path: (args: Record<string, unknown>) => string;
-        mode: string;
-      };
-    }
-  >;
+  operations: Record<string, ReadOperation<Record<string, unknown>>>;
 }
 
 const boundedText = z.string().trim().min(1).max(200);
@@ -340,6 +327,9 @@ export function normalizeToolResult(options: {
 }): ToolResult {
   const { app, toolName, tool, payload, args, sourceUrl, retrievalMode, freshness } = options;
   const resolvedFreshness = freshness ?? explicitFreshness(payload);
+  if (app.id === "techdata" && ["redditThreads", "redditThread", "redditCaptureExport"].includes(tool.operation)) {
+    verifyRedditCapture(payload, args);
+  }
   if (app.id === "high-signal" && tool.operation === "brief" && args.date !== undefined
     && objectValue(payload, "editionDate") !== args.date) {
     throw new ConnectionError("invalid_upstream_response", "High Signal returned a different edition date.");
@@ -1021,6 +1011,84 @@ function redditCommunityPath(args: Record<string, unknown>, route = "/api/reddit
   return techdataFilteredPath(route, scalarFilters, { coverage, date });
 }
 
+const redditCaptureInput = {
+  subreddit: z.string().regex(/^[A-Za-z0-9_]{2,30}$/u),
+  date: z.string().date(),
+  revision: z.string().regex(/^(?:[a-f0-9]{12}|[a-f0-9]{40}|[a-f0-9]{64})$/u)
+    .describe("Use the source revision from browse_reddit_communities or its first 12 characters."),
+};
+const redditPostFilters = {
+  q: optionalQuery,
+  label: z.array(boundedText).max(8).optional(),
+  score: nomadRange,
+  sort: z.templateLiteral([
+    z.enum(["title", "score", "commentCount", "flair", "createdUtc"]),
+    ":",
+    z.enum(["asc", "desc"]),
+  ]).optional(),
+};
+const redditCaptureGoneMessage = "This Reddit capture has expired or was removed. Use browse_reddit_communities to find a current capture.";
+
+function redditCapturePath(args: Record<string, unknown>, resource: string): string {
+  const { subreddit, date, revision, label, post_id: _postId, kind, ...filters } = args;
+  const route = `/api/reddit/captures/${encodeURIComponent(String(date))}/${encodeURIComponent(String(subreddit))}/${resource}`;
+  const v = String(revision).slice(0, 12);
+  if (kind === "comments") return queryPath(route, { v, format: filters.format });
+  return techdataFilteredPath(route, { ...filters, v }, { label });
+}
+
+function verifyRedditCapture(payload: unknown, args: Record<string, unknown>) {
+  const result = objectValue(payload, "data") ?? payload;
+  const capture = objectValue(result, "capture");
+  const subreddit = objectValue(capture, "subreddit");
+  const revision = objectValue(objectValue(capture, "source"), "revision");
+  const expires = objectValue(capture, "expiresAt");
+  const expiry = typeof expires === "string" ? Date.parse(expires) : Number.NaN;
+  if (
+    typeof subreddit !== "string" || subreddit.toLowerCase() !== String(args.subreddit).toLowerCase() ||
+    objectValue(capture, "date") !== args.date ||
+    typeof revision !== "string" || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(revision) ||
+    (String(args.revision).length === 12 ? revision.slice(0, 12) : revision) !== args.revision ||
+    !Number.isFinite(expiry)
+  ) {
+    throw new ConnectionError("invalid_upstream_response", "TechData returned a different or invalid Reddit capture.");
+  }
+  if (expiry <= Date.now()) throw new ConnectionError("not_found", redditCaptureGoneMessage);
+  if (args.post_id !== undefined) {
+    const comments = objectValue(result, "comments");
+    if (objectValue(objectValue(result, "post"), "id") !== args.post_id ||
+      !Array.isArray(comments) || comments.some((comment) => objectValue(comment, "postId") !== args.post_id)) {
+      throw new ConnectionError("invalid_upstream_response", "TechData returned a different Reddit thread.");
+    }
+  }
+  if (args.kind !== undefined) verifyRedditDownload(result, args, subreddit);
+}
+
+function verifyRedditDownload(result: unknown, args: Record<string, unknown>, subreddit: string) {
+  const rawLink = objectValue(result, "downloadUrl");
+  const link = typeof rawLink === "string" && URL.canParse(rawLink) ? new URL(rawLink) : null;
+  const expected = new URL(redditCapturePath(args, `export/${encodeURIComponent(String(args.kind))}`), techdataOrigin);
+  const canonicalPath = new URL(
+    redditCapturePath({ ...args, subreddit }, `export/${encodeURIComponent(String(args.kind))}`),
+    techdataOrigin,
+  ).pathname;
+  const query = new URLSearchParams(link?.search);
+  const downloadFlags = query.getAll("download");
+  query.delete("download");
+  query.sort();
+  expected.searchParams.sort();
+  if (
+    !link || link.origin !== expected.origin ||
+    (link.pathname !== expected.pathname && link.pathname !== canonicalPath) ||
+    link.username || link.password || link.hash ||
+    downloadFlags.length !== 1 || downloadFlags[0] !== "1" ||
+    query.toString() !== expected.searchParams.toString() ||
+    objectValue(result, "kind") !== args.kind || objectValue(result, "format") !== args.format
+  ) {
+    throw new ConnectionError("invalid_upstream_response", "TechData returned a different Reddit export.");
+  }
+}
+
 const productHuntSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9][a-z0-9-]*$/u);
 const fundingProgramSlug = z.string().trim().min(1).max(200).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u);
 const publicCatalogDomain = z.string().trim().toLowerCase().max(253)
@@ -1077,6 +1145,21 @@ const techdata: AppDefinition = {
     redditCommunityExport: {
       baseUrl: techdataOrigin,
       path: (args) => redditCommunityPath(args, "/api/reddit/communities/export"),
+    },
+    redditThreads: {
+      baseUrl: techdataOrigin,
+      path: (args) => redditCapturePath(args, "posts"),
+      goneMessage: redditCaptureGoneMessage,
+    },
+    redditThread: {
+      baseUrl: techdataOrigin,
+      path: (args) => redditCapturePath(args, `posts/${encodeURIComponent(String(args.post_id))}`),
+      goneMessage: redditCaptureGoneMessage,
+    },
+    redditCaptureExport: {
+      baseUrl: techdataOrigin,
+      path: (args) => redditCapturePath(args, `export/${encodeURIComponent(String(args.kind))}`),
+      goneMessage: redditCaptureGoneMessage,
     },
     nomadPlaces: {
       baseUrl: techdataOrigin,
@@ -1236,6 +1319,50 @@ const techdata: AppDefinition = {
         "Get a CSV or JSON download link for all retained Reddit communities matching the workbench filters. The download rechecks retention when opened and includes source attribution.",
       inputSchema: { ...redditCommunityFilters, ...tabularExportFormat },
       operation: "redditCommunityExport",
+      mode: "public-api",
+      detail: true,
+      preserveSourceEvidence: true,
+    },
+    browse_reddit_threads: {
+      title: "Browse captured TechData Reddit threads",
+      description:
+        "Filter and page through threads in an exact retained Reddit capture. Search the title and recorded body, filter by post label or score, and use the thread ID to open its retained detail. Requires a date and source revision from the community catalog.",
+      inputSchema: { ...redditCaptureInput, ...redditPostFilters, limit: commonLimitInput, offset: commonOffsetInput },
+      operation: "redditThreads",
+      mode: "public-api",
+      detail: true,
+      collectionKeys: ["rows"],
+      requireCollection: true,
+      preserveSourceEvidence: true,
+    },
+    get_reddit_thread: {
+      title: "Read a captured TechData Reddit thread",
+      description:
+        "Read one thread from an exact retained capture, including its body and a page of retained comments with parent IDs. Offset pages comments, and retainedComments is the total retained for this thread. Authors are omitted.",
+      inputSchema: {
+        ...redditCaptureInput,
+        post_id: z.string().regex(/^[a-z0-9]{1,16}$/u),
+        limit: z.number().int().min(1).max(20).default(10),
+        offset: commonOffsetInput,
+      },
+      operation: "redditThread",
+      mode: "public-api",
+      detail: true,
+      collectionKeys: ["comments"],
+      requireCollection: true,
+      preserveSourceEvidence: true,
+    },
+    export_reddit_capture: {
+      title: "Export a captured TechData Reddit revision",
+      description:
+        "Prepare a CSV or JSON link for filtered posts or all retained comments in an exact capture. Post filters only apply to posts. Opening the link checks retention and revocation again.",
+      inputSchema: {
+        ...redditCaptureInput,
+        ...redditPostFilters,
+        kind: z.enum(["posts", "comments"]),
+        format: tabularExportFormat.format,
+      },
+      operation: "redditCaptureExport",
       mode: "public-api",
       detail: true,
       preserveSourceEvidence: true,
