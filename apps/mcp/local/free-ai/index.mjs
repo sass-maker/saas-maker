@@ -3,11 +3,13 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { z } from "zod";
+import { benchmarkFixtureSchema } from "./benchmark.mjs";
 
 export const FREE_AI_ROUTING_STATUS_URL = "https://ai-gateway.sassmaker.com/v1/routing/status";
 export const FREE_AI_MODELS_URL = "https://ai-gateway.sassmaker.com/v1/models";
 export const FREE_AI_ROUTING_LEDGER_URL = "https://ai-gateway.sassmaker.com/v1/routing/ledger";
 export const FREE_AI_PROVIDER_STATS_URL = "https://ai-gateway.sassmaker.com/v1/stats/providers";
+export const FREE_AI_BENCHMARK_URL = "https://ai-gateway.sassmaker.com/v1/benchmark/optimizer";
 export const MAX_MODEL_RESPONSE_BYTES = 1_000_000;
 const MAX_LIMIT = 50;
 const LEDGER_PROJECT_IDS = ["meme-lab", "knowledge-base"];
@@ -173,6 +175,8 @@ const providerStatsOutput = resultBase.extend({
   items: z.array(providerStatsSchema.extend({ quota: publicQuotaSchema })),
 });
 
+const benchmarkOutput = resultBase.extend({ benchmark: benchmarkFixtureSchema });
+
 async function readBoundedJson(response, maximumBytes = MAX_MODEL_RESPONSE_BYTES, label = "Free AI response") {
   if (!response.body) throw new Error("Free AI returned an empty response.");
   const reader = response.body.getReader();
@@ -316,7 +320,7 @@ function toolResponse(structuredContent) {
 export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() } = {}) {
   const server = new McpServer(
     { name: "fleet-free-ai-local-readonly", version: "0.1.0" },
-    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue, current routing status, provider statistics, and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
+    { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue, current routing status, provider statistics, the published benchmark fixture, and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
   );
 
   server.registerTool("list_free_ai_models", {
@@ -387,6 +391,33 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     return {
       content: [{ type: "text", text: "Retrieved Free AI's public provider statistics." }],
       structuredContent: result,
+    };
+  });
+
+  server.registerTool("get_free_ai_benchmark_optimizer", {
+    title: "Get Free AI benchmark and workload routing fixture",
+    description: "Read the public Benchmark & Cost Optimizer fixture. Returns model comparisons, workload route recommendations, published experiment examples, and the cost basis. These are synthetic benchmark examples with the fixture's generation timestamp.",
+    inputSchema: {},
+    outputSchema: benchmarkOutput,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, async () => {
+    const response = await fetchImpl(FREE_AI_BENCHMARK_URL, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error("Free AI benchmark fixture is unavailable (HTTP " + response.status + ").");
+    const benchmark = benchmarkFixtureSchema.parse(
+      await readBoundedJson(response, MAX_MODEL_RESPONSE_BYTES, "Free AI benchmark fixture"),
+    );
+    return {
+      content: [{ type: "text", text: "Retrieved Free AI's published synthetic benchmark fixture." }],
+      structuredContent: {
+        source: { service: "Free AI", url: FREE_AI_BENCHMARK_URL, retrievedAt: now().toISOString() },
+        benchmark,
+      },
     };
   });
 

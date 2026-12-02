@@ -218,6 +218,7 @@ test("routing ledger is fixed-origin, explicitly project-scoped, bounded, and pr
     assert.deepEqual(tools.map(({ name }) => name), [
       "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger", "get_free_ai_routing_status",
       "get_free_ai_provider_stats",
+      "get_free_ai_benchmark_optimizer",
     ]);
     const populated = await client.callTool({
       name: "get_free_ai_routing_ledger", arguments: { project_id: "meme-lab", days: 2 },
