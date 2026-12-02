@@ -372,6 +372,8 @@ export function normalizeToolResult(options: {
     ...(app.id === "high-signal" && tool.operation === "sourceAccuracy"
       ? { sourceAccuracy: { cohort: args.cohort ?? "live" } } : {}),
     ...(starboardToolCatalog ? { catalog: starboardToolCatalog.evidence } : {}),
+    ...(app.id === "calorie"
+      ? { journal: { backend: "legacy-worker-d1", coverage: "legacy-journal" } } : {}),
   };
   const base = {
     schemaVersion: "1" as const,
@@ -1666,7 +1668,7 @@ const calorie: AppDefinition = {
   tokenEnv: "CALORIE_MCP_TOKEN",
   tokenPrefix: "calorie_read_",
   instructions:
-    "Read-only owner nutrition data. Medication data and medical advice are excluded. Never log or alter food, water, weight, goals, or care state.",
+    "Read-only owner nutrition data from Calorie’s legacy Worker journal. The current iPhone journal syncs to the shared Calorie mirror. Medication data and medical advice are excluded. Never log or alter food, water, weight, goals, or care state.",
   operations: {
     daily: {
       auth: true,
@@ -1694,7 +1696,7 @@ const calorie: AppDefinition = {
   tools: {
     get_daily_nutrition: {
       title: "Get daily nutrition",
-      description: "Retrieve one owner's nutrition day without medication fields.",
+      description: "Read one nutrition day from the owner’s legacy Calorie Worker journal.",
       inputSchema: { date, timezone },
       operation: "daily",
       mode: "owner-api",
@@ -1703,7 +1705,7 @@ const calorie: AppDefinition = {
     get_nutrition_history: {
       title: "Get nutrition history",
       description:
-        "Retrieve bounded owner nutrition history for an inclusive date range of at most 366 days. Follow nextOffset until null to enumerate the requested range.",
+        "Read the owner’s legacy Calorie Worker history for an inclusive range of at most 366 days. Follow nextOffset until null to enumerate the requested range.",
       inputSchema: {
         start: date,
         end: date,
@@ -1717,7 +1719,7 @@ const calorie: AppDefinition = {
     },
     search_saved_foods: {
       title: "Search saved foods",
-      description: "Search the owner's saved foods with explicit nutrient units.",
+      description: "Search saved foods from the owner’s legacy Calorie Worker journal with explicit nutrient units.",
       inputSchema: {
         q: optionalQuery,
         status: z.enum(["active", "archived"]).default("active"),
@@ -1730,7 +1732,7 @@ const calorie: AppDefinition = {
     },
     list_goal_cycles: {
       title: "List goal cycles",
-      description: "List bounded historical Calorie goal-cycle context without changing targets.",
+      description: "List bounded goal-cycle history from the owner’s legacy Calorie Worker journal.",
       inputSchema: { limit: commonLimitInput, offset: commonOffsetInput },
       operation: "cycles",
       mode: "owner-api",
