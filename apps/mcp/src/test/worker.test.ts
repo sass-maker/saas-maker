@@ -153,15 +153,15 @@ const routeFetch: typeof fetch = async (input, init) => {
     const message = await request.clone().json() as { id: number; method: string };
     if (message.method !== "tools/list") return nativeMcpResponse(request, "swe-interview-prep-learning");
     const route = HOSTED_ROUTES["/swe-interview-prep/mcp"]!;
-    const softwareWarsTools = ["get_software_wars_status", "get_software_wars_leaderboard"];
+    const gameReferenceTools = ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"];
     return Response.json({ jsonrpc: "2.0", id: message.id, result: {
       tools: [
-        ...Object.entries(route.toolScopes!).filter(([name]) => !softwareWarsTools.includes(name)).map(([name, scopes]) => ({
+        ...Object.entries(route.toolScopes!).filter(([name]) => !gameReferenceTools.includes(name)).map(([name, scopes]) => ({
           name,
           inputSchema: { type: "object", properties: {} },
           annotations: { readOnlyHint: !scopes.includes(route.writeScope!), destructiveHint: name === "delete_learning_record" },
         })),
-        ...softwareWarsTools.map((name) => ({
+        ...gameReferenceTools.map((name) => ({
         name,
         inputSchema: { type: "object", properties: {} },
         annotations: { readOnlyHint: true, destructiveHint: false },
@@ -386,7 +386,7 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
   );
   assert.equal(readList.status, 200);
   const listedReadTools = ((await json(readList)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
-  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard"]) {
+  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"]) {
     const tool = listedReadTools.find((candidate) => candidate.name === name);
     assert.ok(tool, `${name} should be listed under the read grant`);
     assert.equal(tool.annotations?.readOnlyHint, true);
@@ -395,7 +395,7 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
   }
   assert.equal(listedReadTools.some(({ name }) => name === "create_course"), false);
 
-  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard"]) {
+  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"]) {
     const response = await call(name);
     assert.equal(response.status, 200, name);
     const payload = await json(response);
@@ -405,9 +405,11 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
   }
 
   const callsBeforeUnauthorizedRead = seen.length;
-  const unauthorizedRead = await call("get_software_wars_status", authorizationFor(path, { scopes: [] }));
-  assert.equal(unauthorizedRead.status, 403);
-  assert.match(unauthorizedRead.headers.get("www-authenticate") ?? "", /swe-interview-prep\.read/u);
+  for (const name of ["get_software_wars_status", "browse_scale_toolkit"]) {
+    const unauthorizedRead = await call(name, authorizationFor(path, { scopes: [] }));
+    assert.equal(unauthorizedRead.status, 403);
+    assert.match(unauthorizedRead.headers.get("www-authenticate") ?? "", /swe-interview-prep\.read/u);
+  }
   assert.equal(seen.length, callsBeforeUnauthorizedRead, "requests without read permission must be rejected before proxying");
   seen.length = 0;
 

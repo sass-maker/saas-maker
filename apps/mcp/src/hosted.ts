@@ -287,6 +287,7 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
       list_learning_roadmaps: ["swe-interview-prep.read"],
       get_software_wars_status: ["swe-interview-prep.read"],
       get_software_wars_leaderboard: ["swe-interview-prep.read"],
+      browse_scale_toolkit: ["swe-interview-prep.read"],
       search_system_design_cases: ["swe-interview-prep.read"],
       get_system_design_case: ["swe-interview-prep.read"],
       get_learning_profile: ["swe-interview-prep.read"],
