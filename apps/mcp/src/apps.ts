@@ -349,6 +349,9 @@ export function normalizeToolResult(options: {
     throw new ConnectionError("invalid_upstream_response", "High Signal returned a different edition date.");
   }
   const briefSection = tool.highSignalBriefSection ? highSignalBriefSection(payload, args) : undefined;
+  const starboardToolCatalog = app.id === "starboard" && tool.operation === "tools"
+    ? publicStarboardToolCatalog(payload, args)
+    : undefined;
   const retainedSourceEvidence = {
     ...(tool.preserveSourceEvidence && objectValue(payload, "provenance") && typeof objectValue(payload, "provenance") === "object"
       ? {
@@ -359,6 +362,7 @@ export function normalizeToolResult(options: {
       : {}),
     ...(tool.preserveSnapshotMetadata ? snapshotSourceEvidence(payload) : {}),
     ...(briefSection ? { brief: briefSection.evidence } : {}),
+    ...(starboardToolCatalog ? { catalog: starboardToolCatalog.evidence } : {}),
   };
   const base = {
     schemaVersion: "1" as const,
@@ -462,9 +466,9 @@ export function normalizeToolResult(options: {
   const offset = readOffset(args);
   const limit = readLimit(args);
   const nestedPayload = tool.nestedCollection ? objectValue(payload, "data") : undefined;
-  let source = tool.mergeCollections
+  let source = starboardToolCatalog?.tools ?? (tool.mergeCollections
     ? findCollections(collectionPayload, collectionKeys)
-    : findCollection(collectionPayload, collectionKeys);
+    : findCollection(collectionPayload, collectionKeys));
   if (tool.labelFieldsFromSchema) {
     const schema = objectValue(payload, "schema");
     if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
@@ -524,6 +528,7 @@ export function normalizeToolResult(options: {
     nextOffset,
     hasMore: nextOffset !== null,
     truncated:
+      starboardToolCatalog?.evidence.sourceWindowMayBeTruncated === true ||
       source.length > page.length ||
       nextOffset !== null ||
       page.some((item) => sanitizationTruncated(item)),
@@ -531,11 +536,50 @@ export function normalizeToolResult(options: {
 }
 
 const starboardDiscoverMinimum = 10_000;
+const starboardToolWindow = 300;
+const starboardToolTextFields = ["toolKey", "toolName", "category"] as const;
+const starboardToolSummaryFields = [
+  ...starboardToolTextFields, "url", "repoCount", "avgConfidence", "maxConfidence",
+];
 
 function starboardEvidenceFields(source: unknown, keys: readonly string[]) {
   return Object.fromEntries(
     keys.map((key) => [key, objectValue(source, key)]).filter(([, value]) => value !== undefined),
   );
+}
+
+function publicStarboardToolCatalog(payload: unknown, args: Record<string, unknown>) {
+  const tools = objectValue(payload, "tools");
+  const minConfidence = args.min_confidence ?? 0;
+  if (
+    objectValue(payload, "scope") !== "discover" ||
+    objectValue(payload, "minStars") !== starboardDiscoverMinimum ||
+    objectValue(payload, "minConfidence") !== minConfidence ||
+    !Array.isArray(tools) || tools.length > starboardToolWindow ||
+    tools.some((row) => starboardToolTextFields.some((key) => typeof objectValue(row, key) !== "string"))
+  ) {
+    throw new ConnectionError("invalid_upstream_response", "Starboard returned a different public tool catalog scope.");
+  }
+  const query = typeof args.q === "string" ? args.q.toLowerCase() : "";
+  const category = typeof args.category === "string" ? args.category.toLowerCase() : "";
+  return {
+    tools: tools
+      .filter((row) =>
+        (!category || String(objectValue(row, "category")).toLowerCase() === category) &&
+        (!query || starboardToolTextFields.some((key) =>
+          String(objectValue(row, key)).toLowerCase().includes(query),
+        )),
+      )
+      .map((row) => starboardEvidenceFields(row, starboardToolSummaryFields)),
+    evidence: {
+      scope: "discover",
+      minStars: starboardDiscoverMinimum,
+      minConfidence,
+      sourceWindow: starboardToolWindow,
+      sourceWindowMayBeTruncated: tools.length === starboardToolWindow,
+      ...starboardEvidenceFields(payload, ["disclaimer"]),
+    },
+  };
 }
 
 function publicStarboardToolEvidence(payload: unknown, args: Record<string, unknown>) {
@@ -560,7 +604,7 @@ function publicStarboardToolEvidence(payload: unknown, args: Record<string, unkn
     minConfidence: args.min_confidence,
     ...starboardEvidenceFields(payload, ["disclaimer"]),
     tool: starboardEvidenceFields(
-      summary, ["toolKey", "toolName", "category", "url", "repoCount", "avgConfidence", "maxConfidence"],
+      summary, starboardToolSummaryFields,
     ),
     repos: repos.map((repo) => ({
       ...starboardEvidenceFields(
@@ -592,6 +636,7 @@ const starboard: AppDefinition = {
           language: a.language,
           tool: a.tool,
           sort: a.sort,
+          reverse: a.reverse,
           limit: a.limit,
           offset: a.offset,
         }),
@@ -612,7 +657,12 @@ const starboard: AppDefinition = {
     catalogUpdates: { path: (a) => queryPath("/api/catalog-updates", { limit: a.limit }) },
     tools: {
       path: (a) =>
-        queryPath("/api/tools", { q: a.q, category: a.category, limit: a.limit, offset: a.offset }),
+        queryPath("/api/tools", {
+          scope: "discover",
+          min_confidence: a.min_confidence ?? 0,
+          min_stars: starboardDiscoverMinimum,
+          limit: starboardToolWindow,
+        }),
     },
     toolRepositories: {
       path: (a) => queryPath("/api/tools", {
@@ -629,12 +679,13 @@ const starboard: AppDefinition = {
   tools: {
     search_repositories: {
       title: "Search public repositories",
-      description: "Search Starboard's public repository catalog with bounded filters.",
+      description: "Search Starboard's public repository catalog with bounded filters and optional reverse sorting.",
       inputSchema: {
         q: optionalQuery,
         language: z.string().trim().max(80).optional(),
         tool: z.string().trim().max(64).regex(/^[a-z0-9][a-z0-9-]*$/).optional(),
         sort: z.enum(["relevance", "stars", "updated", "name", "growth"]).optional(),
+        reverse: z.boolean().optional(),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
@@ -692,16 +743,18 @@ const starboard: AppDefinition = {
     },
     inspect_tool_adoption: {
       title: "Inspect tool adoption",
-      description: "Inspect public, evidence-backed framework and tool adoption in Starboard.",
+      description: "Search the public Discover tool adoption catalog by tool name, key, category, and minimum confidence. Pagination applies to matches inside Starboard's 300-entry public window.",
       inputSchema: {
         q: optionalQuery,
         category: z.string().trim().max(80).optional(),
+        min_confidence: z.number().int().min(0).max(100).default(0),
         limit: commonLimitInput,
         offset: commonOffsetInput,
       },
       operation: "tools",
       mode: "public-api",
       collectionKeys: ["tools", "items"],
+      localPagination: "collection-length",
     },
     list_repositories_using_tool: {
       title: "Browse public repositories using a tool",

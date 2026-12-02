@@ -379,6 +379,57 @@ test("Starboard repository reads cannot populate the application cache", () => {
 
 test("Starboard repository search filters unmatched upstream fallbacks locally", () => {
   assert.equal(APP_DEFINITIONS.starboard.tools.search_repositories?.localQuery, true);
+  assert.equal(
+    APP_DEFINITIONS.starboard.operations.discover!.path({ sort: "stars", reverse: true, limit: 2 }),
+    "/api/discover?sort=stars&reverse=true&limit=2",
+  );
+});
+
+test("Starboard searches the public adoption window before paginating matches", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("starboard", async (input, init) => {
+    const url = new URL(String(input));
+    const confidence = Number(url.searchParams.get("min_confidence"));
+    assert.equal(url.href, `https://starboard.codevetter.com/api/tools?scope=discover&min_confidence=${confidence}&min_stars=10000&limit=300`);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json({
+      scope: confidence === 99 ? "user" : "discover",
+      minConfidence: confidence,
+      minStars: 10_000,
+      disclaimer: "Published evidence fixture.",
+      tools: [
+        { toolKey: "github-actions", toolName: "GitHub Actions", category: "ci-cd" },
+        { toolKey: "react", toolName: "React", category: "framework", accountPrivate: "discard" },
+        { toolKey: "react-native", toolName: "React Native", category: "framework" },
+        { toolKey: "react-testing", toolName: "React Testing Library", category: "testing" },
+      ],
+    });
+  });
+  const client = new Client({ name: "starboard-public-tool-search-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "inspect_tool_adoption";
+    const call = async (arguments_: Record<string, unknown>) =>
+      toolResultSchema.parse((await client.callTool({ name, arguments: arguments_ })).structuredContent);
+    const args = { q: "react", category: "framework", min_confidence: 75, limit: 1 };
+    const first = await call(args);
+    assert.equal(first.total, 2);
+    assert.equal(first.nextOffset, 1);
+    assert.deepEqual(first.items, [{ toolKey: "react", toolName: "React", category: "framework" }]);
+    assert.deepEqual(first.sourceEvidence?.catalog, {
+      scope: "discover", minStars: 10_000, minConfidence: 75, sourceWindow: 300,
+      sourceWindowMayBeTruncated: false, disclaimer: "Published evidence fixture.",
+    });
+
+    const second = await call({ ...args, offset: 1 });
+    assert.equal(second.items?.[0]?.toolKey, "react-native");
+    assert.equal(second.nextOffset, null);
+    assert.deepEqual((await call({ q: "missing", limit: 1 })).items, []);
+    assert.equal((await call({ min_confidence: 99 })).error?.code, "invalid_upstream_response");
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test("Starboard MCP requests catalog-only related repositories and preserves ranking provenance", async () => {
