@@ -12,6 +12,10 @@ import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
 import { launchdeskFilters, queryLaunchdeskCatalog } from "./launchdesk-catalog.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
+import {
+  indexedProductHuntFilters, indexedProductHuntPath, indexedProductHuntSlug,
+  normalizeIndexedProductHunt, type ProductHuntIndexRead,
+} from "./product-hunt-index.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
 export type AppId =
@@ -60,6 +64,7 @@ export interface ToolDefinition {
   foodProductExport?: boolean;
   podcastExport?: PodcastExport;
   researchExport?: ResearchExport;
+  productHuntIndex?: ProductHuntIndexRead;
   highSignalBriefSection?: boolean;
 }
 
@@ -388,6 +393,10 @@ export function normalizeToolResult(options: {
     provenance: [{ label: app.name, url: sourceUrl }],
     ...(Object.keys(retainedSourceEvidence).length ? { sourceEvidence: asRecord(sanitize(retainedSourceEvidence)) } : {}),
   };
+
+  if (tool.productHuntIndex) {
+    return { ...base, ...normalizeIndexedProductHunt(tool.productHuntIndex, payload, args) };
+  }
 
   const collectionKeys = toolCollectionKeys(
     tool.detail && tool.detailCollectionKeys ? { ...tool, collectionKeys: tool.detailCollectionKeys } : tool,
@@ -1215,6 +1224,20 @@ const techdata: AppDefinition = {
         limit: args.limit, offset: args.offset,
       }),
     },
+    indexedProductHuntSearch: {
+      baseUrl: techdataOrigin,
+      path: (args) => indexedProductHuntPath("/api/ph/search", args),
+      invalidRequestMessage: "Use up to 12 search terms and continue with a cursor from the same filters.",
+    },
+    indexedProductHuntExport: {
+      baseUrl: techdataOrigin,
+      path: (args) => indexedProductHuntPath("/api/ph/export-page", args),
+      invalidRequestMessage: "Use up to 20 export rows per page and continue with a cursor from the same filters.",
+    },
+    indexedProductHuntRecord: {
+      baseUrl: techdataOrigin,
+      path: (args) => indexedProductHuntPath("/api/ph/product", args),
+    },
     papers: {
       baseUrl: techdataOrigin,
       path: (args) => queryPath("/api/papers/papers", {
@@ -1285,7 +1308,7 @@ const techdata: AppDefinition = {
     list_techdata_collections: {
       title: "List TechData collections",
       description:
-        "List public datasets, their published provenance and any unavailable collection. Published Product Hunt products support exact slug lookup. Full Product Hunt search runs in the browser.",
+        "List public datasets, their published provenance and any unavailable collection. Use search_full_product_hunt for the full indexed snapshot or browse_product_hunt_catalog for published catalog pages.",
       inputSchema: {},
       operation: "collections",
       mode: "public-api",
@@ -1414,7 +1437,7 @@ const techdata: AppDefinition = {
     get_product_hunt_product: {
       title: "Get published Product Hunt product",
       description:
-        "Look up an exact slug in TechData's source-qualified Product Hunt publication. Returns source attribution, tags and the published description. Use a slug from a TechData product page. Full dataset text search is available in TechData's browser.",
+        "Look up an exact slug in TechData's published reading catalog. Returns source attribution, tags and the published description. For a slug from full indexed search, use get_full_product_hunt_record.",
       inputSchema: { slug: productHuntSlug },
       operation: "productHuntProduct",
       mode: "public-api",
@@ -1423,6 +1446,24 @@ const techdata: AppDefinition = {
       detailArgument: "slug",
       detailFields: ["slug"],
       requireCollection: true,
+    },
+    search_full_product_hunt: {
+      title: "Search the full Product Hunt catalog",
+      description: "Search all products in the pinned public snapshot. Filter by category or website presence. Pass nextCursor with the same filters through empty pages until it is null. Use get_full_product_hunt_record for the full description.",
+      inputSchema: { ...indexedProductHuntFilters, limit: commonLimitInput },
+      operation: "indexedProductHuntSearch", mode: "public-api", productHuntIndex: "search",
+    },
+    export_full_product_hunt_page: {
+      title: "Export Product Hunt records as JSON",
+      description: "Read full Product Hunt records for one page of the filtered public snapshot. Concatenate the returned rows in cursor order to collect the selection. Keep the same filters and continue through empty pages until nextCursor is null.",
+      inputSchema: { ...indexedProductHuntFilters, limit: z.number().int().min(1).max(20).default(10) },
+      operation: "indexedProductHuntExport", mode: "public-api", productHuntIndex: "export",
+    },
+    get_full_product_hunt_record: {
+      title: "Get a record from the full Product Hunt snapshot",
+      description: "Get the exact full record, including its unabridged public description, by using the slug from indexed search.",
+      inputSchema: { slug: indexedProductHuntSlug },
+      operation: "indexedProductHuntRecord", mode: "public-api", productHuntIndex: "record",
     },
     export_food_products: {
       title: "Export packaged food page",
