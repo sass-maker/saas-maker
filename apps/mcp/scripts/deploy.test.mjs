@@ -9,8 +9,12 @@ import test from 'node:test';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const deploy = fileURLToPath(new URL('deploy.mjs', import.meta.url));
 const sha = 'a'.repeat(40);
+const versionId = 'abababab-1111-4222-8333-0123456789ab';
+const deployment = { versions: [{ version_id: versionId, percentage: 100 }] };
+const metadata = { id: versionId, resources: { bindings: [] } };
+const selector = { name: 'TECHDATA_FOOD_SOURCE', type: 'plain_text', text: 'techdata' };
 const stub = `#!${process.execPath}
-const { appendFileSync } = require('node:fs');
+const { appendFileSync, readFileSync } = require('node:fs');
 const { basename } = require('node:path');
 const tool = basename(process.argv[1]);
 const args = process.argv.slice(2);
@@ -34,37 +38,62 @@ if (tool === 'git') {
   const conclusion = scenario === 'failed-ci' ? 'failure' : 'success';
   process.stdout.write(JSON.stringify([{status:'completed',conclusion,headSha,url:'https://example.invalid/run'}]));
 } else if (tool === 'pnpm') {
-  process.exit(scenario === 'upload-failed' ? 1 : 0);
+  const data = JSON.parse(process.env.MCP_DEPLOY_METADATA);
+  const command = args.join(' ');
+  if (command === 'exec wrangler deployments status --json') {
+    const count = readFileSync(process.env.MCP_DEPLOY_CAPTURE, 'utf8').trim().split('\\n').map(JSON.parse)
+      .filter(call => call.args.join(' ') === command).length;
+    process.stdout.write(JSON.stringify(count === 1 ? data.deployment : data.secondDeployment));
+  } else if (command === 'exec wrangler versions view ${versionId} --json') {
+    if (scenario === 'metadata-error') {
+      process.stderr.write('PRIVATE_METADATA_CANARY');
+      process.exit(1);
+    }
+    process.stdout.write(scenario === 'malformed-json' ? 'PRIVATE_METADATA_CANARY' : JSON.stringify(data.version));
+  } else if (args.slice(0,3).join(' ') === 'exec wrangler deploy') {
+    process.exit(scenario === 'upload-failed' ? 1 : 0);
+  } else process.exit(95);
 } else process.exit(94);
 `;
 
-async function attempt(t, scenario) {
+async function attempt(t, scenario, args = [], responses = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'mcp-deploy-test-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const capture = join(scratch, 'calls.jsonl');
   for (const name of ['git', 'gh', 'pnpm']) {
     await writeFile(join(scratch, name), stub, { mode: 0o755 });
   }
-  const result = spawnSync(process.execPath, [deploy], {
+  const result = spawnSync(process.execPath, [deploy, ...args], {
     cwd: tmpdir(),
     encoding: 'utf8',
     env: {
       ...process.env,
       PATH: `${scratch}${delimiter}${process.env.PATH}`,
       MCP_DEPLOY_SCENARIO: scenario,
+      MCP_DEPLOY_METADATA: JSON.stringify({ deployment, version: metadata, secondDeployment: deployment, ...responses }),
       MCP_DEPLOY_CAPTURE: capture,
     },
   });
   assert.ifError(result.error);
-  const calls = (await readFile(capture, 'utf8')).trim().split('\n').map(JSON.parse);
+  const captured = await readFile(capture, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const calls = captured.trim().split('\n').filter(Boolean).map(JSON.parse);
   return { ...result, calls };
 }
 
 test('deploy uses SaaS Maker exact-head MCP CI and uploads from the locked child', async (t) => {
   const result = await attempt(t, 'success');
   assert.equal(result.status, 0, result.stderr);
-  const upload = result.calls.find((call) => call.tool === 'pnpm');
-  assert.deepEqual(upload?.args, ['exec', 'wrangler', 'deploy', '--tag', sha]);
+  const commands = result.calls.filter(call => call.tool === 'pnpm');
+  assert.deepEqual(commands.map(call => call.args), [
+    ['exec', 'wrangler', 'deployments', 'status', '--json'],
+    ['exec', 'wrangler', 'versions', 'view', versionId, '--json'],
+    ['exec', 'wrangler', 'deployments', 'status', '--json'],
+    ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', 'TECHDATA_FOOD_SOURCE:food'],
+  ]);
+  const upload = commands.at(-1);
   assert.equal(upload?.cwd, root.replace(/\/$/u, ''));
 });
 
@@ -88,4 +117,56 @@ test('deploy reports a failed Worker upload', async (t) => {
   const result = await attempt(t, 'upload-failed');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /wrangler deploy exited with status 1/u);
+});
+
+test('deploy applies only the selected Food source after existing release gates', async (t) => {
+  for (const value of ['techdata', 'food']) {
+    const args = ['--food-source', value];
+    const result = await attempt(t, 'success', args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.calls.filter(call => call.tool === 'pnpm').length, 1);
+    assert.deepEqual(result.calls.at(-1)?.args, ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', 'TECHDATA_FOOD_SOURCE:' + value]);
+    const failedCi = await attempt(t, 'failed-ci', args);
+    assert.equal(failedCi.status, 1);
+    assert.equal(failedCi.calls.some(call => call.tool === 'pnpm'), false);
+  }
+  const unsupported = await attempt(t, 'success', ['--food-source', 'other']);
+  assert.equal(unsupported.status, 1);
+  assert.deepEqual(unsupported.calls, []);
+});
+
+test('ordinary deploy carries forward only the known public selector', async (t) => {
+  for (const source of ['techdata', 'food']) {
+    const bindings = [{ name: 'UNRELATED', type: 'secret_text' }, { ...selector, text: source }];
+    const result = await attempt(t, 'success', [], { version: { id: versionId, resources: { bindings } } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls.at(-1).args, ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', 'TECHDATA_FOOD_SOURCE:' + source]);
+  }
+});
+
+test('ordinary deploy rejects incomplete, ambiguous and unverifiable cloud state without upload or a metadata leak', async (t) => {
+  const versionWith = bindings => ({ version: { id: versionId, resources: { bindings } } });
+  const cases = [
+    ['metadata-error', {}],
+    ['malformed-json', {}],
+    ['missing-deployment', { deployment: {} }],
+    ['split', { deployment: { versions: [deployment.versions[0], { version_id: versionId, percentage: 0 }] } }],
+    ['partial', { deployment: { versions: [{ version_id: versionId, percentage: 99 }] } }],
+    ['bad-id', { deployment: { versions: [{ version_id: '--help', percentage: 100 }] } }],
+    ['unmatched-version', { version: { ...metadata, id: 'different' } }],
+    ['no-inventory', { version: { id: versionId } }],
+    ['malformed-inventory', versionWith([{}])],
+    ['duplicate', versionWith([selector, selector])],
+    ['missing-text', versionWith([{ name: selector.name, type: selector.type }])],
+    ['wrong-value', versionWith([{ ...selector, text: 'PRIVATE_METADATA_CANARY' }])],
+    ['wrong-type', versionWith([{ ...selector, type: 'secret_text', text: 'PRIVATE_METADATA_CANARY' }])],
+    ['changed-active-version', { secondDeployment: { versions: [{ version_id: 'bbbbbbbb-1111-4222-8333-0123456789ab', percentage: 100 }] } }],
+  ];
+  for (const [scenario, response] of cases) {
+    const result = await attempt(t, scenario, [], response);
+    assert.equal(result.status, 1, scenario);
+    assert.match(result.stderr, /deploy blocked:/u, scenario);
+    assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_METADATA_CANARY/u, scenario);
+    assert.equal(result.calls.some(call => call.tool === 'pnpm' && call.args[2] === 'deploy'), false, scenario);
+  }
 });

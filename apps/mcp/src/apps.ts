@@ -82,6 +82,7 @@ export interface AppDefinition {
       auth?: boolean;
       baseUrl?: string;
       mode?: string;
+      foodEnvelope?: true;
       invalidRequestMessage?: string;
       fallback?: {
         baseUrl: string;
@@ -331,7 +332,7 @@ function snapshotSourceEvidence(payload: unknown): Record<string, unknown> {
   return { snapshot: { source, exportedAt, collection, count, workspaceRebuilt } };
 }
 
-export function normalizeToolResult(options: {
+type NormalizeOptions = {
   app: AppDefinition;
   toolName: string;
   tool: ToolDefinition;
@@ -340,7 +341,24 @@ export function normalizeToolResult(options: {
   sourceUrl: string;
   retrievalMode?: string;
   freshness?: string;
-}): ToolResult {
+};
+
+export function normalizeToolResult(options: NormalizeOptions): ToolResult {
+  if (!options.app.operations[options.tool.operation]?.foodEnvelope) return normalizeToolPayload(options);
+  const data = objectValue(options.payload, "data");
+  const source = objectValue(options.payload, "provenance");
+  if (!data || typeof data !== "object" || Array.isArray(data) ||
+      typeof objectValue(source, "source") !== "string" || typeof objectValue(source, "sourceUrl") !== "string" ||
+      (options.tool.operation === "product" && objectValue(data, "id") !== options.args.id)) {
+    throw new ConnectionError("invalid_upstream_response", "TechData returned an invalid Food record or source envelope.");
+  }
+  // A snapshot's HTTP Last-Modified is not the nutrition observation or recipe collection date.
+  const { freshness: _snapshotTimestamp, ...recordOptions } = options;
+  const result = normalizeToolPayload({ ...recordOptions, payload: data });
+  return { ...result, sourceEvidence: { ...result.sourceEvidence, provenance: asRecord(source) } };
+}
+
+function normalizeToolPayload(options: NormalizeOptions): ToolResult {
   const { app, toolName, tool, payload, args, sourceUrl, retrievalMode, freshness } = options;
   const launchdeskCatalog = app.id === "saas-maker" && tool.operation === "launchdeskCatalog"
     ? queryLaunchdeskCatalog(payload, args)
@@ -1135,6 +1153,21 @@ const highSignal: AppDefinition = {
 };
 
 const techdataOrigin = "https://data.highsignal.app";
+// The other TechData tools already pin their own public API origin.
+export function withTechDataFoodSource(app: AppDefinition): AppDefinition {
+  const operations = { ...app.operations };
+  for (const name of ["products", "foodProductExport", "product", "recipes"]) {
+    const original = operations[name]!;
+    operations[name] = {
+      ...original,
+      foodEnvelope: true,
+      baseUrl: techdataOrigin,
+      path: (args) => original.path(args).replace(/^\/api\//u, "/api/food/"),
+    };
+  }
+  return { ...app, operations };
+}
+
 export const PUBLIC_RESEARCH_RANKING_PATHS = { hot: "/data/hot.json", sleepers: "/data/sleepers.json" } as const;
 const paperRanking = z.enum(["hot", "sleepers"]);
 const paperSource = z.enum(["arxiv", "openreview", "biorxiv", "medrxiv"]);
