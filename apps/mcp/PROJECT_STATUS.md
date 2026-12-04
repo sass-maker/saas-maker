@@ -110,6 +110,9 @@ not establish authenticated-owner acceptance for every connection.
   zero returned requests and `coverage: "empty"` do not establish service
   health or traffic outside those windows. The gateway package check passes.
 
+- 2026-12-04 — High Signal's existing read-only tool catalog includes the public
+  convergence label ledger with the original backtest timestamp, baseline,
+  hit counts, rates, and lift.
 - 2026-12-02 — TechData adds public Reddit community browsing and CSV/JSON
   export to its existing anonymous connection. The backing source explicitly
   reports when the catalog has no unexpired captures.
