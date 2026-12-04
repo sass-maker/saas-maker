@@ -97,12 +97,6 @@
       "serverRequests": "applicable"
     },
     {
-      "id": "setline",
-      "nativeSessions": "not-applicable",
-      "browserVisitors": "applicable",
-      "serverRequests": "not-applicable"
-    },
-    {
       "id": "rolepatch",
       "nativeSessions": "not-applicable",
       "browserVisitors": "applicable",
