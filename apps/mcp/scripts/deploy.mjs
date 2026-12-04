@@ -80,12 +80,56 @@ function verifyCi(slug, sha) {
   if (!successful) fail(`no successful mcp-ci.yml run found for ${sha}`);
 }
 
+const foodBinding = 'TECHDATA_FOOD_SOURCE';
+const knownFoodSources = ['techdata', 'food'];
+const versionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+function readWranglerMetadata(...args) {
+  try {
+    // Both commands and the upload use the same pinned Wrangler, cwd, and Worker configuration.
+    return JSON.parse(run('pnpm', ['exec', 'wrangler', ...args, '--json']));
+  } catch {
+    // Never surface the CLI's stdout/stderr; version metadata includes other bindings.
+    fail('could not read active Worker metadata to preserve the public Food source');
+  }
+}
+
+function activeVersionId() {
+  const deployment = readWranglerMetadata('deployments', 'status');
+  const versions = deployment?.versions;
+  if (!Array.isArray(versions) || versions.length !== 1 || versions[0]?.percentage !== 100 ||
+      typeof versions[0].version_id !== 'string' || !versionIdPattern.test(versions[0].version_id)) {
+    fail('cannot preserve Food source without one identifiable 100% active version');
+  }
+
+  return versions[0].version_id;
+}
+
+function activeFoodSource() {
+  const id = activeVersionId();
+  const version = readWranglerMetadata('versions', 'view', id);
+  const bindings = version?.resources?.bindings;
+  if (version?.id !== id || !Array.isArray(bindings) ||
+      !bindings.every(binding => typeof binding?.name === 'string' && binding.name.trim() &&
+        typeof binding.type === 'string' && binding.type.trim())) {
+    fail('cannot verify the active version identity or its binding inventory');
+  }
+
+  const food = bindings.filter(binding => binding.name === foodBinding);
+  if (food.length > 1 || (food.length === 1 &&
+      (food[0].type !== 'plain_text' || !knownFoodSources.includes(food[0].text)))) {
+    fail('active version has an invalid or ambiguous public Food source');
+  }
+  if (activeVersionId() !== id) fail('active Worker version changed while resolving the Food source');
+  // Versions predating the selector used the original Food API.
+  return food[0]?.text ?? 'food';
+}
+
 const inputs = process.argv.slice(2);
 if (inputs[0] === '--') inputs.shift();
-if (inputs.length && (inputs.length !== 2 || inputs[0] !== '--food-source' || !['techdata', 'food'].includes(inputs[1]))) {
+if (inputs.length && (inputs.length !== 2 || inputs[0] !== '--food-source' || !knownFoodSources.includes(inputs[1]))) {
   fail('expected --food-source techdata or --food-source food');
 }
-const foodSourceArgs = inputs.length ? ['--var', `TECHDATA_FOOD_SOURCE:${inputs[1]}`] : [];
 
 verifyGitState();
 try {
@@ -96,10 +140,11 @@ try {
 
 const sha = run('git', ['rev-parse', 'HEAD']);
 verifyCi(githubSlug(), sha);
+const source = inputs[1] ?? activeFoodSource();
 
 const result = spawnSync(
   'pnpm',
-  ['exec', 'wrangler', 'deploy', '--tag', sha, ...foodSourceArgs],
+  ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', `${foodBinding}:${source}`],
   { cwd: root, env: process.env, stdio: 'inherit' },
 );
 if (result.error) fail(result.error.message);

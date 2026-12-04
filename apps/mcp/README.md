@@ -71,8 +71,10 @@ from this package and run `pnpm verify:food-source techdata`. The latter makes
 five anonymous public tool calls, annotated as QA, and checks the source on each.
 To roll back while the original Food API is available, deploy with
 `--food-source food` and verify with `pnpm verify:food-source food`.
-Repeat the selector on subsequent deployments while the checked-in default is
-the original Food API. Wrangler replaces public variables during deployment.
+An ordinary guarded deployment reads the verified version serving 100% of traffic
+and carries its public Food source forward. A version predating the selector
+uses the original Food API. Split traffic or unverifiable metadata stops an
+ordinary deployment before upload.
 For local adapters, an explicit base URL or `FOOD_API_URL` continues to select
 a raw Food endpoint. Cross-collection comparisons always use TechData.
 
