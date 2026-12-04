@@ -1084,7 +1084,7 @@ test("High Signal preserves installed tool names and exposes source browsing", (
     "get_daily_brief",
     "list_public_brief_dates",
     "browse_daily_brief_section", "list_news", "get_news", "search_signals", "get_signal",
-    "get_track_record", "get_source_accuracy", "get_daily_signals", "get_signal_evidence", "get_entity",
+    "get_track_record", "get_source_accuracy", "get_label_hit_rates", "get_daily_signals", "get_signal_evidence", "get_entity",
     "get_source_coverage", "browse_source",
   ]);
   const input = app.tools.get_entity!.inputSchema.entity_id!;
@@ -1093,6 +1093,47 @@ test("High Signal preserves installed tool names and exposes source browsing", (
   assert.throws(() => input.parse("x".repeat(161)));
   assert.throws(() => app.tools.browse_source!.inputSchema.source_id!.parse("../admin"));
   assert.throws(() => app.tools.browse_source!.inputSchema.source_id!.parse(".."));
+});
+
+test("High Signal reads the exact public label backtest with counts, zero rates, and null lift", async () => {
+  const ledger = {
+    generatedAt: "2026-12-03T10:46:53.115260+00:00",
+    backtestDays: 14,
+    labels: {
+      breakout: { n: 7, hits: 0, rate: 0, lift: 0 },
+      divergence: { n: 36, hits: 1, rate: 0.0278, lift: null },
+    },
+    unlabeled: { n: 29, hits: 1, rate: 0.0345 },
+    baseline: { n: 72, hits: 2, rate: 0.0278 },
+  };
+  let payload: unknown = { ...ledger, unexpected: "not part of the public ledger" };
+  const url = "https://api.highsignal.app/track-record/labels";
+  const server = buildServer("high-signal", async (input, init) => {
+    assert.equal(String(input), url);
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json(payload);
+  });
+  const client = new Client({ name: "high-signal-label-backtest", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const call = () => client.callTool({ name: "get_label_hit_rates", arguments: {} });
+    const response = await call();
+    assert.notEqual(response.isError, true);
+    const result = toolResultSchema.parse(response.structuredContent);
+    assert.deepEqual(result.item, ledger);
+    assert.equal(result.provenance[0]?.url, url);
+    assert.equal(result.truncated, false);
+
+    payload = { ...ledger, labels: { divergence: ledger.labels.divergence } };
+    const malformed = await call();
+    assert.equal(malformed.isError, true);
+    assert.equal(toolResultSchema.parse(malformed.structuredContent).error?.code, "invalid_upstream_response");
+  } finally {
+    await client.close();
+    await server.close();
+  }
 });
 
 test("High Signal source coverage and event browsing retain source-backed pagination", async () => {

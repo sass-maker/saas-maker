@@ -438,6 +438,13 @@ export function normalizeToolResult(options: {
       objectValue(payload, "paper") ??
       objectValue(payload, "data") ??
       payload;
+    if (app.id === "high-signal" && tool.operation === "labelHitRates") {
+      const labels = highSignalLabelHitRates.safeParse(payload);
+      if (!labels.success) {
+        throw new ConnectionError("invalid_upstream_response", "High Signal returned an invalid label hit-rate ledger.");
+      }
+      candidate = labels.data;
+    }
     if (tool.detailCollectionKeys && tool.detailArgument && tool.detailFields) {
       const expected = String(args[tool.detailArgument]);
       const collection = tool.mergeCollections
@@ -820,6 +827,25 @@ const highSignalNewsDate = z.union([z.iso.date(), z.iso.datetime({ offset: true 
 const highSignalCohort = z.enum(["live", "backfill"]).optional()
   .describe("Live published predictions (default) or historical replay (backfill).");
 
+const highSignalLabelStats = z.object({
+  n: z.number().int().nonnegative(),
+  hits: z.number().int().nonnegative(),
+  rate: z.number().min(0).max(1),
+});
+const highSignalLabelStatsWithLift = highSignalLabelStats.extend({
+  lift: z.number().nonnegative().nullable(),
+});
+const highSignalLabelHitRates = z.object({
+  generatedAt: z.iso.datetime({ offset: true }),
+  backtestDays: z.number().int().positive(),
+  labels: z.object({
+    breakout: highSignalLabelStatsWithLift,
+    divergence: highSignalLabelStatsWithLift,
+  }),
+  unlabeled: highSignalLabelStats,
+  baseline: highSignalLabelStats,
+});
+
 const highSignal: AppDefinition = {
   id: "high-signal",
   name: "High Signal",
@@ -857,6 +883,10 @@ const highSignal: AppDefinition = {
     sourceAccuracy: {
       baseUrl: "https://api.highsignal.app",
       path: () => "/track-record/source-accuracy",
+    },
+    labelHitRates: {
+      baseUrl: "https://api.highsignal.app",
+      path: () => "/track-record/labels",
     },
     daily: {
       baseUrl: "https://api.highsignal.app",
@@ -972,6 +1002,12 @@ const highSignal: AppDefinition = {
       },
       operation: "sourceAccuracy", mode: "public-api", collectionKeys: ["live"], requireCollection: true,
       collectionKeyByArgument: { argument: "cohort", values: { live: "live", backfill: "backfill" } },
+    },
+    get_label_hit_rates: {
+      title: "Get convergence label hit rates",
+      description: "Read the public historical backtest ledger for breakout, divergence and unlabeled convergence. Includes the observation window, original generation time, baseline, counts, rates as fractions, and lift where available. A hit means a published signal followed within 24 hours.",
+      inputSchema: {},
+      operation: "labelHitRates", mode: "public-api", detail: true,
     },
     get_daily_signals: {
       title: "Get daily signals",
