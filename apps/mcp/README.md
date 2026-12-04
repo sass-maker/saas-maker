@@ -65,7 +65,7 @@ Food product and recipe tools default to the original Food API. The optional
 `TECHDATA_FOOD_SOURCE=techdata` setting selects the same tools through
 `https://data.highsignal.app/api/food/` and retains the published source evidence.
 Enable it after TechData independently serves the Food catalog and supports
-all recipe filters and sorts. Omit the setting to return to the original Food API.
+all recipe filters and sorts.
 For a coordinated hosted cutover, run `pnpm run deploy --food-source techdata`
 from this package and run `pnpm verify:food-source techdata`. The latter makes
 five anonymous public tool calls, annotated as QA, and checks the source on each.
