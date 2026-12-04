@@ -89,8 +89,7 @@ export function buildServerForApp(
           securitySchemes: options.securitySchemes ?? [{ type: "noauth" }],
         },
       },
-      async (rawArgs) => {
-        const args = rawArgs as Record<string, unknown>;
+      async (args: Record<string, unknown>) => {
         try {
           const normalized = preparesViewLink
             ? prepareTechDataViewLayout(args)
