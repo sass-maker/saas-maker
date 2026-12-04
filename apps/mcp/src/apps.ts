@@ -2332,7 +2332,7 @@ const saasMaker: AppDefinition = {
       description: "Search privacy-checked public SaaS Maker product records.",
       inputSchema: {
         q: optionalQuery,
-        priority: z.enum(["P1", "P2", "P3"]).optional(),
+        priority: z.enum(["P0", "P1", "P2", "P3"]).optional(),
         tier: z.string().trim().max(40).optional(),
         category: z.string().trim().max(80).optional(),
         maturity: z.string().trim().max(80).optional(),

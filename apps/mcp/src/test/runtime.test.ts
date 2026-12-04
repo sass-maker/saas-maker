@@ -890,6 +890,40 @@ test("SaaS Maker public funding and Launchdesk tools use exact bounded routes an
   }
 });
 
+test("SaaS Maker product search filters and paginates published P0 projects", async () => {
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("saas-maker", async (input, init) => {
+    assert.equal(String(input), "https://sassmaker.com/mcp-catalog.json");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json({ products: [
+      { id: "codevetter", name: "CodeVetter", priority: "P0" },
+      { id: "site-health", name: "Site Health", priority: "P1" },
+      { id: "posttrainllm", name: "PostTrainLLM", priority: "P0" },
+    ] });
+  });
+  const client = new Client({ name: "saas-maker-priority-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const call = async (offset: number) => {
+      const result = await client.callTool({
+        name: "search_public_products", arguments: { priority: "P0", limit: 1, offset },
+      });
+      assert.equal(result.isError, undefined, JSON.stringify(result.content));
+      return toolResultSchema.parse(result.structuredContent);
+    };
+    const first = await call(0);
+    assert.equal(first.total, 2);
+    assert.equal(first.nextOffset, 1);
+    assert.equal(first.items?.[0]?.id, "codevetter");
+    const second = await call(1);
+    assert.equal(second.items?.[0]?.id, "posttrainllm");
+    assert.equal(second.nextOffset, null);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Launchdesk search combines the public filters and paginates without treating unknown rating as zero", async () => {
   const makeRow = (name: string, dr: number | null, overrides: Record<string, unknown> = {}) => {
     const domain = `${name.toLowerCase()}.example`;
