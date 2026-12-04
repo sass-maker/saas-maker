@@ -46,6 +46,11 @@ export function exercise(options = {}) {
     writeFileSync(join(repository, ci.path), options.ciSource ?? ciSource);
     writeFileSync(join(repository, docs.path), docsSource);
     if (options.ignoredPackage) writeFileSync(join(repository, '.gitignore'), 'website/package.json\n');
+    if (options.registry) {
+      const config = join(fleetRoot, 'site-health/apps/backend/config');
+      mkdirSync(config, { recursive: true });
+      writeFileSync(join(config, 'projects.json'), JSON.stringify({ projects: options.registry }));
+    }
     git('init', '-b', options.linkedWorktree ? 'fixture-source' : 'main');
     git('add', '.');
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'synthetic fixture');
@@ -106,7 +111,8 @@ process.exit(result.status ?? 1);
       }
       checkoutArgs.push('--checkout', options.foreignCheckout ? bin : checkout);
     }
-    return spawnSync('bash', [guard, 'sample', ...checkoutArgs, ...(options.force ? ['--force'] : [])], {
+    const targetArgs = options.target ? ['--target', options.target] : [];
+    return spawnSync('bash', [guard, 'sample', ...checkoutArgs, ...targetArgs, ...(options.force ? ['--force'] : [])], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FLEET_ROOT_OVERRIDE: options.symlinkRoot ? rootAlias : fleetRoot, GUARD_FIXTURE: fixturePath },
       timeout: 10000,
@@ -147,6 +153,37 @@ test('a symlinked Fleet root resolves nested worktree deployment configs', () =>
   const result = exercise({ linkedWorktree: true, symlinkRoot: true });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /CF target\s+✓ (?:name = )?(?:"synthetic-target"|synthetic-target) \(subdir\)/);
+});
+
+const deploymentTargets = {
+  id: 'sample',
+  status: 'live',
+  deployTargets: [
+    { id: 'landing', kind: 'pages', name: 'sample-landing' },
+    { id: 'api', kind: 'worker', name: 'sample-production-api' },
+  ],
+};
+
+test('an explicit catalog target selects the Worker even with an unrelated Wrangler default', () => {
+  const result = exercise({ registry: [deploymentTargets], target: 'api' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /CF target\s+✓ sample-production-api \(worker, catalog target api\)/);
+  assert.doesNotMatch(result.stdout, /synthetic-target|sample-landing/);
+});
+
+test('an unresolved explicit target cannot fall back to an available Wrangler name', () => {
+  const targetError = /CF target\s+✗ could not resolve one live catalog target 'api' for sample/;
+  rejected({ target: 'api' }, targetError);
+  rejected({ registry: [{ ...deploymentTargets, id: 'another-project' }], target: 'api' }, targetError);
+  rejected({ registry: [{ ...deploymentTargets, status: 'archived' }], target: 'api' }, targetError);
+});
+
+test('an ambiguous catalog project or target fails closed even with the CI exception', () => {
+  const targetError = /CF target\s+✗ could not resolve one live catalog target 'api' for sample/;
+  rejected({ registry: [deploymentTargets, deploymentTargets], target: 'api', force: true }, targetError);
+  const duplicateTarget = { id: 'api', kind: 'pages', name: 'wrong-pages' };
+  const ambiguous = { ...deploymentTargets, deployTargets: [...deploymentTargets.deployTargets, duplicateTarget] };
+  rejected({ registry: [ambiguous], target: 'api', force: true }, targetError);
 });
 
 test('a workflow named CI that only validates docs does not prove build/test CI', () => {
