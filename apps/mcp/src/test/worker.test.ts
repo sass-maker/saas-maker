@@ -4,7 +4,8 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 import { HOSTED_ROUTES, oauthResource, type HostedRouteDefinition } from "../hosted.js";
-import type { OAuthGrantProps } from "../oauth.js";
+import type { HostedWorkerEnv, OAuthGrantProps } from "../oauth.js";
+import worker from "../worker-entry.js";
 import { handleHostedRequest as handleProductionRequest } from "../worker.js";
 
 const handleHostedRequest: typeof handleProductionRequest = (request, fetchImpl, authorization, browserTracker, activation) =>
@@ -1071,4 +1072,28 @@ test("the explicit write setup URL requests both delegated scopes only when acti
   const off = await handleProductionRequest(requestFor(path,initializeRequest()),routeFetch,undefined,undefined,{writeProducts:[]});
   assert.equal(off.status,401);
   assert.match(off.headers.get("www-authenticate") ?? "",/scope="anime-list.read"/u);
+});
+
+test("the hosted Food source changes only with the explicit TechData setting", async (t) => {
+  const baseEnv = {} as HostedWorkerEnv;
+  const paths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL) => {
+    const url = new URL(String(input));
+    paths.push(url.origin + url.pathname);
+    const data = { products: [{ name: "Food product" }], pagination: { total: 1, pages: 1, page: 1, pageSize: 10 } };
+    return Response.json(url.origin === "https://data.highsignal.app" ? {
+      data, provenance: { source: "Food", sourceUrl: "https://food.significanthobbies.com" },
+    } : data);
+  });
+  for (const flag of [undefined, "false", "techdata"]) {
+    const response = await worker.fetch(new Request("https://mcp.highsignal.app/techdata/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "X-Fleet-QA": "1" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_food_products", arguments: {} } }),
+    }), { ...baseEnv, ...(flag === undefined ? {} : { TECHDATA_FOOD_SOURCE: flag }) });
+    assert.equal(response.status, 200);
+    const result = await response.json() as { result: { structuredContent: { items?: unknown[] } } };
+    assert.deepEqual(result.result.structuredContent.items, [{ name: "Food product" }]);
+  }
+  assert.deepEqual(paths, ["https://food.significanthobbies.com/api/products", "https://food.significanthobbies.com/api/products", "https://data.highsignal.app/api/food/products"]);
 });

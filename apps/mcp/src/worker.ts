@@ -646,11 +646,13 @@ async function handleAdapter(
   fetchImpl: typeof fetch,
   token?: string,
   onToolSuccess?: (toolName: string) => void,
+  techdataFoodSource = false,
 ): Promise<Response> {
   const safeRequest = await boundedRequest(request);
   const server = buildServerForApp(route.app, {
     fetchImpl,
     readProcessEnvironment: false,
+    techdataFoodSource,
     securitySchemes: securitySchemes(route),
     validateTokenPrefix: route.authMode !== "federated",
     ...(token ? { token } : {}),
@@ -798,7 +800,7 @@ export async function handleHostedRequest(
   fetchImpl: typeof fetch = fetch,
   authorization?: HostedRequestAuthorization,
   browserTracker?: BrowserTracker,
-  activation?: { writeProducts: readonly string[] },
+  activation?: { writeProducts: readonly string[]; techdataFoodSource?: boolean },
   onAdapterToolSuccess?: (toolName: string) => void,
 ): Promise<Response> {
   const url = new URL(request.url);
@@ -862,7 +864,7 @@ export async function handleHostedRequest(
     const token = route.audience === "personal" ? authorization!.upstreamToken! : undefined;
     const response = route.kind === "native"
       ? await handleNative(request, route, fetchImpl, token, authorization?.grant)
-      : await handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess);
+      : await handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
     return withProtocolHeaders(response, request, route);
   } catch (error) {
     if (error instanceof RequestTooLargeError) {
