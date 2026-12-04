@@ -998,6 +998,68 @@ test("hosted TechData compares exact public workbench records through its owning
   }
 });
 
+test("hosted TechData prepares the same canonical layout links as the offline client", async () => {
+  let upstreamRequests = 0;
+  const server = buildServer("techdata", async () => {
+    upstreamRequests++;
+    throw new Error("A view link should not require a network request.");
+  });
+  const client = new Client({ name: "techdata-layout-test", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  const name = "prepare_techdata_view_layout";
+  try {
+    const tools = (await client.listTools()).tools;
+    const tool = tools.find((entry) => entry.name === name);
+    assert.equal(tools.filter((entry) => entry.name === name).length, 1);
+    assert.equal(tool?.annotations?.readOnlyHint, true);
+    assert.equal(tool?.annotations?.openWorldHint, false);
+    assert.equal(tool?.inputSchema.additionalProperties, false);
+    assert.deepEqual(tool?._meta?.securitySchemes, [{ type: "noauth" }]);
+    const call = (args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+    const layout = await call({
+      baseUrl: "/nomad?view=cards&q=Lisbon&profile=nomad",
+      layout: "table",
+      columns: ["name", "country", "internet_mbps"],
+    });
+    assert.equal(layout.isError, undefined, JSON.stringify(layout.content));
+    const result = toolResultSchema.parse(layout.structuredContent);
+    const url =
+      "https://data.highsignal.app/nomad/?columns=name%2Ccountry%2Cinternet_mbps&profile=nomad&q=Lisbon&view=table";
+    assert.equal(result.retrievalMode, "view-link");
+    assert.deepEqual(result.item, {
+      url, collection: "/nomad/", layout: "table",
+      availableLayouts: ["auto", "cards", "table"],
+      requestedColumns: ["name", "country", "internet_mbps"],
+    });
+    assert.deepEqual(result.provenance, [{ label: "TechData Workbench", url: "https://data.highsignal.app/nomad/" }]);
+    assert.deepEqual(toolResultSchema.parse((await call({ baseUrl: url })).structuredContent).item, result.item);
+    const defaults = await call({ baseUrl: url, layout: "auto", columns: null });
+    assert.equal(
+      toolResultSchema.parse(defaults.structuredContent).item?.url,
+      "https://data.highsignal.app/nomad/?profile=nomad&q=Lisbon",
+    );
+    for (const args of [
+      { baseUrl: "https://example.test/nomad/" },
+      { baseUrl: "//example.test/nomad/" },
+      { baseUrl: "https://user@data.highsignal.app/nomad/" },
+      { baseUrl: "/api/nomad/places" },
+      { baseUrl: "/ph/", layout: "cards" },
+      { baseUrl: "/food/recipes/", columns: ["title"] },
+      { baseUrl: "/nomad/", columns: ["name", "name"] },
+      { baseUrl: "/nomad/", invented: "option" },
+      { baseUrl: `/nomad/?q=${"x".repeat(16_300)}`, columns: ["a".repeat(80)] },
+    ]) {
+      const rejected = await call(args);
+      assert.equal(rejected.isError, true, JSON.stringify(args).slice(0, 200));
+    }
+    assert.equal(upstreamRequests, 0);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("SaaS Maker product search filters and paginates published P0 projects", async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = buildServer("saas-maker", async (input, init) => {

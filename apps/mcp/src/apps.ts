@@ -12,6 +12,7 @@ import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
 import { launchdeskFilters, queryLaunchdeskCatalog } from "./launchdesk-catalog.js";
 import { starboardComparisonIds, starboardComparisonOperation } from "./starboard-comparison.js";
+import { techDataViewLayoutInput, techDataViewLayoutOperation } from "./techdata-view-layout.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
@@ -1429,6 +1430,15 @@ const techdata: AppDefinition = {
       },
       operation: "workbenchComparison",
       mode: "public-api",
+      detail: true,
+    },
+    prepare_techdata_view_layout: {
+      title: "Prepare a TechData workbench layout link",
+      description:
+        "Create or reopen a shareable TechData workbench view link with its existing filters and sort, and optionally change visible column IDs or the display mode. Nomad supports auto, cards and table. Podcast claims support quotes and table. Column order and required columns follow the browser view. Reopen the returned URL to use the same layout.",
+      inputSchema: techDataViewLayoutInput.shape,
+      operation: techDataViewLayoutOperation,
+      mode: "view-link",
       detail: true,
     },
     browse_reddit_communities: {
