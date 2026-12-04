@@ -10,6 +10,7 @@ import {
 import { toolResultSchema, type ToolResult } from "./contracts.js";
 import { asConnectionError } from "./errors.js";
 import { ReadClient } from "./http.js";
+import { compareStarboardRepositories, starboardComparisonOperation } from "./starboard-comparison.js";
 
 function failure(app: AppDefinition, tool: string, error: unknown): ToolResult {
   const mapped = asConnectionError(error);
@@ -85,17 +86,14 @@ export function buildServerForApp(
       async (rawArgs) => {
         const args = rawArgs as Record<string, unknown>;
         try {
-          const response = await client.callWithMetadata(tool.operation, args);
-          const normalized = normalizeToolResult({
-            app,
-            toolName,
-            tool,
-            payload: response.payload,
-            args,
-            sourceUrl: response.sourceUrl,
-            ...(response.retrievalMode ? { retrievalMode: response.retrievalMode } : {}),
-            ...(response.freshness ? { freshness: response.freshness } : {}),
-          });
+          const normalized = app.id === "starboard" && tool.operation === starboardComparisonOperation
+            ? await compareStarboardRepositories(
+              args.repository_ids as number[],
+              (id) => client.callWithMetadata("repository", { id }),
+            )
+            : await client.callWithMetadata(tool.operation, args).then((response) =>
+              normalizeToolResult({ app, toolName, tool, args, ...response })
+            );
           const result = toolResultSchema.parse(normalized);
           const count = result.items?.length;
           if (result.ok) {
