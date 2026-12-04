@@ -1084,7 +1084,7 @@ test("High Signal preserves installed tool names and exposes source browsing", (
     "get_daily_brief",
     "list_public_brief_dates",
     "browse_daily_brief_section", "list_news", "get_news", "search_signals", "get_signal",
-    "get_track_record", "get_source_accuracy", "get_label_hit_rates", "get_daily_signals", "get_signal_evidence", "get_entity",
+    "get_track_record", "get_source_accuracy", "get_label_hit_rates", "get_hit_rate_ledger", "get_daily_signals", "get_signal_evidence", "get_entity",
     "get_source_coverage", "browse_source",
   ]);
   const input = app.tools.get_entity!.inputSchema.entity_id!;
@@ -1130,6 +1130,48 @@ test("High Signal reads the exact public label backtest with counts, zero rates,
     const malformed = await call();
     assert.equal(malformed.isError, true);
     assert.equal(toolResultSchema.parse(malformed.structuredContent).error?.code, "invalid_upstream_response");
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
+test("High Signal returns full ledger file links and exact bounded pages from the public export", async () => {
+  const generatedAt = "2026-12-04T12:00:00.000Z";
+  const first = { signalType: "market", cohort: "live", hit: 0, miss: 0, push: 1, pending: 2, total: 3, hitRate: null };
+  const second = { ...first, signalType: "hardware", miss: 1, hitRate: 0, total: 4 };
+  const replay = { ...first, cohort: "backfill", hit: 1, hitRate: 1, total: 4 };
+  const rows = [{ ...first, extra: "exclude non-ledger fields" }, second, replay];
+  const url = "https://highsignal.app/data/hit-rate.json";
+  let dataset = "high-signal-hit-rate-ledger";
+  const server = buildServer("high-signal", async (input, init) => {
+    assert.equal(String(input), url);
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json({ dataset, license: "CC-BY-4.0", generatedAt, rows });
+  });
+  const client = new Client({ name: "high-signal-hit-rate-ledger", version: "1" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const read = async (args: Record<string, unknown>) => toolResultSchema.parse(
+      (await client.callTool({ name: "get_hit_rate_ledger", arguments: args })).structuredContent,
+    );
+    const page = await read({ cohort: "live", limit: 1 });
+    assert.deepEqual(page.items, [first]);
+    assert.equal(page.nextOffset, 1);
+    assert.equal(page.total, 2);
+    assert.deepEqual(page.sourceEvidence?.hitRateLedger, {
+      dataset, license: "CC-BY-4.0", generatedAt, totalRows: 3,
+      downloads: { json: url, csv: "https://highsignal.app/data/hit-rate.csv" },
+    });
+    const next = await read({ cohort: "live", limit: 1, offset: page.nextOffset });
+    assert.deepEqual(next.items, [second]);
+    assert.equal(next.nextOffset, null);
+    assert.deepEqual((await read({ cohort: "backfill" })).items, [replay]);
+    assert.deepEqual((await read({})).items, [first, second, replay]);
+    dataset = "unexpected";
+    assert.equal((await read({})).error?.code, "invalid_upstream_response");
   } finally {
     await client.close();
     await server.close();

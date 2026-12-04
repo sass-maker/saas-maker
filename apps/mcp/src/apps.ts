@@ -355,6 +355,9 @@ export function normalizeToolResult(options: {
     throw new ConnectionError("invalid_upstream_response", "High Signal returned a different track record cohort.");
   }
   const briefSection = tool.highSignalBriefSection ? highSignalBriefSection(payload, args) : undefined;
+  const hitRateLedger = app.id === "high-signal" && tool.operation === "hitRateLedger"
+    ? readHighSignalHitRateLedger(payload)
+    : undefined;
   const starboardToolCatalog = app.id === "starboard" && tool.operation === "tools"
     ? publicStarboardToolCatalog(payload, args)
     : undefined;
@@ -368,6 +371,7 @@ export function normalizeToolResult(options: {
       : {}),
     ...(tool.preserveSnapshotMetadata ? snapshotSourceEvidence(payload) : {}),
     ...(briefSection ? { brief: briefSection.evidence } : {}),
+    ...(hitRateLedger ? { hitRateLedger: hitRateLedger.evidence } : {}),
     ...(trackRecordCohort === undefined ? {} : { trackRecord: { cohort: trackRecordCohort } }),
     ...(app.id === "high-signal" && tool.operation === "sourceAccuracy"
       ? { sourceAccuracy: { cohort: args.cohort ?? "live" } } : {}),
@@ -395,7 +399,7 @@ export function normalizeToolResult(options: {
   );
   const collectionPayload = briefSection
     ? { rows: briefSection.rows }
-    : launchdeskCatalog ?? (tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload);
+    : hitRateLedger ?? launchdeskCatalog ?? (tool.nestedCollection ? objectValue(payload, "data") ?? payload : payload);
   if (tool.requireCollection && !hasCollection(collectionPayload, collectionKeys)) {
     throw new ConnectionError("invalid_upstream_response", "Application response is missing its public collection.");
   }
@@ -846,6 +850,42 @@ const highSignalLabelHitRates = z.object({
   baseline: highSignalLabelStats,
 });
 
+const highSignalHitRateCount = z.number().int().nonnegative();
+const highSignalHitRateLedger = z.object({
+  dataset: z.literal("high-signal-hit-rate-ledger"),
+  license: z.literal("CC-BY-4.0"),
+  generatedAt: z.iso.datetime({ offset: true }),
+  rows: z.array(z.object({
+    signalType: z.string().min(1),
+    cohort: z.enum(["live", "backfill"]),
+    hit: highSignalHitRateCount,
+    miss: highSignalHitRateCount,
+    push: highSignalHitRateCount,
+    pending: highSignalHitRateCount,
+    total: highSignalHitRateCount,
+    hitRate: z.number().min(0).max(1).nullable(),
+  })),
+});
+
+function readHighSignalHitRateLedger(payload: unknown) {
+  const ledger = highSignalHitRateLedger.safeParse(payload);
+  if (!ledger.success) {
+    throw new ConnectionError("invalid_upstream_response", "High Signal returned an invalid public hit-rate ledger.");
+  }
+  const { rows, ...metadata } = ledger.data;
+  return {
+    rows,
+    evidence: {
+      ...metadata,
+      totalRows: rows.length,
+      downloads: {
+        json: "https://highsignal.app/data/hit-rate.json",
+        csv: "https://highsignal.app/data/hit-rate.csv",
+      },
+    },
+  };
+}
+
 const highSignal: AppDefinition = {
   id: "high-signal",
   name: "High Signal",
@@ -887,6 +927,9 @@ const highSignal: AppDefinition = {
     labelHitRates: {
       baseUrl: "https://api.highsignal.app",
       path: () => "/track-record/labels",
+    },
+    hitRateLedger: {
+      path: () => "/data/hit-rate.json",
     },
     daily: {
       baseUrl: "https://api.highsignal.app",
@@ -1008,6 +1051,18 @@ const highSignal: AppDefinition = {
       description: "Read the public historical backtest ledger for breakout, divergence and unlabeled convergence. Includes the observation window, original generation time, baseline, counts, rates as fractions, and lift where available. A hit means a published signal followed within 24 hours.",
       inputSchema: {},
       operation: "labelHitRates", mode: "public-api", detail: true,
+    },
+    get_hit_rate_ledger: {
+      title: "Get the published hit-rate ledger",
+      description: "Read the downloadable, CC-BY-4.0 High Signal hit-rate dataset. Both complete file links are provided. Each row identifies live forward predictions or historical replay, reports outcome counts, and uses null hit rates when there is no resolved hit-or-miss sample. Use nextOffset for more rows.",
+      inputSchema: {
+        cohort: z.enum(["live", "backfill"]).optional().describe("Omit to include both distinctly labeled cohorts."),
+        limit: commonLimitInput,
+        offset: commonOffsetInput,
+      },
+      operation: "hitRateLedger", mode: "public-api", collectionKeys: ["rows"], requireCollection: true,
+      localPagination: "collection-length",
+      localFilters: { cohort: ["cohort"] },
     },
     get_daily_signals: {
       title: "Get daily signals",
