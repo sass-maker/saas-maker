@@ -80,6 +80,13 @@ function verifyCi(slug, sha) {
   if (!successful) fail(`no successful mcp-ci.yml run found for ${sha}`);
 }
 
+const inputs = process.argv.slice(2);
+if (inputs[0] === '--') inputs.shift();
+if (inputs.length && (inputs.length !== 2 || inputs[0] !== '--food-source' || !['techdata', 'food'].includes(inputs[1]))) {
+  fail('expected --food-source techdata or --food-source food');
+}
+const foodSourceArgs = inputs.length ? ['--var', `TECHDATA_FOOD_SOURCE:${inputs[1]}`] : [];
+
 verifyGitState();
 try {
   run('gh', ['auth', 'status']);
@@ -92,7 +99,7 @@ verifyCi(githubSlug(), sha);
 
 const result = spawnSync(
   'pnpm',
-  ['exec', 'wrangler', 'deploy', '--tag', sha],
+  ['exec', 'wrangler', 'deploy', '--tag', sha, ...foodSourceArgs],
   { cwd: root, env: process.env, stdio: 'inherit' },
 );
 if (result.error) fail(result.error.message);

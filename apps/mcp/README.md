@@ -66,6 +66,13 @@ Food product and recipe tools default to the original Food API. The optional
 `https://data.highsignal.app/api/food/` and retains the published source evidence.
 Enable it after TechData independently serves the Food catalog and supports
 all recipe filters and sorts. Omit the setting to return to the original Food API.
+For a coordinated hosted cutover, run `pnpm run deploy --food-source techdata`
+from this package and run `pnpm verify:food-source techdata`. The latter makes
+five anonymous public tool calls, annotated as QA, and checks the source on each.
+To roll back while the original Food API is available, deploy with
+`--food-source food` and verify with `pnpm verify:food-source food`.
+Repeat the selector on subsequent deployments while the checked-in default is
+the original Food API. Wrangler replaces public variables during deployment.
 For local adapters, an explicit base URL or `FOOD_API_URL` continues to select
 a raw Food endpoint. Cross-collection comparisons always use TechData.
 

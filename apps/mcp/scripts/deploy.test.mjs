@@ -38,14 +38,14 @@ if (tool === 'git') {
 } else process.exit(94);
 `;
 
-async function attempt(t, scenario) {
+async function attempt(t, scenario, args = []) {
   const scratch = await mkdtemp(join(tmpdir(), 'mcp-deploy-test-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const capture = join(scratch, 'calls.jsonl');
   for (const name of ['git', 'gh', 'pnpm']) {
     await writeFile(join(scratch, name), stub, { mode: 0o755 });
   }
-  const result = spawnSync(process.execPath, [deploy], {
+  const result = spawnSync(process.execPath, [deploy, ...args], {
     cwd: tmpdir(),
     encoding: 'utf8',
     env: {
@@ -56,7 +56,11 @@ async function attempt(t, scenario) {
     },
   });
   assert.ifError(result.error);
-  const calls = (await readFile(capture, 'utf8')).trim().split('\n').map(JSON.parse);
+  const captured = await readFile(capture, 'utf8').catch((error) => {
+    if (error.code === 'ENOENT') return '';
+    throw error;
+  });
+  const calls = captured.trim().split('\n').filter(Boolean).map(JSON.parse);
   return { ...result, calls };
 }
 
@@ -88,4 +92,19 @@ test('deploy reports a failed Worker upload', async (t) => {
   const result = await attempt(t, 'upload-failed');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /wrangler deploy exited with status 1/u);
+});
+
+test('deploy applies only the selected Food source after existing release gates', async (t) => {
+  for (const value of ['techdata', 'food']) {
+    const args = ['--food-source', value];
+    const result = await attempt(t, 'success', args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.calls.at(-1)?.args, ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', 'TECHDATA_FOOD_SOURCE:' + value]);
+    const failedCi = await attempt(t, 'failed-ci', args);
+    assert.equal(failedCi.status, 1);
+    assert.equal(failedCi.calls.some(call => call.tool === 'pnpm'), false);
+  }
+  const unsupported = await attempt(t, 'success', ['--food-source', 'other']);
+  assert.equal(unsupported.status, 1);
+  assert.deepEqual(unsupported.calls, []);
 });
