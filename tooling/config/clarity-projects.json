@@ -347,24 +347,6 @@
       ]
     },
     {
-      "id": "setline",
-      "name": "Setline",
-      "repo": "setline",
-      "clarityId": "y6bunkz9vz",
-      "hostname": "setline.significanthobbies.com",
-      "tag": "setline",
-      "wiredFiles": [
-        "ui-library/archives/ios-landings/src/lib/clarity.ts"
-      ],
-      "surfaceOwner": "../fleet-archive/ios-landings",
-      "browserSurfaces": [
-        {
-          "kind": "landing",
-          "file": "ui-library/archives/ios-landings/src/lib/clarity.ts"
-        }
-      ]
-    },
-    {
       "id": "journal",
       "name": "Journal",
       "repo": "journal",
@@ -749,6 +731,24 @@
       ],
       "surfaceOwner": "../fleet-archive/ios-landings",
       "reason": "context.daddyrad.com proxies all page traffic to the contextdaddy-landing Pages site, so the generated-landing map covers the public surface; /download serves only the DMG.",
+      "browserSurfaces": [
+        {
+          "kind": "landing",
+          "file": "ui-library/archives/ios-landings/src/lib/clarity.ts"
+        }
+      ]
+    },
+    {
+      "id": "setline",
+      "name": "Setline",
+      "repo": "setline",
+      "clarityId": "y6bunkz9vz",
+      "hostname": "setline.significanthobbies.com",
+      "tag": "setline",
+      "wiredFiles": [
+        "ui-library/archives/ios-landings/src/lib/clarity.ts"
+      ],
+      "surfaceOwner": "../fleet-archive/ios-landings",
       "browserSurfaces": [
         {
           "kind": "landing",

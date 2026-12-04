@@ -1982,144 +1982,6 @@
       }
     },
     {
-      "id": "setline",
-      "name": "Setline",
-      "description": "An iOS-native training tracker that runs a written strength, cardio and mobility programme one set at a time and measures each exercise against an authored target.",
-      "form": "iOS app",
-      "platforms": [
-        "iOS"
-      ],
-      "technologies": [
-        "SwiftUI",
-        "CloudKit",
-        "PersonalSyncKit"
-      ],
-      "group": "current",
-      "makerNote": "I built Setline to make workouts easier to execute one set at a time, with timing and performance kept accurate.",
-      "logoUrl": "/images/project-icons/setline.png",
-      "purposeContract": {
-        "purpose": "Setline runs a written workout one set at a time and measures each exercise against its authored target.",
-        "audience": "A person following a structured strength, cardio, or mobility programme during real sessions.",
-        "outcome": "Stay focused on the current set, keep rest timing accurate, and understand performance against the plan.",
-        "mechanism": "A native iOS workout player sequences exercises, timers, targets, and completed performance without turning the session into data entry.",
-        "proof": "The focused workout loop is under active native development and is being validated through real sessions.",
-        "nextAction": "Run an authored workout in Setline and let actual session friction determine the next product change."
-      },
-      "footerArt": {
-        "src": "/footer-art/setline.webp",
-        "width": 2172,
-        "height": 724,
-        "alt": "Setline: An empty training station centers an authored set card, dumbbell and simple rest timer. A second blank actual-result card remains separate on the bench; the space suggests one set at a time.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Setline",
-        "sha256": "75f737ad788ed05fbfde4f0193096f358d959a07130fcab6025639f7fcb0bd64"
-      },
-      "kind": "product",
-      "category": "utility",
-      "lifecycle": "active",
-      "shareable": true,
-      "deployed": true,
-      "deploymentProviders": [
-        "Cloudflare Pages",
-        "Apple App Store Connect"
-      ],
-      "domains": [
-        "setline.significanthobbies.com"
-      ],
-      "url": "https://setline.significanthobbies.com",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/setline",
-      "changelogUrl": "https://setline.significanthobbies.com/changelog",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/setline/issues",
-      "firstCommitAt": "2026-07-27",
-      "latestCommitAt": "2026-09-22",
-      "roster": "current",
-      "availability": "public-link",
-      "publicUrl": "https://setline.significanthobbies.com",
-      "publicUrlLabel": "Visit website",
-      "submission": {
-        "tagline": "Follow your training plan one set at a time",
-        "shortDescription": "An iOS training tracker for strength, cardio and mobility programmes with authored exercise targets.",
-        "categoryWords": [
-          "fitness",
-          "workout tracker",
-          "iOS"
-        ],
-        "longDescription": "An iOS-native training tracker that runs a written strength, cardio and mobility programme one set at a time and measures each exercise against an authored target.",
-        "assets": [
-          {
-            "id": "logo-png",
-            "kind": "logo",
-            "label": "Square app icon (PNG)",
-            "url": "/product-assets/setline/logo.png",
-            "filename": "logo.png",
-            "mimeType": "image/png",
-            "width": 1024,
-            "height": 1024,
-            "byteSize": 805466,
-            "checkedAt": "2026-11-08",
-            "sourceUrl": "https://github.com/Significant-Hobbies/setline/blob/ce7289e7e12ca407618d08b086636ac370154bfc/ios/Sources/Setline/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
-            "sourceRevision": "ce7289e7e12ca407618d08b086636ac370154bfc"
-          },
-          {
-            "id": "screenshot-1-png",
-            "kind": "screenshot",
-            "label": "shot today (Committed source snapshot ce7289e7e12c)",
-            "url": "/product-assets/setline/screenshot-1.png",
-            "filename": "screenshot-1.png",
-            "mimeType": "image/png",
-            "width": 294,
-            "height": 640,
-            "byteSize": 70251,
-            "checkedAt": "2026-11-08",
-            "sourceUrl": "https://setline.significanthobbies.com"
-          },
-          {
-            "id": "screenshot-2-png",
-            "kind": "screenshot",
-            "label": "shot workout player (Committed source snapshot ce7289e7e12c)",
-            "url": "/product-assets/setline/screenshot-2.png",
-            "filename": "screenshot-2.png",
-            "mimeType": "image/png",
-            "width": 294,
-            "height": 640,
-            "byteSize": 50810,
-            "checkedAt": "2026-11-08",
-            "sourceUrl": "https://setline.significanthobbies.com"
-          },
-          {
-            "id": "launch-landscape",
-            "kind": "video",
-            "label": "Launch film, landscape (October 2026)",
-            "url": "https://assets.sassmaker.com/setline-launch-landscape.mp4?download=1",
-            "viewUrl": "https://assets.sassmaker.com/setline-launch-landscape.mp4",
-            "posterUrl": "/product-assets/setline/setline-launch-landscape-poster.jpg",
-            "filename": "setline-launch-landscape.mp4",
-            "mimeType": "video/mp4",
-            "width": 1920,
-            "height": 1080,
-            "byteSize": 1671610,
-            "checkedAt": "2026-11-08"
-          },
-          {
-            "id": "launch-portrait",
-            "kind": "video",
-            "label": "Launch film, portrait (October 2026)",
-            "url": "https://assets.sassmaker.com/setline-launch-portrait.mp4?download=1",
-            "viewUrl": "https://assets.sassmaker.com/setline-launch-portrait.mp4",
-            "posterUrl": "/product-assets/setline/setline-launch-portrait-poster.jpg",
-            "filename": "setline-launch-portrait.mp4",
-            "mimeType": "video/mp4",
-            "width": 1080,
-            "height": 1920,
-            "byteSize": 1713260,
-            "checkedAt": "2026-11-08"
-          }
-        ],
-        "checkedAt": "2026-11-08"
-      }
-    },
-    {
       "id": "rolepatch",
       "name": "RolePatch",
       "description": "A guest resume-tailoring experiment with a reviewable diff and browser-local document exports.",
@@ -3552,6 +3414,8 @@
         "www.daddyrad.com"
       ],
       "url": "https://daddyrad.com/",
+      "repositoryUrl": "https://github.com/Significant-Hobbies/daddyrad-mac",
+      "roadmapUrl": "https://github.com/Significant-Hobbies/daddyrad-mac/issues",
       "roster": "current",
       "availability": "public-link",
       "publicUrl": "https://daddyrad.com/",
@@ -4049,6 +3913,23 @@
       "roster": "archived",
       "availability": "archived",
       "profileUrl": "https://sassmaker.com/p/reader"
+    },
+    {
+      "id": "setline",
+      "name": "Setline",
+      "description": "An iOS-native training tracker that runs a written strength, cardio and mobility programme one set at a time and measures each exercise against an authored target.",
+      "form": "iOS app",
+      "platforms": [
+        "iOS"
+      ],
+      "technologies": [
+        "SwiftUI",
+        "CloudKit",
+        "PersonalSyncKit"
+      ],
+      "roster": "archived",
+      "availability": "archived",
+      "profileUrl": "https://sassmaker.com/p/setline"
     },
     {
       "id": "journal",
@@ -5305,41 +5186,6 @@
         "focalY": 50,
         "credit": "Original illustration for Paths",
         "sha256": "7d3ad09814045ad9fc23bec710750cbad0591721ee31d4ed1439d89ed965cff6"
-      }
-    },
-    {
-      "id": "setline",
-      "name": "Setline",
-      "description": "An iOS-native training tracker that runs a written strength, cardio and mobility programme one set at a time and measures each exercise against an authored target.",
-      "url": "https://setline.significanthobbies.com",
-      "tier": "secondary",
-      "category": "utility",
-      "priority": "P2",
-      "spotlight": false,
-      "lifecycle": "active",
-      "shareable": true,
-      "maturity": "maintained",
-      "changelogUrl": "https://setline.significanthobbies.com/changelog",
-      "repositoryUrl": "https://github.com/Significant-Hobbies/setline",
-      "roadmapUrl": "https://github.com/Significant-Hobbies/setline/issues",
-      "pillarId": "learn",
-      "purposeContract": {
-        "purpose": "Setline runs a written workout one set at a time and measures each exercise against its authored target.",
-        "audience": "A person following a structured strength, cardio, or mobility programme during real sessions.",
-        "outcome": "Stay focused on the current set, keep rest timing accurate, and understand performance against the plan.",
-        "mechanism": "A native iOS workout player sequences exercises, timers, targets, and completed performance without turning the session into data entry.",
-        "proof": "The focused workout loop is under active native development and is being validated through real sessions.",
-        "nextAction": "Run an authored workout in Setline and let actual session friction determine the next product change."
-      },
-      "footerArt": {
-        "src": "/footer-art/setline.webp",
-        "width": 2172,
-        "height": 724,
-        "alt": "Setline: An empty training station centers an authored set card, dumbbell and simple rest timer. A second blank actual-result card remains separate on the bench; the space suggests one set at a time.",
-        "focalX": 50,
-        "focalY": 50,
-        "credit": "Original illustration for Setline",
-        "sha256": "75f737ad788ed05fbfde4f0193096f358d959a07130fcab6025639f7fcb0bd64"
       }
     },
     {
