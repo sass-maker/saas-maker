@@ -1258,6 +1258,10 @@ const techdata: AppDefinition = {
       baseUrl: techdataOrigin,
       path: (args) => redditCommunityPath(args, "/api/reddit/communities/export"),
     },
+    workbenchComparison: {
+      baseUrl: techdataOrigin,
+      path: (args) => queryPath("/api/compare", { records: JSON.stringify(args.records) }),
+    },
     nomadPlaces: {
       baseUrl: techdataOrigin,
       path: nomadPlacesPath,
@@ -1397,6 +1401,26 @@ const techdata: AppDefinition = {
       detail: true,
       collectionKeys: ["hits"],
       requireCollection: true,
+    },
+    compare_techdata_records: {
+      title: "Compare public TechData records",
+      description:
+        "Compare two to eight distinct exact public TechData records across collections. Returns source-specific facts, provenance, nutrition denominators and a separate list of unavailable records. Use collection search to find exact IDs. Product Hunt uses the published detail snapshot.",
+      inputSchema: {
+        records: z.array(z.strictObject({
+          collection: z.enum([
+            "/nomad/", "/ph/", "/food/products/", "/food/recipes/", "/papers/", "/papers/paths/",
+            "/papers/cited/", "/papers/authors/", "/podcasts/", "/podcasts/claims/", "/podcasts/people/",
+          ]),
+          id: z.string().trim().min(1).max(512),
+        })).min(2).max(8).refine(
+          (records) => new Set(records.map(({ collection, id }) => JSON.stringify([collection, id]))).size === records.length,
+          "Select distinct public records.",
+        ),
+      },
+      operation: "workbenchComparison",
+      mode: "public-api",
+      detail: true,
     },
     browse_reddit_communities: {
       title: "Browse TechData Reddit communities",

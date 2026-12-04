@@ -890,6 +890,44 @@ test("SaaS Maker public funding and Launchdesk tools use exact bounded routes an
   }
 });
 
+test("hosted TechData compares exact public workbench records through its owning API", async () => {
+  const records = [{ collection: "/food/products/", id: "example" }, { collection: "/papers/cited/", id: "10.1/a+b" }];
+  const data = {
+    comparable: true,
+    unavailable: [],
+    groups: [
+      { collection: "/food/products/", records: [{
+        id: "example", nutrition: { basis: "per 100 g", sugarGrams: 0 },
+        provenance: [{ label: "Source", url: "https://food.example/records/example" }],
+      }] },
+    ],
+  };
+  let calls = 0;
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("techdata", async (input, init) => {
+    calls++;
+    const url = new URL(String(input));
+    assert.equal(url.origin + url.pathname, "https://data.highsignal.app/api/compare");
+    assert.deepEqual(JSON.parse(url.searchParams.get("records")!), records);
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    return Response.json({ data });
+  });
+  const client = new Client({ name: "techdata-comparison-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "compare_techdata_records";
+    const result = await client.callTool({ name, arguments: { records } });
+    assert.equal(result.isError, undefined, JSON.stringify(result.content));
+    assert.deepEqual(toolResultSchema.parse(result.structuredContent).item, data);
+    const repeated = await client.callTool({ name, arguments: { records: [records[0], records[0]] } });
+    assert.equal(repeated.isError, true);
+    assert.equal(calls, 1);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("SaaS Maker product search filters and paginates published P0 projects", async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = buildServer("saas-maker", async (input, init) => {
