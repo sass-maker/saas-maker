@@ -11,6 +11,11 @@ import { toolResultSchema, type ToolResult } from "./contracts.js";
 import { asConnectionError } from "./errors.js";
 import { ReadClient } from "./http.js";
 import { compareStarboardRepositories, starboardComparisonOperation } from "./starboard-comparison.js";
+import {
+  prepareTechDataViewLayout,
+  techDataViewLayoutInput,
+  techDataViewLayoutOperation,
+} from "./techdata-view-layout.js";
 
 function failure(app: AppDefinition, tool: string, error: unknown): ToolResult {
   const mapped = asConnectionError(error);
@@ -66,18 +71,19 @@ export function buildServerForApp(
   );
 
   for (const [toolName, tool] of Object.entries(app.tools)) {
+    const preparesViewLink = app.id === "techdata" && tool.operation === techDataViewLayoutOperation;
     server.registerTool(
       toolName,
       {
         title: tool.title,
         description: tool.description,
-        inputSchema: tool.inputSchema,
+        inputSchema: preparesViewLink ? techDataViewLayoutInput : tool.inputSchema,
         outputSchema: toolResultSchema,
         annotations: {
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
-          openWorldHint: tool.mode !== "owner-api",
+          openWorldHint: tool.mode !== "owner-api" && !preparesViewLink,
         },
         _meta: {
           securitySchemes: options.securitySchemes ?? [{ type: "noauth" }],
@@ -86,7 +92,9 @@ export function buildServerForApp(
       async (rawArgs) => {
         const args = rawArgs as Record<string, unknown>;
         try {
-          const normalized = app.id === "starboard" && tool.operation === starboardComparisonOperation
+          const normalized = preparesViewLink
+            ? prepareTechDataViewLayout(args)
+            : app.id === "starboard" && tool.operation === starboardComparisonOperation
             ? await compareStarboardRepositories(
               args.repository_ids as number[],
               (id) => client.callWithMetadata("repository", { id }),
