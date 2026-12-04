@@ -385,6 +385,76 @@ test("Starboard repository search filters unmatched upstream fallbacks locally",
   );
 });
 
+test("Starboard compares exact public catalog records in selection order", async () => {
+  const source = (id: number) => `https://starboard.codevetter.com/api/repos/${id}?catalogOnly=1`;
+  const reads: number[] = [];
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("starboard", async (input, init) => {
+    const url = new URL(String(input));
+    const id = Number(url.pathname.split("/").at(-1));
+    assert.equal(url.href, source(id));
+    assert.equal(init?.method, "GET");
+    assert.equal(new Headers(init?.headers).has("authorization"), false);
+    reads.push(id);
+    if (id === 404) return new Response(null, { status: 404 });
+    return Response.json({ repo: {
+      id: id === 303 ? 101 : id,
+      full_name: `example/repo-${id}`,
+      html_url: "https://example.invalid/untrusted",
+      description: id === 101 ? "Public metadata" : null,
+      language: id === 101 ? "TypeScript" : null,
+      stargazers_count: id === 101 ? 100 : 0,
+      archived: id === 202,
+      topics: ["catalog"],
+      repo_created_at: null,
+      repo_updated_at: "2026-11-27T10:35:07Z",
+      is_saved: true,
+      starred_at: "PRIVATE-STAR-MARKER",
+      internal: { authentication: "PRIVATE-NESTED-MARKER" },
+    } });
+  });
+  const client = new Client({ name: "starboard-public-comparison-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const name = "compare_repositories";
+    const call = (repository_ids: number[]) => client.callTool({ name, arguments: { repository_ids } });
+    const listing = (await client.listTools()).tools.filter((tool) => tool.name === name);
+    assert.equal(listing.length, 1);
+    assert.equal(listing[0]?.annotations?.readOnlyHint, true);
+
+    const exact = toolResultSchema.parse((await call([202, 101])).structuredContent);
+    assert.equal(exact.ok, true);
+    assert.equal(exact.item?.comparable, true);
+    assert.deepEqual(exact.item?.unavailable, []);
+    const repositories = exact.item?.repositories as Array<Record<string, unknown>>;
+    assert.deepEqual(repositories.map((repo) => [
+      repo.id, repo.full_name, repo.archived, repo.stargazers_count, repo.language, repo.catalog_source,
+    ]), [
+      [202, "example/repo-202", true, 0, null, source(202)],
+      [101, "example/repo-101", false, 100, "TypeScript", source(101)],
+    ]);
+    assert.equal(repositories[0]?.html_url, "https://github.com/example/repo-202");
+    assert.deepEqual(exact.provenance.map((entry) => entry.url), [source(202), source(101)]);
+    assert.doesNotMatch(JSON.stringify(exact), /PRIVATE-|is_saved|example\.invalid/u);
+
+    const partial = toolResultSchema.parse((await call([404, 101, 303])).structuredContent);
+    assert.equal(partial.item?.comparable, false);
+    assert.deepEqual(partial.item?.unavailable, [
+      { id: 404, code: "not_found", retryable: false },
+      { id: 303, code: "invalid_upstream_response", retryable: false },
+    ]);
+    assert.deepEqual(partial.provenance.map((entry) => entry.url), [source(101)]);
+
+    const priorReads = reads.length;
+    assert.equal((await call([101, 101])).isError, true);
+    assert.equal((await call([101, 202, 303, 404, 505])).isError, true);
+    assert.equal(reads.length, priorReads);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Starboard searches the public adoption window before paginating matches", async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const server = buildServer("starboard", async (input, init) => {

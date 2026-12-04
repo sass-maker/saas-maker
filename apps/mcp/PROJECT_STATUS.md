@@ -51,6 +51,12 @@ Actual separate read-only-token and second-account tests, ChatGPT post-fix
 acceptance and mixed-version/device continuity remain unverified. Existing
 read-only connections retain their permissions. No directory submission is claimed.
 
+## Starboard public repository comparison
+
+The existing Starboard connection supports comparisons of two to four public
+catalog IDs using the same stored repository metadata as its detail read. Each
+row retains its source URL and unavailable IDs are reported with their status.
+
 ## Why / What
 
 ChatGPT Connections is Fleet's shared MCP gateway for existing product data.

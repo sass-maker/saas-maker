@@ -11,6 +11,7 @@ import { asRecord, sanitize, sanitizationTruncated, type Sanitized } from "./san
 import { ConnectionError } from "./errors.js";
 import { buildFoodProductExport } from "./food-export.js";
 import { launchdeskFilters, queryLaunchdeskCatalog } from "./launchdesk-catalog.js";
+import { starboardComparisonIds, starboardComparisonOperation } from "./starboard-comparison.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
@@ -721,6 +722,14 @@ const starboard: AppDefinition = {
       description: "Inspect a public catalog repository by stable Starboard identifier.",
       inputSchema: { id: z.number().int().positive() },
       operation: "repository",
+      mode: "public-api",
+      detail: true,
+    },
+    compare_repositories: {
+      title: "Compare public repositories",
+      description: "Compare two to four exact Starboard catalog IDs by stars, language, tags, archive status and repository dates. Returns the available records in input order with their source links. Use search_repositories to find IDs.",
+      inputSchema: { repository_ids: starboardComparisonIds },
+      operation: starboardComparisonOperation,
       mode: "public-api",
       detail: true,
     },
