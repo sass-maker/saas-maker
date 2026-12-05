@@ -329,6 +329,87 @@ test("Significant Hobbies reads fixed public hobby detail without forwarding cre
   }
 });
 
+test("Significant Hobbies reads only bounded, anonymous public Markdown documents", async () => {
+  const origin = "https://live.significanthobbies.com";
+  const documents = new Map([
+    ["/api/md/experiences/collections", "# Choose by the kind of time you have.\n\n[Low cost](https://significanthobbies.com/experiences/collections/low-cost)\n"],
+    ["/api/md/experiences/collections/low-cost", "# Low-cost bucket list ideas\n\nStart with what you already have.\n"],
+    ["/api/md/blog/visit-all-50-us-states", "# Keep a state-by-state record\n\n## How to start\n\nKeep drive-throughs separate.\n"],
+  ]);
+  const requested: string[] = [];
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = buildServer("significant-hobbies", async (input, init) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init?.headers);
+    assert.equal(url.origin, origin);
+    assert.equal(init?.method, "GET");
+    assert.equal(init?.redirect, "manual");
+    assert.equal(headers.get("accept"), "text/markdown");
+    assert.equal(headers.has("authorization"), false);
+    assert.equal(headers.has("cookie"), false);
+    requested.push(url.pathname);
+    if (url.pathname.endsWith("/not-markdown")) return new Response("<p>not a public document</p>", {
+      headers: { "content-type": "text/html" },
+    });
+    if (url.pathname.endsWith("/redirect")) return new Response(null, {
+      status: 302, headers: { location: "https://unrelated.invalid/private" },
+    });
+    const markdown = documents.get(url.pathname) ??
+      (url.pathname.endsWith("/large") ? "# Large\n" + "a".repeat(96_000)
+        : url.pathname.endsWith("/excerpt") ? "# Excerpt\n" + "a".repeat(21_000) : undefined);
+    return new Response(markdown ?? "# Unavailable", {
+      status: markdown === undefined ? 404 : 200,
+      headers: { "content-type": "text/markdown; charset=utf-8" },
+    });
+  });
+  const client = new Client({ name: "live-public-reading-test", version: "1.0.0" });
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  try {
+    const { tools } = await client.listTools();
+    const articles = tools.find(({ name }) => name === "get_public_journal_article");
+    assert.equal(articles?.annotations?.readOnlyHint, true);
+    assert.deepEqual(articles?._meta?.securitySchemes, [{ type: "noauth" }]);
+    const calls = [
+      ["get_experience_collection", {}, "/api/md/experiences/collections"],
+      ["get_experience_collection", { slug: "low-cost" }, "/api/md/experiences/collections/low-cost"],
+      ["get_public_journal_article", { slug: "visit-all-50-us-states" }, "/api/md/blog/visit-all-50-us-states"],
+    ] as const;
+    for (const [name, args, path] of calls) {
+      const result = await client.callTool({ name, arguments: args });
+      const payload = toolResultSchema.parse(result.structuredContent);
+      assert.equal(payload.ok, true);
+      assert.equal(payload.truncated, false);
+      assert.equal(payload.retrievalMode, "public-markdown");
+      assert.deepEqual(payload.item, { markdown: documents.get(path), format: "markdown" });
+      assert.deepEqual(payload.provenance, [{ label: "Significant Hobbies", url: origin + path }]);
+    }
+    for (const [slug, code] of [
+      ["missing", "not_found"], ["not-markdown", "invalid_upstream_response"],
+      ["redirect", "invalid_upstream_response"], ["large", "invalid_upstream_response"],
+    ]) {
+      const result = await client.callTool({ name: "get_public_journal_article", arguments: { slug } });
+      assert.equal(toolResultSchema.parse(result.structuredContent).error?.code, code);
+    }
+    const excerpt = toolResultSchema.parse((await client.callTool({
+      name: "get_public_journal_article", arguments: { slug: "excerpt" },
+    })).structuredContent);
+    assert.equal(excerpt.ok, true);
+    assert.equal(excerpt.truncated, true);
+    assert.equal(String(excerpt.item?.markdown).length, 20_001);
+    const invalid = await client.callTool({
+      name: "get_experience_collection", arguments: { slug: "../private-journal" },
+    });
+    assert.equal(invalid.isError, true);
+    assert.deepEqual(requested, [
+      ...documents.keys(), "/api/md/blog/missing", "/api/md/blog/not-markdown",
+      "/api/md/blog/redirect", "/api/md/blog/large", "/api/md/blog/excerpt",
+    ]);
+  } finally {
+    await client.close();
+    await server.close();
+  }
+});
+
 test("Significant Hobbies experience search preserves the public kind filter across pages", async () => {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const urls: string[] = [];

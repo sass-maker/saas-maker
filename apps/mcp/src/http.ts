@@ -7,6 +7,7 @@ export interface ReadOperation<Args extends Record<string, unknown>> {
   baseUrl?: string;
   mode?: string;
   invalidRequestMessage?: string;
+  responseFormat?: "markdown";
   fallback?: {
     baseUrl: string;
     path: (args: Args) => string;
@@ -41,9 +42,9 @@ function validatedBaseUrl(value: string): URL {
   return url;
 }
 
-async function boundedResponseText(response: Response): Promise<string> {
+async function boundedResponseText(response: Response, limit = MAX_RESPONSE_BYTES): Promise<string> {
   const declared = Number(response.headers.get("content-length") ?? "0");
-  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+  if (Number.isFinite(declared) && declared > limit) {
     throw new ConnectionError("invalid_upstream_response", "Application response exceeded the read bound.");
   }
   if (!response.body) return "";
@@ -54,7 +55,7 @@ async function boundedResponseText(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) break;
     bytes += value.byteLength;
-    if (bytes > MAX_RESPONSE_BYTES) {
+    if (bytes > limit) {
       await reader.cancel().catch(() => undefined);
       throw new ConnectionError(
         "invalid_upstream_response",
@@ -93,8 +94,9 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
     let lastError: ConnectionError | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
+        const isMarkdown = operation.responseFormat === "markdown";
         const headers = new Headers({
-          Accept: "application/json",
+          Accept: isMarkdown ? "text/markdown" : "application/json",
           // Identify the read-only gateway honestly to upstream bot guards.
           "User-Agent": "Fleet-ChatGPT-Connections/1.0 (+https://github.com/sass-maker/saas-maker/tree/main/apps/mcp)",
         });
@@ -114,6 +116,18 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
             continue;
           }
           throw mapped;
+        }
+        if (isMarkdown) {
+          const contentType = response.headers.get("content-type")?.split(";", 1)[0]?.trim().toLowerCase();
+          if (contentType !== "text/markdown") {
+            throw new ConnectionError("invalid_upstream_response", "Application did not return public Markdown.");
+          }
+          const markdown = await boundedResponseText(response, 96_000);
+          if (!markdown.trim()) {
+            throw new ConnectionError("invalid_upstream_response", "Application returned an empty public document.");
+          }
+          const lastModified = response.headers.get("last-modified")?.trim();
+          return { payload: { item: { markdown, format: "markdown" } }, ...(lastModified ? { freshness: lastModified } : {}) };
         }
         const text = await boundedResponseText(response);
         try {
@@ -144,6 +158,9 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
   ): Promise<ReadResponse> {
     const operation = this.#operations[name];
     if (!operation) throw new ConnectionError("invalid_input", "Unknown read operation.");
+    if (operation.auth && operation.responseFormat === "markdown") {
+      throw new ConnectionError("invalid_input", "Markdown reads must be public.");
+    }
     if (operation.auth && !this.#token) {
       throw new ConnectionError("unauthorized", "This connection needs a dedicated read credential.");
     }
@@ -177,7 +194,7 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
         throw new ConnectionError("invalid_input", "Cross-origin fallback reads are not permitted.");
       }
       return {
-        ...(await this.#read({ path: operation.fallback.path }, fallbackUrl)),
+        ...(await this.#read({ path: operation.fallback.path, responseFormat: operation.responseFormat }, fallbackUrl)),
         sourceUrl: fallbackUrl.toString(),
         retrievalMode: operation.fallback.mode,
       };
