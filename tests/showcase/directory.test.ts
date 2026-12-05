@@ -370,8 +370,8 @@ describe('verified public Fleet directory', () => {
       domains: ['daddyrad.com', 'www.daddyrad.com'],
     });
     expect(daddyrad.url).toBe(daddyrad.publicUrl);
-    expect(daddyrad).not.toHaveProperty('repositoryUrl');
-    expect(daddyrad).not.toHaveProperty('roadmapUrl');
+    expect(daddyrad.repositoryUrl).toBe('https://github.com/Significant-Hobbies/daddyrad-mac');
+    expect(daddyrad.roadmapUrl).toBe('https://github.com/Significant-Hobbies/daddyrad-mac/issues');
     expect(
       catalog.directory.find((project: { id: string }) => project.id === 'web-playables')
     ).toMatchObject({ lifecycle: 'active', shareable: true, group: 'current' });
