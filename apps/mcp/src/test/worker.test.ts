@@ -83,6 +83,19 @@ function authorizationFor(path: string, overrides: Partial<OAuthGrantProps> = {}
   };
 }
 
+const initialAssessmentFixture = {
+  version: "1",
+  title: "Initial engineering assessment",
+  checks: [{
+    topic: "Idempotency",
+    areaId: "distributed-systems",
+    subject: { conceptId: "idempotency" },
+    question: "How would you check whether two retries caused the same operation twice?",
+    assessedLevel: null,
+    category: "unassessed",
+  }],
+};
+
 async function nativeMcpResponse(
   request: Request,
   serverName = "anime-list-by-significant-hobbies",
@@ -101,11 +114,15 @@ async function nativeMcpResponse(
   }
   if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
   if (message.method === "tools/call") {
+    const isInitialAssessment = serverName === "swe-interview-prep-learning"
+      && message.params?.name === "get_initial_assessment_plan";
     return Response.json({
       jsonrpc: "2.0",
       id: message.id,
       result: {
-        structuredContent: { schemaVersion: "1", ok: true, tool: message.params?.name, items: [{ mal_id: 1 }] },
+        structuredContent: isInitialAssessment
+          ? initialAssessmentFixture
+          : { schemaVersion: "1", ok: true, tool: message.params?.name, items: [{ mal_id: 1 }] },
       },
     });
   }
@@ -153,15 +170,17 @@ const routeFetch: typeof fetch = async (input, init) => {
     const message = await request.clone().json() as { id: number; method: string };
     if (message.method !== "tools/list") return nativeMcpResponse(request, "swe-interview-prep-learning");
     const route = HOSTED_ROUTES["/swe-interview-prep/mcp"]!;
-    const gameReferenceTools = ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"];
+    const productNativeReadTools = [
+      "get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit", "get_initial_assessment_plan",
+    ];
     return Response.json({ jsonrpc: "2.0", id: message.id, result: {
       tools: [
-        ...Object.entries(route.toolScopes!).filter(([name]) => !gameReferenceTools.includes(name)).map(([name, scopes]) => ({
+        ...Object.entries(route.toolScopes!).filter(([name]) => !productNativeReadTools.includes(name)).map(([name, scopes]) => ({
           name,
           inputSchema: { type: "object", properties: {} },
           annotations: { readOnlyHint: !scopes.includes(route.writeScope!), destructiveHint: name === "delete_learning_record" },
         })),
-        ...gameReferenceTools.map((name) => ({
+        ...productNativeReadTools.map((name) => ({
         name,
         inputSchema: { type: "object", properties: {} },
         annotations: { readOnlyHint: true, destructiveHint: false },
@@ -394,6 +413,18 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
     assert.deepEqual(route.toolScopes?.[name], ["swe-interview-prep.read"]);
   }
   assert.equal(listedReadTools.some(({ name }) => name === "create_course"), false);
+  const planTool = listedReadTools.find(({ name }) => name === "get_initial_assessment_plan");
+  assert.ok(planTool, "The existing read grant should see the native baseline assessment");
+  assert.equal(planTool.annotations?.readOnlyHint, true);
+  assert.equal(planTool.annotations?.destructiveHint, false);
+  assert.deepEqual(route.toolScopes?.get_initial_assessment_plan, ["swe-interview-prep.read"]);
+
+  const plan = await call("get_initial_assessment_plan");
+  assert.equal(plan.status, 200);
+  const forwardedPlan = (await json(plan)).result as { structuredContent: typeof initialAssessmentFixture };
+  assert.deepEqual(forwardedPlan.structuredContent, initialAssessmentFixture);
+  assert.equal(seen.at(-1)?.url, "https://learn.significanthobbies.com/api/mcp");
+  assert.equal(seen.at(-1)?.authorization, `Bearer ${upstreamToken(route)}`);
 
   for (const name of ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"]) {
     const response = await call(name);
@@ -405,12 +436,15 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
   }
 
   const callsBeforeUnauthorizedRead = seen.length;
-  for (const name of ["get_software_wars_status", "browse_scale_toolkit"]) {
+  for (const name of ["get_software_wars_status", "browse_scale_toolkit", "get_initial_assessment_plan"]) {
     const unauthorizedRead = await call(name, authorizationFor(path, { scopes: [] }));
     assert.equal(unauthorizedRead.status, 403);
     assert.match(unauthorizedRead.headers.get("www-authenticate") ?? "", /swe-interview-prep\.read/u);
   }
   assert.equal(seen.length, callsBeforeUnauthorizedRead, "requests without read permission must be rejected before proxying");
+  const foreignPlan = await call("get_initial_assessment_plan", authorizationFor("/anime-list/mcp"));
+  assert.equal(foreignPlan.status, 401);
+  assert.equal(seen.length, callsBeforeUnauthorizedRead, "The assessment must stay in the SWE audience");
   seen.length = 0;
 
   const read = await call("get_daily_learning_priority");
