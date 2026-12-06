@@ -348,8 +348,10 @@ export function normalizeToolResult(options: NormalizeOptions): ToolResult {
   if (!options.app.operations[options.tool.operation]?.foodEnvelope) return normalizeToolPayload(options);
   const data = objectValue(options.payload, "data");
   const source = objectValue(options.payload, "provenance");
+  const sourceName = objectValue(source, "source");
+  const sourceUrl = objectValue(source, "sourceUrl");
   if (!data || typeof data !== "object" || Array.isArray(data) ||
-      typeof objectValue(source, "source") !== "string" || typeof objectValue(source, "sourceUrl") !== "string" ||
+      typeof sourceName !== "string" || !sourceName.trim() || typeof sourceUrl !== "string" || !sourceUrl.trim() ||
       (options.tool.operation === "product" && objectValue(data, "id") !== options.args.id)) {
     throw new ConnectionError("invalid_upstream_response", "TechData returned an invalid Food record or source envelope.");
   }

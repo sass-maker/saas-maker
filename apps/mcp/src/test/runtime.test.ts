@@ -2476,6 +2476,8 @@ test("Food source staging preserves raw overrides and rejects malformed TechData
       [{}, "https://food-override.example/api/products/", { id }, false],
       [{ baseUrl: "https://programmatic.example" }, "https://programmatic.example/api/products/", { id }, false],
       [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { id }, true],
+      [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { data: { id }, provenance: { source: " ", sourceUrl: "https://food.example" } }, true],
+      [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { data: { id }, provenance: { source: "Food", sourceUrl: "" } }, true],
       [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { data: { id: "wrong" }, provenance: { source: "Food", sourceUrl: "https://food.example" } }, true],
     ] as const) {
       const server = buildServerForApp(APP_DEFINITIONS.techdata, {

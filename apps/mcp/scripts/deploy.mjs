@@ -141,6 +141,13 @@ try {
 const sha = run('git', ['rev-parse', 'HEAD']);
 verifyCi(githubSlug(), sha);
 const source = inputs[1] ?? activeFoodSource();
+if (inputs[1] === 'techdata') {
+  try {
+    run('pnpm', ['run', 'verify:food-source', 'candidate'], { stdio: 'pipe' });
+  } catch {
+    fail('candidate Food tools could not verify the live TechData source; traffic was kept on its current version');
+  }
+}
 
 const result = spawnSync(
   'pnpm',

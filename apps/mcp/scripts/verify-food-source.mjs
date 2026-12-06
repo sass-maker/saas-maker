@@ -4,6 +4,8 @@ import { pathToFileURL } from "node:url";
 import { mcpCall } from "../dist/submission-evals.js";
 import { toolResultSchema } from "../dist/contracts.js";
 
+import { handleHostedRequest } from "../dist/worker.js";
+
 const endpoint = "https://mcp.highsignal.app/techdata/mcp";
 
 export async function verifyFoodSource(source = "techdata", fetchImpl = fetch) {
@@ -61,8 +63,20 @@ export async function verifyFoodSource(source = "techdata", fetchImpl = fetch) {
   return { endpoint, source, tools };
 }
 
+// Test the candidate handler with the live data source before switching hosted traffic.
+export async function verifyFoodCandidate(read = fetch) {
+  const url = new URL("https://data.highsignal.app/api/food/health");
+  url.searchParams.set("_release_probe", crypto.randomUUID());
+  const response = await read(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
+  assert.equal(response.status, 200, "TechData Food health is unavailable");
+  const health = await response.json();
+  assert.ok(health.readSource === "d1" && health.sourceComplete === true && health.products > 0, "TechData direct catalog is not ready");
+  return verifyFoodSource("techdata", (input, init) =>
+    handleHostedRequest(new Request(input, init), read, undefined, undefined, { writeProducts: [], techdataFoodSource: true }));
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2).filter(arg => arg !== "--");
-  assert.ok(args.length <= 1, "Expected one optional source: techdata or food");
-  console.log(JSON.stringify(await verifyFoodSource(args[0]), null, 2));
+  assert.ok(args.length <= 1, "Expected one optional source: techdata, food, or candidate");
+  console.log(JSON.stringify(args[0] === "candidate" ? await verifyFoodCandidate() : await verifyFoodSource(args[0]), null, 2));
 }

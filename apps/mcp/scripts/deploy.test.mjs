@@ -50,6 +50,8 @@ if (tool === 'git') {
       process.exit(1);
     }
     process.stdout.write(scenario === 'malformed-json' ? 'PRIVATE_METADATA_CANARY' : JSON.stringify(data.version));
+  } else if (command === 'run verify:food-source candidate') {
+    process.exit(scenario === 'unready-techdata' ? 1 : 0);
   } else if (args.slice(0,3).join(' ') === 'exec wrangler deploy') {
     process.exit(scenario === 'upload-failed' ? 1 : 0);
   } else process.exit(95);
@@ -124,7 +126,7 @@ test('deploy applies only the selected Food source after existing release gates'
     const args = ['--food-source', value];
     const result = await attempt(t, 'success', args);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.calls.filter(call => call.tool === 'pnpm').length, 1);
+    assert.equal(result.calls.filter(call => call.tool === 'pnpm').length, value === 'techdata' ? 2 : 1);
     assert.deepEqual(result.calls.at(-1)?.args, ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', 'TECHDATA_FOOD_SOURCE:' + value]);
     const failedCi = await attempt(t, 'failed-ci', args);
     assert.equal(failedCi.status, 1);
@@ -133,6 +135,13 @@ test('deploy applies only the selected Food source after existing release gates'
   const unsupported = await attempt(t, 'success', ['--food-source', 'other']);
   assert.equal(unsupported.status, 1);
   assert.deepEqual(unsupported.calls, []);
+});
+
+test('unready TechData blocks the explicit cutover before upload', async t => {
+  const result = await attempt(t, 'unready-techdata', ['--food-source', 'techdata']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /could not verify the live TechData source/u);
+  assert.equal(result.calls.some(call => call.args.slice(0, 3).join(' ') === 'exec wrangler deploy'), false);
 });
 
 test('ordinary deploy carries forward only the known public selector', async (t) => {
@@ -169,4 +178,16 @@ test('ordinary deploy rejects incomplete, ambiguous and unverifiable cloud state
     assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_METADATA_CANARY/u, scenario);
     assert.equal(result.calls.some(call => call.tool === 'pnpm' && call.args[2] === 'deploy'), false, scenario);
   }
+});
+
+
+test('candidate qualification stops at health while TechData is still forwarding reads', async () => {
+  const { verifyFoodCandidate } = await import('./verify-food-source.mjs');
+  let requests = 0;
+  await assert.rejects(verifyFoodCandidate(async url => {
+    requests++;
+    assert.equal(url.pathname, '/api/food/health');
+    return Response.json({ readSource: 'http', sourceComplete: true, products: 100 });
+  }), /direct catalog is not ready/u);
+  assert.equal(requests, 1);
 });
