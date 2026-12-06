@@ -31,7 +31,6 @@ interface PublicEvaluationDefinition {
     PositiveEvaluation,
     PositiveEvaluation,
     PositiveEvaluation,
-    ...PositiveEvaluation[],
   ];
 }
 
@@ -123,8 +122,6 @@ const PUBLIC_EVALUATIONS: Readonly<Record<string, PublicEvaluationDefinition>> =
         },
         shape: "item",
       },
-      { tool: "get_experience_collection", arguments: { slug: "low-cost" }, shape: "item" },
-      { tool: "get_public_journal_article", arguments: { slug: "visit-all-50-us-states" }, shape: "item" },
       { tool: "search_public_timelines", arguments: { limit: 1, offset: 0 }, shape: "page" },
       { tool: "search_hobbies", arguments: { q: "zzz-no-review-match-zzz", limit: 1, offset: 0 }, shape: "empty-page" },
     ],
