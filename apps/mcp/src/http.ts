@@ -194,7 +194,10 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
         throw new ConnectionError("invalid_input", "Cross-origin fallback reads are not permitted.");
       }
       return {
-        ...(await this.#read({ path: operation.fallback.path, responseFormat: operation.responseFormat }, fallbackUrl)),
+        ...(await this.#read({
+          path: operation.fallback.path,
+          ...(operation.responseFormat ? { responseFormat: operation.responseFormat } : {}),
+        }, fallbackUrl)),
         sourceUrl: fallbackUrl.toString(),
         retrievalMode: operation.fallback.mode,
       };

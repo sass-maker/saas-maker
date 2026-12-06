@@ -31,6 +31,7 @@ interface PublicEvaluationDefinition {
     PositiveEvaluation,
     PositiveEvaluation,
     PositiveEvaluation,
+    ...PositiveEvaluation[],
   ];
 }
 
