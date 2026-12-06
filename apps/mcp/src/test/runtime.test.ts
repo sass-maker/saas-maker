@@ -9,7 +9,7 @@ import { toolResultSchema } from "../contracts.js";
 import { ConnectionError } from "../errors.js";
 import { ReadClient } from "../http.js";
 import { sanitize, sanitizationTruncated } from "../sanitize.js";
-import { buildServer } from "../server.js";
+import { buildServer, buildServerForApp } from "../server.js";
 import { renderTabularPage, toJSON } from "../tabular-export.js";
 
 test("large nested research rows stay intact when compact JSON fits", () => {
@@ -2350,7 +2350,13 @@ test("TechData podcast collection statistics retain public counts, policy, and p
   }
 });
 
-test("TechData Food tools preserve record provenance, source basis, and bounded recipes", async () => {
+async function checkFoodSource(techdata: boolean) {
+  const sourceOrigin = techdata ? "https://data.highsignal.app" : "https://food.significanthobbies.com";
+  const prefix = techdata ? "/api/food" : "/api";
+  const provenance = { source: "Significant Hobbies Food", sourceUrl: "https://food.significanthobbies.com", fetchedAt: "2026-12-01T00:00:00Z", collectedAt: null };
+  const upstream = (data: unknown) => techdata
+    ? Response.json({ data, provenance }, { headers: { "last-modified": "Fri, 04 Dec 2026 00:00:00 GMT" } })
+    : Response.json(data);
   const product = { id: "prd_69de458df3a93c70d7da841d", name: "Lentil protein", nutrition: {
     proteinGrams: 24, basis: "per_100g", observedAt: "2026-10-01T00:00:00Z", status: "unverified",
   }, sourceRecords: [{ sourceUrl: "https://world.openfoodfacts.org/product/123" }] };
@@ -2368,7 +2374,14 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
     nutrition: { protein: 20, servingBasis: "1 serving", sourceNote: "Publisher estimate" } };
   const fetchImpl: typeof fetch = async (input) => {
     const url = new URL(String(input));
-    if (url.pathname === "/api/products") {
+    if (url.pathname === "/api/compare") {
+      assert.equal(url.origin, "https://data.highsignal.app");
+      const refs = JSON.parse(url.searchParams.get("records")!);
+      assert.deepEqual(refs, [{ collection: "/food/products/", id: product.id }, { collection: "/food/recipes/", id: recipe.id }]);
+      return Response.json({ columns: refs, unavailable: [] });
+    }
+    assert.equal(url.origin, sourceOrigin);
+    if (url.pathname === prefix + "/products") {
       const page = Number(url.searchParams.get("page") ?? 1);
       const pageSize = Number(url.searchParams.get("pageSize") ?? 24);
       const query = url.searchParams.get("q")?.toLocaleLowerCase();
@@ -2377,19 +2390,24 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
         (!query || JSON.stringify(row).toLocaleLowerCase().includes(query)) &&
         (!category || row.category === category),
       );
-      return Response.json({
+      return upstream({
         products: filteredProducts.slice((page - 1) * pageSize, page * pageSize),
         pagination: { page, pageSize, total: filteredProducts.length, pages: Math.ceil(filteredProducts.length / pageSize) },
       });
     }
-    if (url.pathname === `/api/products/${product.id}`) return Response.json(product);
-    if (url.pathname === "/api/recipes") return Response.json({ recipes: [recipe], total: 1,
+    if (url.pathname === prefix+"/products/"+product.id) return upstream(product);
+    if (url.pathname === prefix + "/recipes") {
+      if (url.searchParams.has("q")) {
+        assert.deepEqual(Object.fromEntries(url.searchParams), { q: "tofu", dietary: "vegan", format: "meal", proteinSource: "soy-tofu-tvp", indiaFit: "easy", sort: "protein" });
+      }
+      return upstream({ recipes: [recipe], total: 1,
       collectionTotal: 1, collectedAt: "2026-11-12", nutritionAuthority: "publisher_stated_estimate",
       nutritionBasis: "per_stated_recipe_serving" });
+    }
     return Response.json({ error: "not_found" }, { status: 404 });
   };
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const server = buildServer("techdata", fetchImpl);
+  const server = buildServerForApp(APP_DEFINITIONS.techdata, { fetchImpl, readProcessEnvironment: false, techdataFoodSource: techdata });
   const client = new Client({ name: "food-contract-test", version: "1.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
@@ -2401,6 +2419,7 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
     const search = products.structuredContent as { ok?: boolean; total?: number; items?: Array<Record<string, unknown>> };
     assert.equal(search.ok, true);
     assert.equal(search.total, 1);
+    if (techdata) assert.deepEqual(toolResultSchema.parse(products.structuredContent).sourceEvidence?.provenance, provenance);
     assert.equal((search.items?.[0]?.nutrition as { basis?: string }).basis, "per_100g");
     const exportTool = "export_food_products";
     assert.equal(APP_DEFINITIONS.techdata.tools[exportTool]?.inputSchema.page_size?.safeParse(25).success, false);
@@ -2414,7 +2433,7 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
       "name,brand,category,protein,calories,nutritionStatus\r\n\"'=Lentil, \"\"protein\"\"\nblend\",\"Brand, \"\"One\"\"\nLtd\",protein_powder,24.4 g / 100 g,,unverified\r\n");
     assert.equal((csv.sourceEvidence?.food as { note?: string }).note?.includes("Observation dates and per-record source evidence are available from get_food_product"), true);
     assert.equal((csv.sourceEvidence?.food as { page?: number }).page, 1);
-    assert.equal(csv.provenance?.[0]?.url, "https://food.significanthobbies.com/api/products?q=lentil&category=protein_powder&page=1&pageSize=1");
+    assert.equal(csv.provenance?.[0]?.url, sourceOrigin + prefix + "/products?q=lentil&category=protein_powder&page=1&pageSize=1");
     const jsonResponse = await client.callTool({ name: exportTool, arguments: { q: "lentil", category: "protein_powder", page_size: 1, format: "json" } });
     const json = toolResultSchema.parse(jsonResponse.structuredContent);
     const exportedJson = JSON.parse(String(json.item?.content)) as { meta: { sourceUrl: string; collectedAt: null }; rows: Array<Record<string, unknown>> };
@@ -2433,11 +2452,51 @@ test("TechData Food tools preserve record provenance, source basis, and bounded 
     const detail = await client.callTool({ name: "get_food_product", arguments: { id: product.id } });
     assert.equal((detail.structuredContent as { item?: { sourceRecords?: Array<{ sourceUrl: string }> } }).item?.sourceRecords?.[0]?.sourceUrl,
       "https://world.openfoodfacts.org/product/123");
-    const recipes = await client.callTool({ name: "search_vegetarian_recipes", arguments: { q: "tofu", limit: 1 } });
+    const recipes = await client.callTool({ name: "search_vegetarian_recipes", arguments: { q: "tofu", dietary: "vegan", format: "meal", proteinSource: "soy-tofu-tvp", indiaFit: "easy", sort: "protein", limit: 1 } });
     const recipeResult = recipes.structuredContent as { freshness?: string; items?: Array<Record<string, unknown>> };
     assert.equal(recipeResult.freshness, "2026-11-12");
     assert.equal((recipeResult.items?.[0]?.nutrition as { servingBasis?: string }).servingBasis, "1 serving");
     const recipeDetail = await client.callTool({ name: "get_vegetarian_recipe", arguments: { id: "tofu-bowl" } });
     assert.equal((recipeDetail.structuredContent as { item?: { url?: string } }).item?.url, "https://publisher.example/tofu");
+    const refs = [{ collection: "/food/products/", id: product.id }, { collection: "/food/recipes/", id: recipe.id }];
+    const compared = await client.callTool({ name: "compare_techdata_records", arguments: { records: refs } });
+    assert.deepEqual(toolResultSchema.parse(compared.structuredContent).item?.columns, refs);
   } finally { await client.close(); await server.close(); }
+}
+
+test("TechData Food tools preserve the original Food API contract", () => checkFoodSource(false));
+test("TechData Food tools read public envelopes, preserve evidence and send all source filters", () => checkFoodSource(true));
+
+test("Food source staging preserves raw overrides and rejects malformed TechData responses", async () => {
+  const saved = process.env.FOOD_API_URL;
+  try {
+    process.env.FOOD_API_URL = "https://food-override.example";
+    const id = "prd_69de458df3a93c70d7da841d";
+    for (const [options, expected, payload, error] of [
+      [{}, "https://food-override.example/api/products/", { id }, false],
+      [{ baseUrl: "https://programmatic.example" }, "https://programmatic.example/api/products/", { id }, false],
+      [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { id }, true],
+      [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { data: { id }, provenance: { source: " ", sourceUrl: "https://food.example" } }, true],
+      [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { data: { id }, provenance: { source: "Food", sourceUrl: "" } }, true],
+      [{ readProcessEnvironment: false }, "https://data.highsignal.app/api/food/products/", { data: { id: "wrong" }, provenance: { source: "Food", sourceUrl: "https://food.example" } }, true],
+    ] as const) {
+      const server = buildServerForApp(APP_DEFINITIONS.techdata, {
+        techdataFoodSource: true, ...options, fetchImpl: async input => {
+          assert.equal(String(input), expected + id);
+          return Response.json(payload);
+        },
+      });
+      const [a,b] = InMemoryTransport.createLinkedPair();
+      const client = new Client({name:"food-source",version:"1"});
+      await Promise.all([server.connect(a),client.connect(b)]);
+      try {
+        const result = toolResultSchema.parse((await client.callTool({name:"get_food_product",arguments:{id}})).structuredContent);
+        assert.equal(result.ok, !error);
+        if(error) assert.equal(result.error?.code,"invalid_upstream_response");
+      } finally { await client.close(); await server.close(); }
+    }
+  } finally {
+    if(saved === undefined) delete process.env.FOOD_API_URL;
+    else process.env.FOOD_API_URL = saved;
+  }
 });
