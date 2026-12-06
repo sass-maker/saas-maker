@@ -84,6 +84,7 @@ export interface AppDefinition {
       mode?: string;
       foodEnvelope?: true;
       invalidRequestMessage?: string;
+      responseFormat?: "markdown";
       fallback?: {
         baseUrl: string;
         path: (args: Record<string, unknown>) => string;
@@ -1918,7 +1919,7 @@ const significantHobbies: AppDefinition = {
   baseUrl: "https://live.significanthobbies.com",
   baseUrlEnv: "SIGNIFICANT_HOBBIES_API_URL",
   instructions:
-    "Read-only public hobby, experience, and PUBLIC timeline data. Never access Daily, journals, habits, Trajectory, commitments, bucket lists, accounts, or device-local data.",
+    "Read-only public hobby, experience, experience collection, published Hobby Journal, and PUBLIC timeline data. Never access private journals, Daily, habits, Trajectory, commitments, bucket lists, accounts, or device-local data.",
   operations: {
     hobbies: {
       path: (a) =>
@@ -1942,6 +1943,16 @@ const significantHobbies: AppDefinition = {
         }),
     },
     experience: { path: (a) => `/api/mcp/experiences/${encodeURIComponent(String(a.slug))}` },
+    experienceCollection: {
+      path: (a) => typeof a.slug === "string"
+        ? `/api/md/experiences/collections/${encodeURIComponent(a.slug)}`
+        : "/api/md/experiences/collections",
+      responseFormat: "markdown",
+    },
+    journalArticle: {
+      path: (a) => `/api/md/blog/${encodeURIComponent(String(a.slug))}`,
+      responseFormat: "markdown",
+    },
     timelines: {
       path: (a) => queryPath("/api/mcp/timelines", { q: a.q, limit: a.limit, offset: a.offset }),
     },
@@ -1990,6 +2001,22 @@ const significantHobbies: AppDefinition = {
       inputSchema: { slug },
       operation: "experience",
       mode: "public-api",
+      detail: true,
+    },
+    get_experience_collection: {
+      title: "Read a public experience collection",
+      description: "Browse the curated experience collections without a slug, or open one exact collection slug for the published selection, explanations, and links.",
+      inputSchema: { slug: slug.optional() },
+      operation: "experienceCollection",
+      mode: "public-markdown",
+      detail: true,
+    },
+    get_public_journal_article: {
+      title: "Read a published Hobby Journal article",
+      description: "Read the published article body and references. Use the slug in the /blog/ link from an experience's article summary or the public Hobby Journal. Never reads private journals.",
+      inputSchema: { slug },
+      operation: "journalArticle",
+      mode: "public-markdown",
       detail: true,
     },
     search_public_timelines: {

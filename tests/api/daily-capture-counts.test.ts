@@ -357,6 +357,7 @@ describe('daily PII-free capture receipts', () => {
       'nomad-data-adventure',
       'ios-landings',
       'kith',
+      'setline',
     ]) {
       expect(catalogIds).not.toContain(id);
       expect(result.applicabilityByCatalogId[id]).toBeUndefined();
@@ -364,8 +365,7 @@ describe('daily PII-free capture receipts', () => {
       expect(result.nativeSessionsApplicabilityByCatalogId[id]).toBeUndefined();
       expect(result.browserVisitorsApplicabilityByCatalogId[id]).toBeUndefined();
     }
-    const nativeProducts = ['codevetter', 'pace', 'calorie', 'setline', 'anchor', 'daddyrad'];
-    expect(nativeProducts).toHaveLength(6);
+    const nativeProducts = ['codevetter', 'pace', 'calorie', 'anchor', 'daddyrad'];
     for (const id of nativeProducts) {
       expect(result.nativeSessionsApplicabilityByCatalogId[id]).toBe('not_applicable');
     }
