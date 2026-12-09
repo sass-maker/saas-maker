@@ -1,0 +1,715 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-09T21:34:34.919Z",
+  "mode": "availability",
+  "runs": 1,
+  "summary": {
+    "sites": 32,
+    "passed": 32,
+    "failed": 0
+  },
+  "results": [
+    {
+      "id": "codevetter",
+      "target": "https://codevetter.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://codevetter.com/",
+          "headersMs": 471.2,
+          "totalMs": 471.4,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 471.2,
+        "headersP90Ms": 471.2,
+        "totalP50Ms": 471.4,
+        "totalP90Ms": 471.4
+      }
+    },
+    {
+      "id": "pace",
+      "target": "https://heypace.app/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://heypace.app/",
+          "headersMs": 294.1,
+          "totalMs": 294.3,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 294.1,
+        "headersP90Ms": 294.1,
+        "totalP50Ms": 294.3,
+        "totalP90Ms": 294.3
+      }
+    },
+    {
+      "id": "high-signal",
+      "target": "https://highsignal.app/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://highsignal.app/daily/",
+          "headersMs": 167,
+          "totalMs": 167.2,
+          "redirects": [
+            {
+              "status": 302,
+              "from": "https://highsignal.app/",
+              "to": "https://highsignal.app/daily/"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 167,
+        "headersP90Ms": 167,
+        "totalP50Ms": 167.2,
+        "totalP90Ms": 167.2
+      }
+    },
+    {
+      "id": "posttrainllm",
+      "target": "https://posttrainllm.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://posttrainllm.com/",
+          "headersMs": 312.5,
+          "totalMs": 312.6,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 312.5,
+        "headersP90Ms": 312.5,
+        "totalP50Ms": 312.6,
+        "totalP90Ms": 312.6
+      }
+    },
+    {
+      "id": "anime-list",
+      "target": "https://anime.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://anime.significanthobbies.com/",
+          "headersMs": 317.9,
+          "totalMs": 318.1,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 317.9,
+        "headersP90Ms": 317.9,
+        "totalP50Ms": 318.1,
+        "totalP90Ms": 318.1
+      }
+    },
+    {
+      "id": "app-health",
+      "target": "https://health.sassmaker.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://health.sassmaker.com/",
+          "headersMs": 424.7,
+          "totalMs": 424.9,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 424.7,
+        "headersP90Ms": 424.7,
+        "totalP50Ms": 424.9,
+        "totalP90Ms": 424.9
+      }
+    },
+    {
+      "id": "calorie",
+      "target": "https://calorie.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://calorie.significanthobbies.com/",
+          "headersMs": 582.3,
+          "totalMs": 582.5,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 582.3,
+        "headersP90Ms": 582.3,
+        "totalP50Ms": 582.5,
+        "totalP90Ms": 582.5
+      }
+    },
+    {
+      "id": "free-ai",
+      "target": "https://ai-gateway.sassmaker.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://ai-gateway.sassmaker.com/",
+          "headersMs": 246.3,
+          "totalMs": 246.5,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 246.3,
+        "headersP90Ms": 246.3,
+        "totalP50Ms": 246.5,
+        "totalP90Ms": 246.5
+      }
+    },
+    {
+      "id": "karte",
+      "target": "https://karte.cc/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://karte.cc/",
+          "headersMs": 1724.1,
+          "totalMs": 1724.3,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 1724.1,
+        "headersP90Ms": 1724.1,
+        "totalP50Ms": 1724.3,
+        "totalP90Ms": 1724.3
+      }
+    },
+    {
+      "id": "knowledge-base",
+      "target": "https://knowledgebase.sassmaker.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://knowledgebase.sassmaker.com/",
+          "headersMs": 265.1,
+          "totalMs": 265.3,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 265.1,
+        "headersP90Ms": 265.1,
+        "totalP50Ms": 265.3,
+        "totalP90Ms": 265.3
+      }
+    },
+    {
+      "id": "looptv",
+      "target": "https://tv.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://tv.significanthobbies.com/",
+          "headersMs": 468,
+          "totalMs": 468.2,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 468,
+        "headersP90Ms": 468,
+        "totalP50Ms": 468.2,
+        "totalP90Ms": 468.2
+      }
+    },
+    {
+      "id": "chatgpt-memory-insights",
+      "target": "https://chatgpt.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://chatgpt.significanthobbies.com/",
+          "headersMs": 280.6,
+          "totalMs": 280.8,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 280.6,
+        "headersP90Ms": 280.6,
+        "totalP50Ms": 280.8,
+        "totalP90Ms": 280.8
+      }
+    },
+    {
+      "id": "rolepatch",
+      "target": "https://rolepatch.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://rolepatch.com/",
+          "headersMs": 560.3,
+          "totalMs": 560.5,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 560.3,
+        "headersP90Ms": 560.3,
+        "totalP50Ms": 560.5,
+        "totalP90Ms": 560.5
+      }
+    },
+    {
+      "id": "saas-maker",
+      "target": "https://sassmaker.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://sassmaker.com/",
+          "headersMs": 218.9,
+          "totalMs": 219.2,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 218.9,
+        "headersP90Ms": 218.9,
+        "totalP50Ms": 219.2,
+        "totalP90Ms": 219.2
+      }
+    },
+    {
+      "id": "sarthakagrawal-personal",
+      "target": "https://sarthakagrawal.dev/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://sarthakagrawal.dev/",
+          "headersMs": 204.9,
+          "totalMs": 205.1,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 204.9,
+        "headersP90Ms": 204.9,
+        "totalP50Ms": 205.1,
+        "totalP90Ms": 205.1
+      }
+    },
+    {
+      "id": "starboard",
+      "target": "https://starboard.codevetter.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://starboard.codevetter.com/",
+          "headersMs": 555.5,
+          "totalMs": 555.7,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 555.5,
+        "headersP90Ms": 555.5,
+        "totalP50Ms": 555.7,
+        "totalP90Ms": 555.7
+      }
+    },
+    {
+      "id": "swe-interview-prep",
+      "target": "https://learn.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://learn.significanthobbies.com/",
+          "headersMs": 554.6,
+          "totalMs": 554.8,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 554.6,
+        "headersP90Ms": 554.6,
+        "totalP50Ms": 554.8,
+        "totalP90Ms": 554.8
+      }
+    },
+    {
+      "id": "what-it-takes-to-win",
+      "target": "https://paths.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://paths.significanthobbies.com/",
+          "headersMs": 222,
+          "totalMs": 222.3,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 222,
+        "headersP90Ms": 222,
+        "totalP50Ms": 222.3,
+        "totalP90Ms": 222.3
+      }
+    },
+    {
+      "id": "daddyrad",
+      "target": "https://daddyrad.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/",
+          "headersMs": 200,
+          "totalMs": 200.3,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 200,
+        "headersP90Ms": 200,
+        "totalP50Ms": 200.3,
+        "totalP90Ms": 200.3
+      }
+    },
+    {
+      "id": "live",
+      "target": "https://significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://significanthobbies.com/",
+          "headersMs": 657,
+          "totalMs": 657.2,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 657,
+        "headersP90Ms": 657,
+        "totalP50Ms": 657.2,
+        "totalP90Ms": 657.2
+      }
+    },
+    {
+      "id": "setline",
+      "target": "https://setline.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://setline.significanthobbies.com/",
+          "headersMs": 265.3,
+          "totalMs": 265.6,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 265.3,
+        "headersP90Ms": 265.3,
+        "totalP50Ms": 265.6,
+        "totalP90Ms": 265.6
+      }
+    },
+    {
+      "id": "ai-game",
+      "target": "https://aliveville.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://aliveville.com/",
+          "headersMs": 262.7,
+          "totalMs": 262.9,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 262.7,
+        "headersP90Ms": 262.7,
+        "totalP50Ms": 262.9,
+        "totalP90Ms": 262.9
+      }
+    },
+    {
+      "id": "web-playables",
+      "target": "https://idle.aliveville.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://idle.aliveville.com/",
+          "headersMs": 330.2,
+          "totalMs": 330.5,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 330.2,
+        "headersP90Ms": 330.2,
+        "totalP50Ms": 330.5,
+        "totalP90Ms": 330.5
+      }
+    },
+    {
+      "id": "anchor",
+      "target": "https://anchor.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://anchor.significanthobbies.com/",
+          "headersMs": 314.7,
+          "totalMs": 314.9,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 314.7,
+        "headersP90Ms": 314.7,
+        "totalP50Ms": 314.9,
+        "totalP90Ms": 314.9
+      }
+    },
+    {
+      "id": "storagedaddy",
+      "target": "https://storage.daddyrad.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/storage/",
+          "headersMs": 414.6,
+          "totalMs": 414.7,
+          "redirects": [
+            {
+              "status": 308,
+              "from": "https://storage.daddyrad.com/",
+              "to": "https://daddyrad.com/storage/"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 414.6,
+        "headersP90Ms": 414.6,
+        "totalP50Ms": 414.7,
+        "totalP90Ms": 414.7
+      }
+    },
+    {
+      "id": "browserdaddy",
+      "target": "https://browser.daddyrad.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/browser/",
+          "headersMs": 302.9,
+          "totalMs": 303.2,
+          "redirects": [
+            {
+              "status": 308,
+              "from": "https://browser.daddyrad.com/",
+              "to": "https://daddyrad.com/browser/"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 302.9,
+        "headersP90Ms": 302.9,
+        "totalP50Ms": 303.2,
+        "totalP90Ms": 303.2
+      }
+    },
+    {
+      "id": "performancedaddy",
+      "target": "https://performance.daddyrad.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/performance/",
+          "headersMs": 270.2,
+          "totalMs": 270.4,
+          "redirects": [
+            {
+              "status": 308,
+              "from": "https://performance.daddyrad.com/",
+              "to": "https://daddyrad.com/performance/"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 270.2,
+        "headersP90Ms": 270.2,
+        "totalP50Ms": 270.4,
+        "totalP90Ms": 270.4
+      }
+    },
+    {
+      "id": "meme-lab",
+      "target": "https://memes.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://memes.significanthobbies.com/",
+          "headersMs": 507.6,
+          "totalMs": 507.8,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 507.6,
+        "headersP90Ms": 507.6,
+        "totalP50Ms": 507.8,
+        "totalP90Ms": 507.8
+      }
+    },
+    {
+      "id": "nutrition-formula-engine",
+      "target": "https://formula.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://formula.significanthobbies.com/",
+          "headersMs": 573.7,
+          "totalMs": 573.9,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 573.7,
+        "headersP90Ms": 573.7,
+        "totalP50Ms": 573.9,
+        "totalP90Ms": 573.9
+      }
+    },
+    {
+      "id": "contextdaddy",
+      "target": "https://context.daddyrad.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://daddyrad.com/context/",
+          "headersMs": 375.8,
+          "totalMs": 376,
+          "redirects": [
+            {
+              "status": 308,
+              "from": "https://context.daddyrad.com/",
+              "to": "https://daddyrad.com/context/"
+            }
+          ]
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 375.8,
+        "headersP90Ms": 375.8,
+        "totalP50Ms": 376,
+        "totalP90Ms": 376
+      }
+    },
+    {
+      "id": "techdata",
+      "target": "https://data.highsignal.app/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://data.highsignal.app/",
+          "headersMs": 459.2,
+          "totalMs": 459.3,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 459.2,
+        "headersP90Ms": 459.2,
+        "totalP50Ms": 459.3,
+        "totalP90Ms": 459.3
+      }
+    },
+    {
+      "id": "linkedin-insights",
+      "target": "https://linkedin.significanthobbies.com/",
+      "ok": true,
+      "attempts": [
+        {
+          "ok": true,
+          "status": 200,
+          "finalUrl": "https://linkedin.significanthobbies.com/",
+          "headersMs": 358.3,
+          "totalMs": 358.6,
+          "redirects": []
+        }
+      ],
+      "metrics": {
+        "headersP50Ms": 358.3,
+        "headersP90Ms": 358.3,
+        "totalP50Ms": 358.6,
+        "totalP90Ms": 358.6
+      }
+    }
+  ]
+}
