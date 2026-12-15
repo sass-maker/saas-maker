@@ -11,7 +11,8 @@
     },
     {
       "url": "https://financesonline.com/add-product/",
-      "title": "Add Your B2B or SaaS Product To Our Software Review Platform"
+      "title": "Add Your B2B or SaaS Product To Our Software Review Platform",
+      "submissionNote": "For B2B software vendors. Approval and free placement are not guaranteed."
     },
     {
       "url": "https://www.applauncher.io/review-platform/finances-online",
@@ -28,7 +29,7 @@
   "requirements": [
     "Product must fit one of the B2B software categories (CRM, help desk, accounting, project management, marketing software, etc.) — this is a B2B/SaaS review platform, not a general directory",
     "Platform positions itself around expert reviews plus real user reviews; a listing implies readiness for public user ratings",
-    "The listing form on /add-product/ requires JavaScript and could not be inspected from static HTML"
+    "The vendor form requires JavaScript. On 2026-12-15 it asked for a product name, website and business contact details."
   ],
   "preparation": [
     "Product name, vendor/company details, and product website URL",
@@ -44,14 +45,14 @@
     "Expect follow-up contact — vendor testimonials describe an assigned account manager and paid marketing cooperation"
   ],
   "watchFor": [
-    "The platform's business model is paid B2B marketing — expect outreach pitching premium placement, PPC-style lead programs, and review acceleration after a free listing request",
+    "The platform's business model is paid B2B marketing — expect outreach pitching premium placement, PPC-style lead programs, and review acceleration after a listing request",
     "The form is JS-gated: plain HTML fetches show 'JavaScript is required for this content' instead of fields",
     "There is also a /write-for-us/ guest-post channel — do not confuse it with product listing",
     "A listing subjects the product to public expert scoring and user reviews that are hard to remove later"
   ],
   "countsAsLive": "A public product review page exists under reviews.financesonline.com or the product appears in its category listing with a score and 'Visit Website' link",
   "unknowns": [
-    "Exact fields in the JS-rendered listing form",
+    "Any additional fields or follow-up requirements after the initial vendor form",
     "Whether a genuinely free permanent listing exists or all listings route into paid vendor programs",
     "Review turnaround time and rejection criteria",
     "Whether the outbound link is dofollow (catalog note says follow; not confirmed on site)"
