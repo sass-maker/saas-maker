@@ -222,6 +222,11 @@ command requires a clean, synced `main`, a successful SaaS Maker `mcp-ci.yml` ru
 current revision, and an exact 40-character Git SHA tag on the uploaded Worker
 version.
 
+When the workflow index omits a successful run for the current main commit,
+pass its GitHub Actions run ID with `pnpm run deploy -- --ci-run-id 12345678901`. The command
+verifies the run directly through GitHub, including its repository, workflow,
+branch, commit and completed result.
+
 STDIO entrypoints remain for source diagnostics and rollback, but are not
 registered in Codex:
 

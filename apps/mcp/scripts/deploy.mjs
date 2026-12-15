@@ -53,6 +53,27 @@ function verifyGitState() {
   }
 }
 
+function verifyExactRun(slug, sha, runId) {
+  let details;
+  try {
+    details = JSON.parse(run('gh', ['api', `repos/${slug}/actions/runs/${runId}`]));
+  } catch {
+    fail(`could not read GitHub Actions run ${runId}`);
+  }
+  const expectedRepo = slug.toLowerCase();
+  const eligible =
+    String(details?.id) === runId &&
+    String(details.repository?.full_name ?? '').toLowerCase() === expectedRepo &&
+    String(details.head_repository?.full_name ?? '').toLowerCase() === expectedRepo &&
+    details.path === '.github/workflows/mcp-ci.yml' &&
+    details.head_branch === 'main' &&
+    details.head_sha === sha &&
+    ['push', 'workflow_dispatch'].includes(details.event) &&
+    details.status === 'completed' &&
+    details.conclusion === 'success';
+  if (!eligible) fail(`run ${runId} is not a successful mcp-ci.yml run for ${sha} on ${slug}:main`);
+}
+
 function verifyCi(slug, sha) {
   let runs;
   try {
@@ -80,6 +101,13 @@ function verifyCi(slug, sha) {
   if (!successful) fail(`no successful mcp-ci.yml run found for ${sha}`);
 }
 
+const args = process.argv.slice(2);
+if (args[0] === '--') args.shift();
+const runId = args[1];
+if (args.length && (args.length !== 2 || args[0] !== '--ci-run-id' || !/^[1-9][0-9]{0,18}$/u.test(runId))) {
+  fail('expected --ci-run-id followed by a GitHub Actions run ID');
+}
+
 verifyGitState();
 try {
   run('gh', ['auth', 'status']);
@@ -88,7 +116,9 @@ try {
 }
 
 const sha = run('git', ['rev-parse', 'HEAD']);
-verifyCi(githubSlug(), sha);
+const slug = githubSlug();
+if (runId) verifyExactRun(slug, sha, runId);
+else verifyCi(slug, sha);
 
 const result = spawnSync(
   'pnpm',
