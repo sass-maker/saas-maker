@@ -2,7 +2,7 @@ import type { PublicRoute } from './publicRoutes';
 import { IDEA_ENTRIES, ideaTitle } from './ideas';
 import { FUNDING, FUNDING_FIELD_GROUPS, FUNDING_PROGRAMS, FUNDING_VIEWS, field } from './funding';
 import { TOOLING_CAPABILITIES } from './tooling';
-import { launchdeskRecords } from './launchdeskRecords';
+import { launchdeskRecords, listingSource } from './launchdeskRecords';
 
 const section = (title: string, rows: string[]) =>
   rows.length ? [`## ${title}`, '', ...rows, ''] : [];
@@ -112,6 +112,7 @@ const funding: PublicRoute[] = FUNDING_PROGRAMS.map((program) => ({
 const launches: PublicRoute[] = launchdeskRecords().map(
   ({ params, props: { playbook: p, destination: d } }) => {
     const title = p?.name ?? d?.name ?? params.domain;
+    const listing = listingSource(p, d);
     const grade =
       p?.grade === 'researched'
         ? 'Researched from public pages — no submission was run'
@@ -130,6 +131,9 @@ const launches: PublicRoute[] = launchdeskRecords().map(
           '',
           routeLabel[p.zeroCostRoute],
           ...(p.category ? [p.category] : []),
+          ...(listing
+            ? [`[Open vendor listing page](${listing.url}) ${listing.submissionNote}`]
+            : []),
           '',
           `${grade} · sources read ${p.retrieved}. Rules change — recheck the platform's own pages before submitting.`,
           '',

@@ -11,7 +11,7 @@
 import Footer from '../../components/Footer.astro';
 import Nav from '../../components/Nav.astro';
 import { launchdeskEvent } from '../../data/launchdesk-analytics';
-import { launchdeskRecords, type Playbook, type Destination } from '../../data/launchdeskRecords';
+import { launchdeskRecords, listingSource, type Playbook, type Destination } from '../../data/launchdeskRecords';
 import Layout from '../../layouts/Layout.astro';
 
 export const getStaticPaths = launchdeskRecords;
@@ -183,6 +183,14 @@ const GRADE_LABELS: Record<string, string> = {
           </span>
           {playbook.category && <span class="playbook-pill playbook-pill--plain">{playbook.category}</span>}
         </div>
+        {listing && (
+          <p class="playbook-listing">
+            <a href={listing.url} target="_blank" rel="noopener noreferrer">
+              Open vendor listing page ↗
+            </a>
+            {listing.submissionNote}
+          </p>
+        )}
         <p class="playbook-provenance">
           {GRADE_LABELS[playbook.grade]} · sources read {playbook.retrieved}. Rules change —
           recheck the platform's own pages before submitting.
@@ -333,6 +341,17 @@ const GRADE_LABELS: Record<string, string> = {
   .playbook-pill--unknown,
   .playbook-pill--plain {
     color: var(--ink-muted);
+  }
+  .playbook-listing {
+    line-height: 1.55;
+    color: var(--ink-soft);
+  }
+  .playbook-listing a {
+    display: block;
+    width: fit-content;
+    padding: 0.55rem 0;
+    color: var(--copper-hi);
+    font-weight: 600;
   }
   .playbook-provenance {
     font-size: 0.85rem;

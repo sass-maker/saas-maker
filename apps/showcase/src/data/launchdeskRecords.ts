@@ -1,6 +1,6 @@
 import launchdeskData from './launchdesk.json';
 
-type PlaybookSource = { url: string; title?: string };
+type PlaybookSource = { url: string; title?: string; submissionNote?: string };
 export type Playbook = {
   domain: string;
   name: string;
@@ -46,6 +46,13 @@ export type Destination = {
   quarantined: boolean;
   claims: Claim[];
 };
+
+// Only promote a route when the playbook explicitly annotates the same URL.
+export function listingSource(playbook: Playbook | null, destination: Destination | null) {
+  return playbook?.sources.find(
+    (source) => source.submissionNote && source.url === destination?.submissionUrl
+  );
+}
 
 export function launchdeskRecords() {
   const modules = import.meta.glob('./launchdesk-playbooks/*.json', { eager: true });
