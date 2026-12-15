@@ -7,6 +7,7 @@ export interface AppHealthNavigationTracker {
 
 export interface AppHealthNavigationClick {
   isAnchor: boolean;
+  protocol: string;
   button: number;
   metaKey: boolean;
   ctrlKey: boolean;
@@ -19,6 +20,7 @@ export interface AppHealthNavigationClick {
 export function shouldInterceptAppHealthNavigationClick(click: AppHealthNavigationClick) {
   return (
     click.isAnchor &&
+    (click.protocol === 'https:' || click.protocol === 'http:') &&
     click.button === 0 &&
     !click.metaKey &&
     !click.ctrlKey &&
