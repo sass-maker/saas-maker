@@ -22,6 +22,7 @@ interface Props {
 }
 
 const { playbook, destination } = Astro.props as Props;
+const listing = listingSource(playbook, destination);
 
 const pageName = playbook?.name ?? destination?.name ?? Astro.params.domain;
 const pageDomain = playbook?.domain ?? destination?.domain ?? Astro.params.domain;
