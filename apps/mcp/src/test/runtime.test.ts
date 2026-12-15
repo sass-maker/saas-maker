@@ -1969,6 +1969,7 @@ test("TechData exposes exact Reddit capture reads and denies expired or mismatch
   const selected = { subreddit: capture.subreddit, date: capture.date, revision };
   const provenance = { source: "Reddit, via Reddit Insights capture runs", revision };
   const base = "/api/reddit/captures/2026-11-24/AI_Agents";
+  let commentOverride: Record<string, unknown> = {};
   const requests: URL[] = [];
   const fetchImpl: typeof fetch = async (input) => {
     const url = new URL(String(input));
@@ -1990,7 +1991,7 @@ test("TechData exposes exact Reddit capture reads and denies expired or mismatch
     if (url.pathname.startsWith(base + "/posts/")) {
       const id = url.pathname.endsWith("/mismatch") ? "other" : "thread";
       return Response.json({
-        post: { id, body: "retained thread" }, comments: [{ id: "reply", postId: id, parentId: "t3_thread" }],
+        post: { id, body: "retained thread" }, comments: [{ id: "reply", postId: id, parentId: "t3_thread", ...commentOverride }],
         retainedComments: 2, offset: 1, capture, provenance,
       });
     }
@@ -2024,6 +2025,18 @@ test("TechData exposes exact Reddit capture reads and denies expired or mismatch
     assert.deepEqual(threads?.sourceEvidence, { provenance });
     assert.deepEqual(thread?.item?.comments, [{ id: "reply", postId: "thread", parentId: "t3_thread" }]);
     assert.equal(thread?.item?.retainedComments, 2);
+    const readThread = () => client.callTool({ name: detail, arguments: { ...selected, post_id: "thread" } });
+    commentOverride = { parentId: "t1_earlier" };
+    assert.notEqual((await readThread()).isError, true);
+    for (commentOverride of [
+      { id: undefined }, { id: "bad/id" }, { postId: "another" }, { parentId: undefined },
+      { parentId: "t3_elsewhere" }, { parentId: "t1_reply" }, { parentId: "t1_" },
+    ]) {
+      const invalidComment = await readThread();
+      assert.equal(invalidComment.isError, true);
+      assert.equal(toolResultSchema.parse(invalidComment.structuredContent).error?.code, "invalid_upstream_response");
+    }
+    commentOverride = {};
     assert.equal(postsFile?.item?.kind, "posts");
     assert.equal(postsFile?.item?.format, "json");
     assert.equal(commentsFile?.item?.kind, "comments");

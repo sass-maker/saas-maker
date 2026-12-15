@@ -1242,6 +1242,16 @@ function redditCapturePath(args: Record<string, unknown>, resource: string): str
   return techdataFilteredPath(route, { ...filters, v }, { label });
 }
 
+function validRedditComment(comment: unknown, postId: unknown) {
+  const id = objectValue(comment, "id");
+  const parent = objectValue(comment, "parentId");
+  // A reply can refer to a parent outside the current page.
+  return objectValue(comment, "postId") === postId &&
+    typeof id === "string" && /^[a-z0-9]{1,16}$/u.test(id) &&
+    typeof parent === "string" && (parent === `t3_${postId}` ||
+      (/^t1_[a-z0-9]{1,16}$/u.test(parent) && parent !== `t1_${id}`));
+}
+
 function verifyRedditCapture(payload: unknown, args: Record<string, unknown>) {
   const result = objectValue(payload, "data") ?? payload;
   const capture = objectValue(result, "capture");
@@ -1262,7 +1272,7 @@ function verifyRedditCapture(payload: unknown, args: Record<string, unknown>) {
   if (args.post_id !== undefined) {
     const comments = objectValue(result, "comments");
     if (objectValue(objectValue(result, "post"), "id") !== args.post_id ||
-      !Array.isArray(comments) || comments.some((comment) => objectValue(comment, "postId") !== args.post_id)) {
+      !Array.isArray(comments) || comments.some((comment) => !validRedditComment(comment, args.post_id))) {
       throw new ConnectionError("invalid_upstream_response", "TechData returned a different Reddit thread.");
     }
   }
