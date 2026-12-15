@@ -13,7 +13,6 @@ import { buildFoodProductExport } from "./food-export.js";
 import { launchdeskFilters, queryLaunchdeskCatalog } from "./launchdesk-catalog.js";
 import { starboardComparisonIds, starboardComparisonOperation } from "./starboard-comparison.js";
 import { techDataViewLayoutInput, techDataViewLayoutOperation } from "./techdata-view-layout.js";
-import type { ReadOperation } from "./http.js";
 import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
@@ -76,7 +75,23 @@ export interface AppDefinition {
   tokenPrefix?: string;
   instructions: string;
   tools: Record<string, ToolDefinition>;
-  operations: Record<string, ReadOperation<Record<string, unknown>>>;
+  operations: Record<
+    string,
+    {
+      path: (args: Record<string, unknown>) => string;
+      auth?: boolean;
+      baseUrl?: string;
+      mode?: string;
+      invalidRequestMessage?: string;
+      responseFormat?: "markdown";
+      goneMessage?: string;
+      fallback?: {
+        baseUrl: string;
+        path: (args: Record<string, unknown>) => string;
+        mode: string;
+      };
+    }
+  >;
 }
 
 const boundedText = z.string().trim().min(1).max(200);
