@@ -4,6 +4,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import {
   APP_DEFINITIONS,
   normalizeToolResult,
+  withTechDataFoodSource,
   type AppDefinition,
   type AppId,
 } from "./apps.js";
@@ -38,6 +39,7 @@ export interface ServerBuildOptions {
   token?: string;
   baseUrl?: string;
   readProcessEnvironment?: boolean;
+  techdataFoodSource?: boolean;
   securitySchemes?: readonly ToolSecurityScheme[];
   validateTokenPrefix?: boolean;
   onToolSuccess?: (toolName: string) => void;
@@ -56,9 +58,15 @@ export function buildServerForApp(
     readProcessEnvironment && app.tokenEnv ? process.env[app.tokenEnv]?.trim() : undefined;
   const environmentBaseUrl =
     readProcessEnvironment ? process.env[app.baseUrlEnv]?.trim() : undefined;
+  const baseOverride = options.baseUrl?.trim() || environmentBaseUrl;
+  // Existing raw Food overrides always retain their original URL and response contract.
+  if (app.id === "techdata" && !baseOverride &&
+      (options.techdataFoodSource ?? (readProcessEnvironment && process.env.TECHDATA_FOOD_SOURCE === "techdata"))) {
+    app = withTechDataFoodSource(app);
+  }
   const token = options.token?.trim() || environmentToken;
   const client = new ReadClient(app.operations, {
-    baseUrl: options.baseUrl?.trim() || environmentBaseUrl || app.baseUrl,
+    baseUrl: baseOverride || app.baseUrl,
     ...(token ? { token } : {}),
     ...(app.tokenPrefix && options.validateTokenPrefix !== false
       ? { tokenPrefix: app.tokenPrefix }

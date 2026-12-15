@@ -61,6 +61,23 @@ rankings. Citation counts retain their published
 global and in-corpus meanings. The Product Hunt tools browse the published
 reading catalog and retrieve exact product details. Full-catalog search is
 available in TechData's web workbench.
+Food product and recipe tools default to the original Food API. The optional
+`TECHDATA_FOOD_SOURCE=techdata` setting selects the same tools through
+`https://data.highsignal.app/api/food/` and retains the published source evidence.
+Enable it after TechData independently serves the Food catalog and supports
+all recipe filters and sorts.
+For a coordinated hosted cutover, run `pnpm run deploy --food-source techdata`
+from this package and run `pnpm verify:food-source techdata`. The latter makes
+five anonymous public tool calls, annotated as QA, and checks the source on each.
+To roll back while the original Food API is available, deploy with
+`--food-source food` and verify with `pnpm verify:food-source food`.
+An ordinary guarded deployment reads the verified version serving 100% of traffic
+and carries its public Food source forward. A version predating the selector
+uses the original Food API. Split traffic or unverifiable metadata stops an
+ordinary deployment before upload.
+For local adapters, an explicit base URL or `FOOD_API_URL` continues to select
+a raw Food endpoint. Cross-collection comparisons always use TechData.
+
 The Reddit tools browse retained communities by date and coverage and prepare
 CSV or JSON downloads with source attribution. The download rechecks retention.
 

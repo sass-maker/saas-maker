@@ -56,6 +56,7 @@ async function handleRequest(request: Request, env: HostedWorkerEnv, stages: Req
   const url = new URL(request.url);
   const route = hostedRoute(url.pathname, url.hostname);
   const activation = {
+    techdataFoodSource: env.TECHDATA_FOOD_SOURCE === "techdata",
     writeProducts: env.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()).filter(Boolean) ?? [],
   };
   const upstreamFetch: typeof fetch = async (input, init) => {

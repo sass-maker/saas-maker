@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { HOSTED_ROUTES, hostedRoute } from "./hosted.js";
+import { FLEET_QA_HEADER } from "./techdata-usage.js";
 
 const PROTOCOL_VERSION = "2025-11-25";
 const REQUEST_TIMEOUT_MS = 15_000;
@@ -242,12 +243,13 @@ async function boundedText(response: Response): Promise<string> {
   }
 }
 
-async function mcpCall(
+export async function mcpCall(
   fetchImpl: typeof fetch,
   mcpUrl: string,
   id: number,
   tool: string,
   argumentsValue: Record<string, unknown>,
+  options: { fleetQa?: boolean } = {},
 ): Promise<{ content: Record<string, unknown>; httpStatus: number; isError: boolean }> {
   let response: Response;
   try {
@@ -259,6 +261,7 @@ async function mcpCall(
         Accept: "application/json, text/event-stream",
         "Content-Type": "application/json",
         "Mcp-Protocol-Version": PROTOCOL_VERSION,
+        ...(options.fleetQa ? { [FLEET_QA_HEADER]: "1" } : {}),
       },
       body: JSON.stringify({
         jsonrpc: "2.0",

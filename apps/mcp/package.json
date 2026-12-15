@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "check": "pnpm run types:check && pnpm run build && pnpm run test && pnpm run test:deploy",
+    "check": "pnpm run types:check && pnpm run build && pnpm run test && pnpm run test:deploy:built",
     "types:worker": "wrangler types --include-runtime false",
     "types:check": "wrangler types --include-runtime false --check",
     "dev:worker": "wrangler dev",
@@ -18,6 +18,7 @@
     "doctor": "pnpm run build && node dist/doctor.js",
     "monitor:production": "pnpm run build && node dist/run-monitor.js",
     "eval:submission:public": "pnpm run build && node dist/run-submission-evals.js",
+    "verify:food-source": "pnpm run build && node scripts/verify-food-source.mjs",
     "verify:activation": "pnpm run build && node dist/verify-activation.js",
     "start:starboard": "node dist/entrypoints/starboard.js",
     "start:high-signal": "node dist/entrypoints/high-signal.js",
@@ -27,7 +28,8 @@
     "start:setline": "node dist/entrypoints/setline.js",
     "test": "node --test dist/test/*.test.js local/free-ai/test/*.test.mjs",
     "check:free-ai-local": "node local/free-ai/scripts/smoke.mjs",
-    "test:deploy": "node --test scripts/deploy.test.mjs",
+    "test:deploy": "pnpm run build && pnpm run test:deploy:built",
+    "test:deploy:built": "node --test scripts/deploy.test.mjs",
     "check:daddyrad": "node local/daddyrad/scripts/check.mjs"
   },
   "dependencies": {
