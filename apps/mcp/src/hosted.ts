@@ -281,6 +281,7 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
       get_daily_learning_priority: ["swe-interview-prep.read"],
       get_learning_progress: ["swe-interview-prep.read"],
       get_current_learning_check: ["swe-interview-prep.read"],
+      get_initial_assessment_plan: ["swe-interview-prep.read"],
       get_recent_attempts: ["swe-interview-prep.read"],
       search_curriculum: ["swe-interview-prep.read"],
       get_curriculum_item: ["swe-interview-prep.read"],
