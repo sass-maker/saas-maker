@@ -1,5 +1,16 @@
 ---
 const { contained = false } = Astro.props;
+const pilotSubject = '$500 feature verification pilot';
+const pilotBody = [
+  'Hi Sarthak,',
+  '',
+  'Could we discuss checking this workflow before release?',
+  '',
+  'Workflow — [what the user does]',
+  'Expected result — [what should happen]',
+  'Target release — [date, if known]',
+].join('\r\n');
+const pilotEmail = `mailto:team@sassmaker.com?subject=${encodeURIComponent(pilotSubject)}&body=${encodeURIComponent(pilotBody)}`;
 ---
 <section class:list={["studio-commission", { contained }]} aria-labelledby="commission-title">
   <div>
@@ -8,16 +19,17 @@ const { contained = false } = Astro.props;
     <p>
       AI agents inspect one critical workflow in a TypeScript/Node application,
       run reproducible checks, and write a report of defects and verification
-      limits. Sarthak is the contact for scope and payment. The pilot is $500 USD:
-      $250 to start and $250 on delivery, within three
-      working days after we agree the scope and runnable setup. Fixes are separately
-      scoped. <a href="/evidence/feature-verification-anime-list-2026-10-02.md">Read a real sample report</a>.
+      limits. Sarthak handles scope and payment. The pilot costs $500 USD,
+      with $250 to start and $250 on delivery. You get the report within three
+      working days after we agree on the scope and runnable setup. Fixes are
+      separately scoped. <a href="/evidence/feature-verification-anime-list-2026-10-02.md">Read a sample report</a>.
+      To start, email a short description without code, credentials or customer data.
     </p>
   </div>
 
   <a
     class="studio-commission-email"
-    href="mailto:team@sassmaker.com?subject=%24500%20feature%20verification%20pilot"
+    href={pilotEmail}
   >
     <span>Discuss a $500 pilot</span>
     <strong>team@sassmaker.com</strong>
@@ -26,6 +38,13 @@ const { contained = false } = Astro.props;
 </section>
 
 <style>
+  #commission-title {
+    scroll-margin-top: 4rem;
+  }
+  .studio-commission p a {
+    text-decoration: underline;
+    text-underline-offset: .18em;
+  }
   .studio-commission.contained {
     width: 100%;
     margin: 0;
