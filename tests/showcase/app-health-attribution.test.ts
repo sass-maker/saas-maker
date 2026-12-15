@@ -44,6 +44,18 @@ describe('bounded App Health CTA attribution', () => {
     });
   });
 
+  it('records only the two fixed pilot actions with no destination or email content', async () => {
+    const pilot = await readShowcase('src/components/Commission.astro');
+    expect([...pilot.matchAll(/data-app-health-event="([^"]+)"/g)].map((hit) => hit[1])).toEqual([
+      'pilot_sample_opened',
+      'pilot_email_clicked',
+    ]);
+    expect(pilot).not.toContain('data-app-health-destination');
+    expect(appHealthEventProperties('?body=private&subject=private', null, [])).toEqual({
+      traffic_class: 'unknown',
+    });
+  });
+
   it('sends bounded destinations through the existing click tracker', async () => {
     const [layout, hero, spec] = await Promise.all([
       readShowcase('src/layouts/Layout.astro'),
@@ -69,6 +81,7 @@ describe('bounded App Health CTA attribution', () => {
 describe('App Health navigation handoff', () => {
   const ordinaryClick = {
     isAnchor: true,
+    protocol: 'https:',
     button: 0,
     metaKey: false,
     ctrlKey: false,
@@ -82,6 +95,7 @@ describe('App Health navigation handoff', () => {
     expect(shouldInterceptAppHealthNavigationClick(ordinaryClick)).toBe(true);
     for (const update of [
       { isAnchor: false },
+      { protocol: 'mailto:' },
       { button: 1 },
       { metaKey: true },
       { ctrlKey: true },

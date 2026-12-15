@@ -197,6 +197,7 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
 
         if (!link || !shouldInterceptAppHealthNavigationClick({
           isAnchor: link instanceof HTMLAnchorElement,
+          protocol: link instanceof HTMLAnchorElement ? link.protocol : '',
           button: event.button,
           metaKey: event.metaKey,
           ctrlKey: event.ctrlKey,
