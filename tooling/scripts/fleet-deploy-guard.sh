@@ -11,9 +11,10 @@ set -euo pipefail
 ROOT="${FLEET_ROOT_OVERRIDE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
 FORCE=false
 CHECKOUT=""
+TARGET_ID=""
 
 if [[ $# -lt 1 ]]; then
-  echo "Usage: fleet-deploy-guard.sh <project> [--checkout <linked-worktree>] [--force]" >&2
+  echo "Usage: fleet-deploy-guard.sh <project> [--target <catalog-target-id>] [--checkout <linked-worktree>] [--force]" >&2
   exit 1
 fi
 
@@ -24,12 +25,21 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --force) FORCE=true; shift ;;
     --checkout) [[ $# -ge 2 ]] || { echo "--checkout requires a path" >&2; exit 1; }; CHECKOUT="$2"; shift 2 ;;
+    --target)
+      if [[ $# -lt 2 || ! "$2" =~ ^[a-z0-9][a-z0-9_-]*$ || -n "$TARGET_ID" ]]; then
+        echo "--target requires a single catalog target id" >&2
+        exit 1
+      fi
+      TARGET_ID="$2"
+      shift 2
+      ;;
     *) echo "Unknown arg: $1" >&2; exit 1 ;;
   esac
 done
 
 DIR="$ROOT/$PROJECT"
 PROJECT_DIR="$DIR"
+REGISTRY="$ROOT/site-health/apps/backend/config/projects.json"
 
 is_git_worktree_root() {
   local directory="$1"
@@ -40,15 +50,14 @@ is_git_worktree_root() {
 }
 
 if ! is_git_worktree_root "$DIR"; then
-  registry="$ROOT/site-health/apps/backend/config/projects.json"
   repo_path=""
-  if [[ -d "$ROOT/.git" && -f "$registry" ]] && command -v jq >/dev/null 2>&1; then
+  if [[ -d "$ROOT/.git" && -f "$REGISTRY" ]] && command -v jq >/dev/null 2>&1; then
     repo_path="$(
       jq -r --arg project "$PROJECT" '
         .projects[]
         | select(.id == $project)
         | .repo // ""
-      ' "$registry" 2>/dev/null || true
+      ' "$REGISTRY" 2>/dev/null || true
     )"
   fi
 
@@ -384,76 +393,96 @@ else
 fi
 
 # 5. Cloudflare target known?
-# Check root first, then subdirectories (monorepo support)
-cf_target=""
-for f in "$PROJECT_DIR/wrangler.toml" "$PROJECT_DIR/wrangler.jsonc" "$PROJECT_DIR/wrangler.json"; do
-  if [[ -f "$f" ]]; then
-    cf_target=$(read_wrangler_name "$f")
-    [[ -n "$cf_target" ]] && break
+if [[ -n "$TARGET_ID" ]]; then
+  # An explicit catalog resource can differ from a template's Wrangler name.
+  # Keep selection bound to a unique live project and target.
+  if cf_target=$(jq -ers --arg project "$PROJECT" --arg target "$TARGET_ID" '
+    select(length == 1) | .[0]
+    | [.projects[] | select(.id == $project)]
+    | select(length == 1) | .[0]
+    | select(.status == "live")
+    | [.deployTargets[] | select(.id == $target)]
+    | select(length == 1) | .[0]
+    | select(.kind == "worker" or .kind == "pages")
+    | select(.name | type == "string" and test("^[a-z0-9][a-z0-9-]*$"))
+    | "\(.name) (\(.kind), catalog target \(.id))"
+  ' "$REGISTRY" 2>/dev/null); then
+    check "CF target" "ok" "$cf_target"
+  else
+    check "CF target" "fail" "could not resolve one live catalog target '$TARGET_ID' for $PROJECT"
   fi
-done
+else
+  # Check root first, then subdirectories (monorepo support)
+  cf_target=""
+  for f in "$PROJECT_DIR/wrangler.toml" "$PROJECT_DIR/wrangler.jsonc" "$PROJECT_DIR/wrangler.json"; do
+    if [[ -f "$f" ]]; then
+      cf_target=$(read_wrangler_name "$f")
+      [[ -n "$cf_target" ]] && break
+    fi
+  done
 
-# If not at root, check one level deep (monorepo: workers/, apps/, etc.)
-if [[ -z "$cf_target" ]]; then
-  while IFS= read -r -d '' f; do
-    cf_target=$(read_wrangler_name "$f")
-    [[ -n "$cf_target" ]] && break
-  done < <(find "$PROJECT_DIR" -maxdepth 3 -name "wrangler.*" -not -path '*/node_modules/*' -print0 2>/dev/null)
-  [[ -n "$cf_target" ]] && cf_target="$cf_target (subdir)"
-fi
-
-if [[ -z "$cf_target" && -f "$PROJECT_DIR/package.json" && "$(command -v node || true)" ]]; then
-  deploy_script=$(node -e "const p=require(process.argv[1]); process.stdout.write(p.scripts?.deploy || '')" "$PROJECT_DIR/package.json" 2>/dev/null || true)
-  if [[ "$deploy_script" == *"wrangler pages deploy"* ]]; then
-    cf_target=$(printf '%s\n' "$deploy_script" | sed -nE 's/.*--project-name[= ]([^ ]+).*/\1/p' | head -1)
-    [[ -z "$cf_target" ]] && cf_target="package deploy script"
-  elif [[ "$deploy_script" == *"manual-deploy"* ]]; then
-    cf_target="package manual deploy script"
+  # If not at root, check one level deep (monorepo: workers/, apps/, etc.)
+  if [[ -z "$cf_target" ]]; then
+    while IFS= read -r -d '' f; do
+      cf_target=$(read_wrangler_name "$f")
+      [[ -n "$cf_target" ]] && break
+    done < <(find "$PROJECT_DIR" -maxdepth 3 -name "wrangler.*" -not -path '*/node_modules/*' -print0 2>/dev/null)
+    [[ -n "$cf_target" ]] && cf_target="$cf_target (subdir)"
   fi
-fi
 
-# Some products keep a standalone Pages site below the repository root (for
-# example, pace/website). Recognize the same guarded deploy scripts there.
-if [[ -z "$cf_target" && "$(command -v node || true)" ]]; then
-  while IFS= read -r -d '' package_file; do
-    deploy_script=$(node -e '
-      const fs = require("node:fs");
-      const file = process.argv[1];
-      const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
-      process.stdout.write(pkg.scripts?.deploy || "");
-    ' "$package_file" 2>/dev/null || true)
+  if [[ -z "$cf_target" && -f "$PROJECT_DIR/package.json" && "$(command -v node || true)" ]]; then
+    deploy_script=$(node -e "const p=require(process.argv[1]); process.stdout.write(p.scripts?.deploy || '')" "$PROJECT_DIR/package.json" 2>/dev/null || true)
     if [[ "$deploy_script" == *"wrangler pages deploy"* ]]; then
       cf_target=$(printf '%s\n' "$deploy_script" | sed -nE 's/.*--project-name[= ]([^ ]+).*/\1/p' | head -1)
       [[ -z "$cf_target" ]] && cf_target="package deploy script"
-      cf_target="$cf_target (subdir)"
-      break
     elif [[ "$deploy_script" == *"manual-deploy"* ]]; then
-      cf_target="package manual deploy script (subdir)"
-      break
+      cf_target="package manual deploy script"
     fi
-  done < <(find "$PROJECT_DIR" -maxdepth 2 -name package.json -not -path "$PROJECT_DIR/package.json" -not -path '*/node_modules/*' -print0 2>/dev/null)
-fi
+  fi
 
-if [[ -z "$cf_target" && -f "$ROOT/site-health/apps/backend/config/projects.json" ]] &&
-  command -v jq >/dev/null 2>&1; then
-  cf_target="$(
-    jq -r --arg project "$PROJECT" '
-      .projects[]
-      | select(.id == $project and .status == "live")
-      | if ((.deployTargets // []) | length) > 0 then
-          [.deployTargets[].name] | join(", ")
-        else
-          .cfProject // ""
-        end
-  ' "$ROOT/site-health/apps/backend/config/projects.json" 2>/dev/null || true
-  )"
-  [[ -n "$cf_target" ]] && cf_target="$cf_target (registry)"
-fi
+  # Some products keep a standalone Pages site below the repository root (for
+  # example, pace/website). Recognize the same guarded deploy scripts there.
+  if [[ -z "$cf_target" && "$(command -v node || true)" ]]; then
+    while IFS= read -r -d '' package_file; do
+      deploy_script=$(node -e '
+        const fs = require("node:fs");
+        const file = process.argv[1];
+        const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
+        process.stdout.write(pkg.scripts?.deploy || "");
+      ' "$package_file" 2>/dev/null || true)
+      if [[ "$deploy_script" == *"wrangler pages deploy"* ]]; then
+        cf_target=$(printf '%s\n' "$deploy_script" | sed -nE 's/.*--project-name[= ]([^ ]+).*/\1/p' | head -1)
+        [[ -z "$cf_target" ]] && cf_target="package deploy script"
+        cf_target="$cf_target (subdir)"
+        break
+      elif [[ "$deploy_script" == *"manual-deploy"* ]]; then
+        cf_target="package manual deploy script (subdir)"
+        break
+      fi
+    done < <(find "$PROJECT_DIR" -maxdepth 2 -name package.json -not -path "$PROJECT_DIR/package.json" -not -path '*/node_modules/*' -print0 2>/dev/null)
+  fi
 
-if [[ -n "$cf_target" ]]; then
-  check "CF target" "ok" "$cf_target"
-else
-  check "CF target" "fail" "no wrangler config found"
+  if [[ -z "$cf_target" && -f "$REGISTRY" ]] &&
+    command -v jq >/dev/null 2>&1; then
+    cf_target="$(
+      jq -r --arg project "$PROJECT" '
+        .projects[]
+        | select(.id == $project and .status == "live")
+        | if ((.deployTargets // []) | length) > 0 then
+            [.deployTargets[].name] | join(", ")
+          else
+            .cfProject // ""
+          end
+    ' "$REGISTRY" 2>/dev/null || true
+    )"
+    [[ -n "$cf_target" ]] && cf_target="$cf_target (registry)"
+  fi
+
+  if [[ -n "$cf_target" ]]; then
+    check "CF target" "ok" "$cf_target"
+  else
+    check "CF target" "fail" "no wrangler config found"
+  fi
 fi
 
 # 6. Operational work lives in GitHub Issues. The guard intentionally does not

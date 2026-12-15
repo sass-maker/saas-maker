@@ -19,7 +19,7 @@ to run. Enforces the fleet deployment standard from AGENTS.md.
 2. **Clean working tree** — no uncommitted changes
 3. **Synced with remote** — not ahead or behind
 4. **CI green for current main** — every observed exact-`HEAD`/`main` push workflow has a completed, successful latest run/attempt. At least one successful workflow must have a source-backed build/test command; a Docs-only result cannot establish readiness. Manual and scheduled runs never substitute for push evidence.
-5. **Cloudflare target known** — wrangler.toml/jsonc exists and names a Worker/Pages project
+5. **Cloudflare target known** — resolve the requested catalog target or use the repository's deployment declaration
 6. **No known regressions** — check PROJECT_STATUS.md for any flagged blockers
 
 ## How to invoke
@@ -27,12 +27,19 @@ to run. Enforces the fleet deployment standard from AGENTS.md.
 ```bash
 bash ~/Desktop/fleet/saas-maker/tooling/scripts/fleet-deploy-guard.sh <project>
 bash ~/Desktop/fleet/saas-maker/tooling/scripts/fleet-deploy-guard.sh codevetter
+bash ~/Desktop/fleet/saas-maker/tooling/scripts/fleet-deploy-guard.sh <project> --target <catalog-target-id>
 bash ~/Desktop/fleet/saas-maker/tooling/scripts/fleet-deploy-guard.sh codevetter --force  # skip CI check
 ```
 
 The script checks all 6 gates and exits non-zero if any fail. Use `--force` to
 skip the CI gate (only when CI is red for unrelated reasons — name the exception
 in the handoff).
+
+Use `--target` for a specific Worker or Pages site on a multi-target project
+or for an instance whose production identity differs from its repository
+template. The ID must select exactly one target of a live project in the
+Fleet operations catalog. Verify the actual provider account and deployment
+configuration before running the deploy command.
 
 ## CI evidence limits
 
