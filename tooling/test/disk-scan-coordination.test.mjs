@@ -71,7 +71,7 @@ if (path.includes('/retired/tree-')) {
   `);
   const env = { ...process.env, ...(blockPublication ? { NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${preload}` } : {}), PATH: `${bin}:${process.env.PATH}`, SCAN_LEDGER: ledger, SCAN_FAILURE: join(base, 'failure') };
   const events = () => existsSync(ledger) ? readFileSync(ledger, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse) : [];
-  function caller({ stateRoot = root, sameProcess = false, lockedMarker, clockOffset, validate = false } = {}) {
+  function caller({ stateRoot = root, sameProcess = false, lockedMarker, clockOffset, admissionPhase, validate = false } = {}) {
     const child = spawn(process.execPath, ['--input-type=module', '-e', `
       import { AgentWorkspaces } from ${JSON.stringify(library)};
       ${clockOffset ? `
@@ -91,6 +91,8 @@ if (path.includes('/retired/tree-')) {
       ` : ''}
       manager.freeBytes = () => Number.MAX_SAFE_INTEGER;
       const scan = async () => {
+        const admission = ${JSON.stringify(admissionPhase)};
+        if (admission) return manager.withFreshBudgets(${JSON.stringify(join(root, 'absent'))}, admission, () => 'admitted');
         const snapshot = await manager.measureBudgets(${JSON.stringify(join(root, 'absent'))}, 'fixture');
         ${validate ? 'await manager.locked(() => manager.validateBudgets(snapshot));' : ''}
         return snapshot;
@@ -190,6 +192,35 @@ test('dead workers protect surviving orphan groups before automatic fresh-genera
   const later = await f.caller().result;
   assert.equal(later.code, 0, later.stderr);
   assert.equal(f.events().filter((event) => event.event === 'start').length, 12, 'next generation automatically measures all entries once the old group is gone');
+});
+
+for (const admissionPhase of ['create', 'startup']) {
+  test(`failed retired worker gets a fresh complete scan before ${admissionPhase} admission`, async (t) => {
+    const f = fixture(t);
+    const caller = f.caller({ admissionPhase });
+    const started = () => f.events().filter((event) => event.event === 'start').length;
+    await until(() => started() === 4);
+    process.kill(f.state()[0].workerPid, 'SIGKILL');
+    const result = await caller.result;
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout), 'admitted');
+    assert.equal(started(), 12, 'the second scan measured every entry');
+    assert.deepEqual(f.state(), []);
+  });
+}
+
+test('a second retired worker failure blocks admission without another retry', async (t) => {
+  const f = fixture(t);
+  const caller = f.caller({ admissionPhase: 'startup' });
+  const started = () => f.events().filter((event) => event.event === 'start').length;
+  for (const count of [4, 8]) {
+    await until(() => started() === count);
+    process.kill(f.state().find(row => row.state === 'active').workerPid, 'SIGKILL');
+  }
+  const result = await caller.result;
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /worker exited before publishing/);
+  assert.equal(started(), 8);
 });
 
 test('registry work and heartbeat remain responsive while separate callers share a scan', async (t) => {
