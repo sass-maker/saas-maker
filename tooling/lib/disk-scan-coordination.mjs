@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { jobAlive } from './agent-workspaces.mjs';
 
+export class RetiredScanWorkerExit extends Error {}
+const workerExit = 'Retired disk scan worker exited before publishing a complete measurement.';
+
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 const statePath = (root) => join(root, 'disk-scans.json');
 const callerTimeoutMs = 200_000;
@@ -35,7 +38,7 @@ function save(root, rows) {
 function recover(rows) {
   for (const row of rows) {
     if (row.state === 'active' && !jobAlive({ pid: null, childPid: row.workerPid, startedAt: row.startedAt })) {
-      row.state = 'failed'; row.error = 'Retired disk scan worker exited before publishing a complete measurement.';
+      row.state = 'failed'; row.error = workerExit;
     }
     row.holders = row.holders.filter((holder) =>
       (row.state === 'active' || Date.now() - Date.parse(holder.startedAt) < terminalHolderTtlMs) && holderAlive(holder));
@@ -120,6 +123,7 @@ export async function coordinatedRetiredBytes(manager, target) {
   try {
     const row = await waitForScan(manager, root, token, deadline);
     if (!row) throw new Error('Retired disk scan generation disappeared before completion.');
+    if (row.state === 'failed' && row.error === workerExit) throw new RetiredScanWorkerExit(row.error);
     if (row.state === 'failed') throw new Error(row.error);
     return row.bytes;
   } catch (error) { primary = error; throw error; }

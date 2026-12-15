@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { coordinatedRetiredBytes } from './disk-scan-coordination.mjs';
+import { coordinatedRetiredBytes, RetiredScanWorkerExit } from './disk-scan-coordination.mjs';
 
 export class StaleWorkspaceSnapshotError extends Error {
   constructor() {
@@ -518,10 +518,18 @@ export class AgentWorkspaces {
     return snapshot;
   }
   async withFreshBudgets(path, phase, action = () => {}, options = {}) {
-    // Only a changed identity snapshot is retriable. Unknown bytes, policy,
-    // reserve, lock and command-admission failures remain conservative failures.
+    // Admission may recover once after the worker and its whole process group
+    // have exited. Remeasure every role and never admit work on missing bytes.
+    let retryWorker = phase === 'create' || phase === 'startup';
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const snapshot = await this.measureBudgets(path, phase, options);
+      let snapshot;
+      try {
+        snapshot = await this.measureBudgets(path, phase, options);
+      } catch (error) {
+        if (!retryWorker || attempt === 3 || !(error.cause instanceof RetiredScanWorkerExit)) throw error;
+        retryWorker = false;
+        continue;
+      }
       try {
         return await this.locked(() => {
           this.validateBudgets(snapshot);
