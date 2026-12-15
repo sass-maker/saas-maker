@@ -18,6 +18,7 @@
     "doctor": "pnpm run build && node dist/doctor.js",
     "monitor:production": "pnpm run build && node dist/run-monitor.js",
     "eval:submission:public": "pnpm run build && node dist/run-submission-evals.js",
+    "verify:food-source": "pnpm run build && node scripts/verify-food-source.mjs",
     "verify:activation": "pnpm run build && node dist/verify-activation.js",
     "start:starboard": "node dist/entrypoints/starboard.js",
     "start:high-signal": "node dist/entrypoints/high-signal.js",
