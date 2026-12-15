@@ -8,6 +8,7 @@ export interface ReadOperation<Args extends Record<string, unknown>> {
   mode?: string;
   invalidRequestMessage?: string;
   responseFormat?: "markdown";
+  goneMessage?: string;
   fallback?: {
     baseUrl: string;
     path: (args: Args) => string;
@@ -108,6 +109,9 @@ export class ReadClient<Operations extends Record<string, ReadOperation<Record<s
           redirect: "manual",
         });
         if (!response.ok) {
+          if (response.status === 410 && operation.goneMessage) {
+            throw new ConnectionError("not_found", operation.goneMessage);
+          }
           const mapped = response.status === 400 && operation.invalidRequestMessage
             ? new ConnectionError("invalid_input", operation.invalidRequestMessage)
             : errorFromStatus(response.status);
