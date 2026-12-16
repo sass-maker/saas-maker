@@ -4,6 +4,7 @@ import {
   appHealthEventProperties,
   handoffAppHealthNavigation,
   shouldInterceptAppHealthNavigationClick,
+  trackSampleOpen,
 } from '../../apps/showcase/src/data/app-health-attribution';
 
 async function readShowcase(relativePath: string) {
@@ -54,6 +55,29 @@ describe('bounded App Health CTA attribution', () => {
     expect(appHealthEventProperties('?body=private&subject=private', null, [])).toEqual({
       traffic_class: 'unknown',
     });
+  });
+
+  it('counts one genuine sample open, ignoring closes, cancellations and synthetic clicks', () => {
+    vi.useFakeTimers();
+    try {
+      const track = vi.fn();
+      const details = { open: false };
+      const click = { isTrusted: true, defaultPrevented: false };
+      trackSampleOpen(click, details, track);
+      details.open = true;
+      vi.runAllTimers();
+      expect(track).toHaveBeenCalledOnce();
+      trackSampleOpen(click, details, track);
+      details.open = false;
+      vi.runAllTimers();
+      trackSampleOpen({ ...click, isTrusted: false }, details, track);
+      trackSampleOpen({ ...click, defaultPrevented: true }, details, track);
+      details.open = true;
+      vi.runAllTimers();
+      expect(track).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('sends bounded destinations through the existing click tracker', async () => {
