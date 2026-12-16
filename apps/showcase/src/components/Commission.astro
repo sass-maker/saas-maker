@@ -3,6 +3,7 @@ const sample = '/evidence/feature-verification-anime-list-2026-10-02.md';
 const repair = 'https://github.com/Significant-Hobbies/anime-list/pull/116';
 const checks = 'https://github.com/Significant-Hobbies/anime-list/blob/3b209f8dcfbc63b2f71e3d9b5d3e2b7bac74b725/src/pagesMiddleware.test.ts';
 const { contained = false } = Astro.props;
+const pilotRecipient = 'team@sassmaker.com';
 const pilotSubject = '$500 feature verification pilot';
 const pilotBody = [
   'Hi Sarthak,',
@@ -13,7 +14,7 @@ const pilotBody = [
   'Expected result — [what should happen]',
   'Target release — [date, if known]',
 ].join('\r\n');
-const pilotEmail = `mailto:team@sassmaker.com?subject=${encodeURIComponent(pilotSubject)}&body=${encodeURIComponent(pilotBody)}`;
+const pilotEmail = `mailto:${pilotRecipient}?subject=${encodeURIComponent(pilotSubject)}&body=${encodeURIComponent(pilotBody)}`;
 ---
 <section class:list={["studio-commission", { contained }]} aria-labelledby="commission-title">
   <div>
@@ -50,30 +51,123 @@ const pilotEmail = `mailto:team@sassmaker.com?subject=${encodeURIComponent(pilot
     </details>
   </div>
 
-  <a
-    class="studio-commission-email"
-    href={pilotEmail}
-    data-app-health-event="pilot_email_clicked"
-  >
-    <span>Discuss a $500 pilot</span>
-    <strong>team@sassmaker.com</strong>
-    <span aria-hidden="true">↗</span>
-  </a>
+  <div class="pilot-contact">
+    <a
+      class="studio-commission-email"
+      href={pilotEmail}
+      data-app-health-event="pilot_email_clicked"
+    >
+      <span>Discuss a $500 pilot</span>
+      <strong>{pilotRecipient}</strong>
+      <span aria-hidden="true">↗</span>
+    </a>
+    <details class="pilot-webmail">
+      <summary>Using webmail? Show the email template</summary>
+      <p>Copy these details into your email app. Replace the text in brackets before sending.</p>
+      <dl>
+        <dt>To</dt>
+        <dd>{pilotRecipient}</dd>
+        <dt>Subject</dt>
+        <dd>{pilotSubject}</dd>
+      </dl>
+      <label>
+        Message
+        <textarea readonly rows="9" spellcheck="false">{pilotBody}</textarea>
+      </label>
+      <button type="button" hidden>Copy message</button>
+      <span role="status"></span>
+    </details>
+  </div>
 </section>
 
+<script>
+  for (const panel of document.querySelectorAll('.pilot-webmail')) {
+    const button = panel.querySelector('button');
+    const message = panel.querySelector('textarea');
+    const status = panel.querySelector('[role="status"]');
+    if (!button || !message || !status) continue;
+
+    button.hidden = false;
+    button.addEventListener('click', async () => {
+      status.textContent = '';
+      try {
+        await navigator.clipboard.writeText(message.value);
+        status.textContent = 'Message copied.';
+      } catch {
+        message.focus();
+        message.select();
+        status.textContent = 'Text selected. Use Copy.';
+      }
+    });
+  }
+</script>
+
 <style>
+  .pilot-contact {
+    min-width: 0;
+  }
+  .pilot-webmail {
+    margin-top: .75rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .pilot-webmail p,
+  .pilot-webmail [role="status"] {
+    color: var(--ink-muted);
+    font-size: .9375rem;
+  }
+  .pilot-webmail dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: .5rem 1rem;
+    margin-block: 1rem;
+  }
+  .pilot-webmail dd {
+    margin: 0;
+    user-select: all;
+  }
+  .pilot-webmail textarea {
+    display: block;
+    width: 100%;
+    margin-block: .375rem .75rem;
+    padding: .75rem;
+    resize: vertical;
+    color: var(--ink);
+    background: var(--surface-muted);
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    font: inherit;
+    font-size: 1rem;
+  }
+  .pilot-webmail button {
+    min-height: 44px;
+    margin-right: .75rem;
+    padding: .5rem 1rem;
+    border-radius: .5rem;
+    background: var(--ink);
+    color: var(--surface);
+    font: inherit;
+    cursor: pointer;
+  }
   #commission-title {
     scroll-margin-top: 4rem;
+  }
+  .pilot-webmail button:focus-visible {
+    outline: 2px solid var(--copper-hi, #ef9b66);
+    outline-offset: 4px;
+    transition: none;
   }
   .pilot-sample {
     max-width: 56ch;
     margin-top: .75rem;
   }
+  .pilot-webmail summary,
   .pilot-sample summary {
     cursor: pointer;
     padding-block: .75rem;
     font-weight: 600;
   }
+  .pilot-webmail summary::marker,
   .pilot-sample summary::marker {
     color: var(--copper-hi);
   }
