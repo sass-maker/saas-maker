@@ -121,15 +121,13 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
       --radius: 10px;
       color-scheme: dark;
     }
-      /* The footer bundles a full-width input but omits its responsive flex utility. */
-      @layer utilities {
-        @media (min-width: 40rem) {
-          studio-footer[capture="newsletter"] form input[type="email"] {
-            flex: 1;
-          }
+      studio-footer *:not(#studio-footer-reset), studio-footer *:not(#studio-footer-reset)::before, studio-footer *:not(#studio-footer-reset)::after { all: revert-layer; }
+      /* Restore the missing responsive flex utility after the footer reset. */
+      @media (min-width: 40rem) {
+        studio-footer[capture="newsletter"] form input[type="email"]:not(#studio-footer-reset) {
+          flex: 1;
         }
       }
-      studio-footer *:not(#studio-footer-reset), studio-footer *:not(#studio-footer-reset)::before, studio-footer *:not(#studio-footer-reset)::after { all: revert-layer; }
     </style>
     <studio-footer
       product="SaaS Maker"
