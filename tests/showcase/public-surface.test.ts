@@ -7,6 +7,8 @@ import {
 import { GET as getBrief } from '../../apps/showcase/src/pages/p/[id]/brief.txt';
 import { DIRECTORY_PROJECTS } from '../../apps/showcase/src/data/directory';
 import { PUBLIC_ROUTES } from '../../apps/showcase/src/data/publicRoutes';
+import { GET as getHome } from '../../apps/showcase/src/pages/index.md';
+import { GET as getCatalog } from '../../apps/showcase/src/pages/api/ai';
 import { GET as getLlms } from '../../apps/showcase/src/pages/llms.txt';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
@@ -17,6 +19,22 @@ async function readShowcase(relativePath: string) {
 }
 
 describe('SaaS Maker public source boundary', () => {
+  it('documents the published feedback widget separately from the hosted inbox', async () => {
+    const markdown = await getHome().text();
+    const catalog = await getCatalog().json();
+    const docs = catalog.externalResources.find(
+      (item: { id: string }) => item.id === 'feedback-package'
+    );
+    expect(docs.url).toBe('https://www.npmjs.com/package/@saas-maker/feedback');
+    expect(docs.description).toMatch(/0\.4\.0.*onSubmit.*ingestionUrl/);
+    expect(markdown).toContain('pnpm add @saas-maker/feedback@0.4.0');
+    expect(markdown).toContain('does not accept a projectKey');
+    const example = markdown.split('```tsx')[1]?.split('```')[0];
+    expect(example).toContain('@saas-maker/feedback/dist/index.css');
+    expect(example).toContain('onSubmit=');
+    expect(example).not.toMatch(/projectKey|ingestionUrl|fetch\(/);
+  });
+
   it('serves the backend-free AI footer loader cross-origin', async () => {
     const response = getAIChatFooterScript();
     const source = await response.text();
