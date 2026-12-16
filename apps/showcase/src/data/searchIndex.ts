@@ -70,7 +70,7 @@ const ideaEntries: SearchEntry[] = IDEA_ENTRIES.map(({ idea, slug }) => ({
 
 const fundingEntries: SearchEntry[] = FUNDING_PROGRAMS.map((program) => ({
   type: 'funding',
-  title: (field(program, 'Program') as string | null) ?? program.slug,
+  title: program.application?.title ?? (field(program, 'Program') as string | null) ?? program.slug,
   url: `/funding/${program.slug}`,
   summary: [
     (field(program, 'Organization') as string | null) ?? '',
@@ -82,6 +82,7 @@ const fundingEntries: SearchEntry[] = FUNDING_PROGRAMS.map((program) => ({
     .join(' · ')
     .slice(0, 220),
   keywords: [
+    ...(program.application ? [program.name] : []),
     (field(program, 'Category') as string | null) ?? '',
     (field(program, 'Region') as string | null) ?? '',
     (field(program, 'Sector or Thesis') as string | null) ?? '',

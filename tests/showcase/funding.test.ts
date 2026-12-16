@@ -10,6 +10,7 @@ import {
   field,
 } from '../../apps/showcase/src/data/funding';
 import { PUBLIC_ROUTES } from '../../apps/showcase/src/data/publicRoutes';
+import { SEARCH_INDEX } from '../../apps/showcase/src/data/searchIndex';
 import { GET as getProgram } from '../../apps/showcase/src/pages/funding/[slug].json';
 import { GET } from '../../apps/showcase/src/pages/funding.json';
 
@@ -49,6 +50,13 @@ describe('SaaS Maker funding directory', () => {
       faqUrl: 'https://cloud.google.com/startup/faq',
       label: expect.stringContaining('sign-in required'),
     });
+    const path = `/funding/${slug}`;
+    const route = PUBLIC_ROUTES.find((entry) => entry.path === path);
+    expect(route?.description).toBe(terms);
+    for (const url of [fields['Official URL'], application.url, application.faqUrl]) {
+      expect(route?.markdown).toContain(`](${url})`);
+    }
+    expect(SEARCH_INDEX.find((entry) => entry.url === path)?.title).toBe(application.title);
   });
 
   it('imports the complete program set with unique, routable slugs', () => {
