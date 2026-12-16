@@ -10,6 +10,8 @@ import {
   field,
 } from '../../apps/showcase/src/data/funding';
 import { PUBLIC_ROUTES } from '../../apps/showcase/src/data/publicRoutes';
+import { SEARCH_INDEX } from '../../apps/showcase/src/data/searchIndex';
+import { GET as getProgram } from '../../apps/showcase/src/pages/funding/[slug].json';
 import { GET } from '../../apps/showcase/src/pages/funding.json';
 
 const programSlugs = new Set(FUNDING_PROGRAMS.map((program) => program.slug));
@@ -28,6 +30,33 @@ describe('SaaS Maker funding directory', () => {
         expect(exported.schema[key]?.name, `${program.slug}: ${key}`).toBeTruthy();
       }
     }
+  });
+
+  it('keeps the Start tier credit cap, eligibility and application links in both exports', async () => {
+    const slug = 'google-for-startups-cloud-program-start-tier';
+    const response = await GET({} as Parameters<typeof GET>[0]);
+    const directory = await response.json();
+    const record = directory.programs.find((item: { slug: string }) => item.slug === slug);
+    const detail = await getProgram({ params: { slug } } as Parameters<typeof getProgram>[0]);
+    const { fields, application } = await detail.json();
+    const terms = fields['Investment Terms'];
+    expect(terms).toBe(field(record, 'Investment Terms'));
+    expect(terms).toMatch(/Up to \$2,000.*one year.*24 months.*MVP.*beyond the trial/);
+    expect(fields['Official URL']).toBe('https://cloud.google.com/startup/benefits');
+    expect(fields['Application Timing Notes']).toContain('18-character');
+    expect(application).toEqual(record.application);
+    expect(application).toMatchObject({
+      url: 'https://cloud.google.com/startup/apply',
+      faqUrl: 'https://cloud.google.com/startup/faq',
+      label: expect.stringContaining('sign-in required'),
+    });
+    const path = `/funding/${slug}`;
+    const route = PUBLIC_ROUTES.find((entry) => entry.path === path);
+    expect(route?.description).toBe(terms);
+    for (const url of [fields['Official URL'], application.url, application.faqUrl]) {
+      expect(route?.markdown).toContain(`](${url})`);
+    }
+    expect(SEARCH_INDEX.find((entry) => entry.url === path)?.title).toBe(application.title);
   });
 
   it('imports the complete program set with unique, routable slugs', () => {

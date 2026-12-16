@@ -10,6 +10,12 @@ export interface FundingProgram {
   id: string;
   slug: string;
   name: string;
+  application?: {
+    title: string;
+    url: string;
+    label: string;
+    faqUrl: string;
+  };
   fields: Record<string, string | number | boolean | string[] | null>;
 }
 

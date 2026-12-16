@@ -39,6 +39,8 @@ const priority = display(field(program, 'Priority'));
 const fit = display(field(program, 'Fit for Current Stage'));
 const recommendation = display(field(program, 'Recommendation'));
 const officialUrl = display(field(program, 'Official URL'));
+const { application } = program;
+const summary = application && display(field(program, 'Investment Terms'));
 const evidence = display(field(program, 'Evidence Quality'));
 const websiteStatus = display(field(program, 'Website Status'));
 const memberViews = FUNDING_VIEWS.filter((view) => view.slugs.includes(program.slug));
@@ -55,8 +57,8 @@ const groups = FUNDING_FIELD_GROUPS.map((group) => ({
 ---
 
 <Layout
-  title={`${program.name} — SaaS Maker funding directory`}
-  description={`${program.name} (${organization ?? 'organization unresolved'}) — ${category ?? 'program'} assessed ${priority ?? 'ungraded'} for this portfolio. Part of the SaaS Maker funding directory.`}
+  title={application?.title ?? `${program.name} — SaaS Maker funding directory`}
+  description={summary ?? `${program.name} (${organization ?? 'organization unresolved'}) — ${category ?? 'program'} assessed ${priority ?? 'ungraded'} for this portfolio. Part of the SaaS Maker funding directory.`}
 >
   <div class="workshop-world interior-world funding-world">
     <Nav />
@@ -71,6 +73,7 @@ const groups = FUNDING_FIELD_GROUPS.map((group) => ({
         <div class="funding-head-main">
           <p class="funding-kicker">{category ?? 'Program'}{organization ? ` · ${organization}` : ''}</p>
           <h1>{program.name}</h1>
+          {summary && <p class="funding-summary">{summary}</p>}
           <ul class="funding-chips">
             {priority && <li class="fd-chip fd-chip--priority">{priority}</li>}
             {fit && <li class="fd-chip">{fit}</li>}
@@ -80,8 +83,14 @@ const groups = FUNDING_FIELD_GROUPS.map((group) => ({
         <div class="funding-head-side">
           {officialUrl && (
             <a href={officialUrl} target="_blank" rel="noopener noreferrer" class="funding-cta">
-              Official site <span aria-hidden="true">↗</span>
+              {application ? 'Check eligibility' : 'Official site'} <span aria-hidden="true">↗</span>
             </a>
+          )}
+          {application && (
+            <div class="funding-evidence funding-links">
+              <a href={application.url} target="_blank" rel="noopener noreferrer">{application.label} ↗</a>
+              <a href={application.faqUrl} target="_blank" rel="noopener noreferrer">Application FAQ ↗</a>
+            </div>
           )}
           <p class="funding-evidence">
             Evidence: {evidence ?? 'ungraded'}
@@ -194,6 +203,21 @@ const groups = FUNDING_FIELD_GROUPS.map((group) => ({
     letter-spacing: -0.04em;
     line-height: 1;
     text-wrap: balance;
+  }
+
+  .funding-summary {
+    max-width: 58ch;
+    margin-top: 1rem;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+
+  .funding-links a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    text-decoration: underline;
+    text-underline-offset: .2em;
   }
 
   .funding-chips {

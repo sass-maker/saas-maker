@@ -81,10 +81,19 @@ const funding: PublicRoute[] = FUNDING_PROGRAMS.map((program) => ({
   id: `funding-${program.slug}`,
   path: `/funding/${program.slug}`,
   kind: 'profile',
-  description: `${program.name} (${value(field(program, 'Organization')) ?? 'organization unresolved'}) — ${value(field(program, 'Category')) ?? 'program'} assessed ${value(field(program, 'Priority')) ?? 'ungraded'} for this portfolio. Part of the SaaS Maker funding directory.`,
+  description:
+    (program.application && value(field(program, 'Investment Terms'))) ??
+    `${program.name} (${value(field(program, 'Organization')) ?? 'organization unresolved'}) — ${value(field(program, 'Category')) ?? 'program'} assessed ${value(field(program, 'Priority')) ?? 'ungraded'} for this portfolio. Part of the SaaS Maker funding directory.`,
   markdown: [
     `# ${program.name}`,
     '',
+    ...(program.application
+      ? section('Eligibility and application', [
+          bullet(`[Check eligibility](${field(program, 'Official URL')})`),
+          bullet(`[${program.application.label}](${program.application.url})`),
+          bullet(`[Application FAQ](${program.application.faqUrl})`),
+        ])
+      : []),
     ...FUNDING_FIELD_GROUPS.flatMap((group) =>
       section(
         group.title,
