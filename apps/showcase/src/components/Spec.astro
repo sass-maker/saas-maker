@@ -5,7 +5,7 @@ import { feedbackPackage, hostedFeedback, installFeedback } from '../data/feedba
 <section class="studio-package" id="package" aria-labelledby="package-title">
   <div class="package-copy">
     <p class="studio-kicker">React widget · npm {feedbackPackage.version}</p>
-    <h2 id="package-title">@saas-maker/feedback</h2>
+    <h2 id="package-title">@saas-maker/<wbr />feedback</h2>
     <p>{feedbackPackage.destination}</p>
   </div>
   <div class="package-action">
@@ -53,19 +53,13 @@ import { feedbackPackage, hostedFeedback, installFeedback } from '../data/feedba
     grid-template-columns: minmax(0, 1fr);
   }
   .package-action summary {
-    display: list-item;
     min-height: 44px;
-    padding-block: .625rem;
     cursor: pointer;
-    font-weight: 600;
-  }
-  .package-action summary::marker {
-    color: var(--copper-hi);
   }
   .package-action details p {
     color: var(--ink-muted);
     font-size: .9375rem;
-    margin-bottom: 1rem;
+    margin-block: 1rem;
   }
   .package-action code {
     display: block;
