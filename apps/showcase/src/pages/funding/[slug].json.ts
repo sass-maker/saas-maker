@@ -23,6 +23,7 @@ export const GET: APIRoute = ({ params }) => {
         slug: program.slug,
         name: program.name,
         fields: named,
+        application: program.application,
         html: `/funding/${program.slug}`,
       },
       null,
