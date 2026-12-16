@@ -2928,7 +2928,7 @@ button {
 }
 
 /* Copper primary actions; light neutral secondary actions. */
-.workshop-world .package-action a, .tool-cta, .funding-cta,
+.workshop-world .package-action summary, .tool-cta, .funding-cta,
 #unsubscribe-button {
   padding: 0.75rem 1rem;
   border: 1px solid var(--copper);
@@ -2938,7 +2938,7 @@ button {
   font-weight: 600;
 }
 
-.workshop-world .package-action a:is(:hover, :focus-visible),
+.workshop-world .package-action summary:is(:hover, :focus-visible),
 .tool-cta:is(:hover, :focus-visible), .funding-cta:is(:hover, :focus-visible),
 #unsubscribe-button:hover {
   background: var(--copper-hi);

@@ -1,4 +1,6 @@
 import { buildSubmissionKit, submissionBrief } from '../../../../scripts/submission-kits.mjs';
+import { feedbackPackage, hostedFeedback, installFeedback } from './feedbackPackage';
+import { PACKAGE_URL } from './links';
 import { PUBLIC_ROUTE_DETAILS } from './publicRouteDetails';
 import publicCatalog from '../../../../catalog/generated/public.json';
 import tokenWorld from './tokenWorld.json';
@@ -180,7 +182,21 @@ function homeMarkdown(): string {
     '',
     '## Public package',
     '',
-    '@saas-maker/feedback is a React widget for bugs, feature requests, screenshots, and page-specific feedback.',
+    feedbackPackage.destination,
+    '',
+    '```sh',
+    installFeedback,
+    '```',
+    '',
+    feedbackPackage.instructions,
+    '',
+    '```tsx',
+    feedbackPackage.example,
+    '```',
+    '',
+    hostedFeedback,
+    '',
+    `- npm package: ${PACKAGE_URL}`,
     '',
     `- Package overview: ${SITE_URL}/#package`,
     '',

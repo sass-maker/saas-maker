@@ -1,5 +1,6 @@
 import publicCatalog from '../../../../../catalog/generated/public.json';
 import tokenWorld from '../../data/tokenWorld.json';
+import { feedbackPackage } from '../../data/feedbackPackage';
 import { PACKAGE_URL } from '../../data/links';
 import { TOOLING_CAPABILITIES } from '../../data/tooling';
 import { STUDIO_PROFILE } from '../../data/studio';
@@ -30,7 +31,7 @@ export function GET() {
           id: 'feedback-package',
           url: PACKAGE_URL,
           kind: 'documentation',
-          description: 'Published feedback package and hosted submission service',
+          description: `React widget on npm ${feedbackPackage.version}. ${feedbackPackage.destination}`,
         },
       ],
       tooling: {

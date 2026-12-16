@@ -1,33 +1,33 @@
 ---
-import { PACKAGE_HOST } from '../data/links';
-
-const INSTALL = 'pnpm add @saas-maker/feedback';
+import { PACKAGE_URL } from '../data/links';
+import { feedbackPackage, hostedFeedback, installFeedback } from '../data/feedbackPackage';
 ---
 <section class="studio-package" id="package" aria-labelledby="package-title">
   <div class="package-copy">
-    <p class="studio-kicker">Open-source package</p>
-    <h2 id="package-title">@saas-maker/feedback</h2>
-    <p>
-      A small React widget for bugs, feature requests, screenshots, and
-      page-specific feedback. Use the hosted SaaS Maker service or keep
-      submission and storage inside your application.
-    </p>
+    <p class="studio-kicker">React widget · npm {feedbackPackage.version}</p>
+    <h2 id="package-title">@saas-maker/<wbr />feedback</h2>
+    <p>{feedbackPackage.destination}</p>
   </div>
   <div class="package-action">
-    <p>Install it in one line</p>
-    <code>{INSTALL}</code>
-    <a href={`https://${PACKAGE_HOST}`} target="_blank" rel="noopener noreferrer" data-app-health-event="feedback_docs_opened" data-app-health-destination="feedback_docs">
-      Read the package docs ↗
+    <p>Install for React 18 or 19</p>
+    <code>{installFeedback}</code>
+    <details>
+      <summary>Try a local callback</summary>
+      <p>{feedbackPackage.instructions}</p>
+      <pre><code>{feedbackPackage.example}</code></pre>
+    </details>
+    <a href={PACKAGE_URL} target="_blank" rel="noopener noreferrer" data-app-health-event="feedback_docs_opened" data-app-health-destination="feedback_docs">
+      View package on npm ↗
     </a>
   </div>
   <div class="feedback-preview" aria-labelledby="feedback-preview-title">
     <div class="feedback-preview-head">
       <div>
         <p class="studio-kicker">Example workspace · illustrative data</p>
-        <h3 id="feedback-preview-title">A place to sort product feedback.</h3>
-        <p>When your widget is connected, submissions land in an inbox where you can track their type and status.</p>
+        <h3 id="feedback-preview-title">The hosted feedback inbox.</h3>
+        <p>{hostedFeedback}</p>
       </div>
-      <a href="https://app.sassmaker.com/login?returnTo=feedback">Set up your product ↗</a>
+      <a href="https://app.sassmaker.com/login?returnTo=feedback">Sign in to the inbox ↗</a>
     </div>
     <ul class="feedback-preview-list" aria-label="Example feedback items">
       <li>
@@ -46,3 +46,24 @@ const INSTALL = 'pnpm add @saas-maker/feedback';
     <p class="feedback-preview-note">These rows are examples, not live submissions or customer activity.</p>
   </div>
 </section>
+
+<style>
+  .package-action {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .package-action summary {
+    min-height: 44px;
+    cursor: pointer;
+  }
+  .package-action details p {
+    color: var(--ink-muted);
+    font-size: .9375rem;
+    margin-block: 1rem;
+  }
+  .package-action code {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+</style>
