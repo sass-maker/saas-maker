@@ -53,6 +53,10 @@ it('exposes the pilot terms and the Anime List replay through existing public su
   const proof = [...evidence.matchAll(/\]\((https:\/\/github.com\/[^)]+)\)/g)];
   expect(proof).toHaveLength(2);
   for (const [, url] of proof) expect(pilot).toContain(url);
+  const candidate = evidence.match(/^\| Candidate `([a-f0-9]{40})`/m)?.[1];
+  expect(candidate).toBeDefined();
+  expect(evidence).toContain(`git fetch --no-tags origin ${candidate}`);
+  expect(evidence).toContain(`/blob/${candidate}/src/pagesMiddleware.test.ts`);
   const resultsTable = [...evidence.matchAll(/^\| (?:Base|Candidate) `[^`]+` \| (\d+) \| (\d+)/gm)];
   expect(resultsTable).toHaveLength(2);
   for (const [, passed, failed] of resultsTable) {

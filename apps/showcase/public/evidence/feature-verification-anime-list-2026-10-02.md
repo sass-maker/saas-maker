@@ -11,7 +11,7 @@ this verification.
 ## Result
 
 The same 17 repository-owned middleware tests were run against exact source
-blobs from the base and candidate of [Anime List PR #116](https://github.com/Significant-Hobbies/anime-list/pull/116).
+blobs from the base and first commit of [Anime List PR #116](https://github.com/Significant-Hobbies/anime-list/pull/116).
 
 | Source | Passed | Failed | Test-process exit |
 | --- | ---: | ---: | ---: |
@@ -43,8 +43,10 @@ security findings. Ten valid-route and static-asset checks already passed.
 
 ## How the result was obtained
 
-1. Fetch the public PR head without changing a working branch:
-   `git fetch --no-tags origin refs/pull/116/head`.
+1. In the Anime List repository, fetch the first commit of PR #116 with
+   `git fetch --no-tags origin 3b209f8dcfbc63b2f71e3d9b5d3e2b7bac74b725`.
+   This is the tested candidate. Its parent is the base shown above.
+   The PR head later advanced to `cd5ed812700d711e445a57ce752d21ac47c739e2`.
 2. Read the test at the exact candidate revision:
    [pagesMiddleware.test.ts](https://github.com/Significant-Hobbies/anime-list/blob/3b209f8dcfbc63b2f71e3d9b5d3e2b7bac74b725/src/pagesMiddleware.test.ts).
 3. Extract the middleware, its two local helpers, the public-surface data and
