@@ -17,6 +17,18 @@ export interface AppHealthNavigationClick {
   download: boolean;
 }
 
+// Summary clicks precede the native toggle. Count only a completed user open.
+export function trackSampleOpen(
+  event: Pick<Event, 'isTrusted' | 'defaultPrevented'>,
+  details: Pick<HTMLDetailsElement, 'open'>,
+  track: () => void
+) {
+  if (!event.isTrusted || details.open) return;
+  setTimeout(() => {
+    if (!event.defaultPrevented && details.open) track();
+  }, 0);
+}
+
 export function shouldInterceptAppHealthNavigationClick(click: AppHealthNavigationClick) {
   return (
     click.isAnchor &&

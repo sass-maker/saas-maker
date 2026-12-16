@@ -1,4 +1,7 @@
 ---
+const sample = '/evidence/feature-verification-anime-list-2026-10-02.md';
+const repair = 'https://github.com/Significant-Hobbies/anime-list/pull/116';
+const checks = 'https://github.com/Significant-Hobbies/anime-list/blob/3b209f8dcfbc63b2f71e3d9b5d3e2b7bac74b725/src/pagesMiddleware.test.ts';
 const { contained = false } = Astro.props;
 const pilotSubject = '$500 feature verification pilot';
 const pilotBody = [
@@ -22,9 +25,29 @@ const pilotEmail = `mailto:team@sassmaker.com?subject=${encodeURIComponent(pilot
       limits. Sarthak handles scope and payment. The pilot costs $500 USD,
       with $250 to start and $250 on delivery. You get the report within three
       working days after we agree on the scope and runnable setup. Fixes are
-      separately scoped. <a data-app-health-event="pilot_sample_opened" href="/evidence/feature-verification-anime-list-2026-10-02.md">Read a sample report</a>.
-      To start, email a short description without code, credentials or customer data.
+      separately scoped. To start, email a short description without code,
+      credentials or customer data.
     </p>
+    <details class="pilot-sample">
+      <summary data-app-health-event="pilot_sample_opened">Read a sample report</summary>
+      <h3>Anime List · Invalid links</h3>
+      <p>
+        <strong>10/17 checks passed before the repair, 17/17 after.</strong>
+        Three missing pages returned a 200 success status.
+        After the fix, each returned a 404 with instructions for search
+        engines to skip indexing the page.
+      </p>
+      <p>
+        Codex replayed an existing fix in our own app using local middleware
+        tests. This was a demo. The tests simulated the hosting service and
+        did not check a browser, a live deployment or search rankings.
+      </p>
+      <div class="sample-links">
+        <a href={repair}>View the repair</a>
+        <a href={checks}>Inspect the tests</a>
+        <a href={sample}>Full report (Markdown)</a>
+      </div>
+    </details>
   </div>
 
   <a
@@ -42,7 +65,39 @@ const pilotEmail = `mailto:team@sassmaker.com?subject=${encodeURIComponent(pilot
   #commission-title {
     scroll-margin-top: 4rem;
   }
-  .studio-commission p a {
+  .pilot-sample {
+    max-width: 56ch;
+    margin-top: .75rem;
+  }
+  .pilot-sample summary {
+    cursor: pointer;
+    padding-block: .75rem;
+    font-weight: 600;
+  }
+  .pilot-sample summary::marker {
+    color: var(--copper-hi);
+  }
+  .pilot-sample h3 {
+    margin-block: .5rem;
+    font-size: 1.25rem;
+    letter-spacing: -.02em;
+  }
+  .pilot-sample p {
+    color: var(--ink-muted);
+    margin-bottom: .75rem;
+  }
+  .pilot-sample strong {
+    color: var(--ink);
+  }
+  .sample-links {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 1.25rem;
+  }
+  .sample-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     text-decoration: underline;
     text-underline-offset: .18em;
   }
@@ -67,7 +122,7 @@ const pilotEmail = `mailto:team@sassmaker.com?subject=${encodeURIComponent(pilot
     line-height: 1.3;
     letter-spacing: -.02em;
   }
-  .studio-commission.contained > div > p:last-child {
+  .studio-commission.contained > div > p:last-of-type {
     margin-top: .75rem;
     color: inherit;
     font-size: .875rem;

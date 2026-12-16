@@ -44,4 +44,18 @@ it('exposes the pilot terms and the Anime List replay through existing public su
   );
   expect(evidence).toContain('replay of an existing repair');
   expect(evidence).toContain('not a customer engagement');
+
+  const pilot = await readFile(
+    new URL('../../apps/showcase/src/components/Commission.astro', import.meta.url),
+    'utf8'
+  );
+  expect(pilot).toContain(samplePath);
+  const proof = [...evidence.matchAll(/\]\((https:\/\/github.com\/[^)]+)\)/g)];
+  expect(proof).toHaveLength(2);
+  for (const [, url] of proof) expect(pilot).toContain(url);
+  const resultsTable = [...evidence.matchAll(/^\| (?:Base|Candidate) `[^`]+` \| (\d+) \| (\d+)/gm)];
+  expect(resultsTable).toHaveLength(2);
+  for (const [, passed, failed] of resultsTable) {
+    expect(pilot).toContain(`${passed}/${Number(passed) + Number(failed)}`);
+  }
 });

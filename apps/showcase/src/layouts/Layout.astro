@@ -171,6 +171,7 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
       import {
         appHealthEventProperties,
         handoffAppHealthNavigation,
+        trackSampleOpen,
         shouldInterceptAppHealthNavigationClick,
         type AppHealthNavigationTracker,
       } from '../data/app-health-attribution';
@@ -186,7 +187,7 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
         const name = link?.getAttribute('data-app-health-event');
         const appHealth = (window as Window & { appHealth?: AppHealthTracker }).appHealth;
         if (!name || !appHealth || typeof appHealth.track !== 'function') return;
-        appHealth.track(
+        const track = () => appHealth.track(
           name,
           appHealthEventProperties(
             window.location.search,
@@ -195,6 +196,12 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
           ),
         );
 
+        if (name === 'pilot_sample_opened') {
+          const details = link?.closest('details');
+          if (details) trackSampleOpen(event, details, track);
+          return;
+        }
+        track();
         if (!link || !shouldInterceptAppHealthNavigationClick({
           isAnchor: link instanceof HTMLAnchorElement,
           protocol: link instanceof HTMLAnchorElement ? link.protocol : '',
