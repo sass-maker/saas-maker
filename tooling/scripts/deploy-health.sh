@@ -63,7 +63,30 @@ if [[ "$CHECK_STANDARDS" == true || "$CHECK_GITHUB" == true || "$CHECK_CLOUDFLAR
     echo "FAIL jq is required to validate the Fleet operations catalog" >&2
     exit 1
   fi
-  if [[ ! -r "$TARGETS_FILE" ]] || ! jq -e 'type == "object" and (.projects | type == "array")' "$TARGETS_FILE" >/dev/null; then
+  if [[ ! -r "$TARGETS_FILE" ]] || ! jq -es '
+    def optional_text: . == null or type == "string";
+    def nonempty_text: type == "string" and length > 0;
+    def lifecycle_status: .lifecycle | if type == "object" then .status else . end;
+    def deployment_target:
+      type == "object"
+      and (.id | optional_text)
+      and (.kind | nonempty_text)
+      and (.name | nonempty_text)
+      and (.sourcePath | optional_text);
+    def project:
+      type == "object"
+      and (.id | nonempty_text)
+      and ([.repo, .sourcePath, .status, .tier, .deployKind, .cfProject, lifecycle_status] | all(optional_text))
+      and (.deployTargets == null or (.deployTargets | type == "array" and all(.[]; deployment_target)))
+      and (
+        .status != "live" or lifecycle_status == "inactive"
+        or .tier == "out-of-fleet" or .tier == "non-product"
+        or (.deployKind != "pages" and .deployKind != "worker")
+        or ((.deployTargets // []) | length > 0)
+        or (.cfProject | nonempty_text)
+      );
+    length == 1 and (.[0] | type == "object" and (.projects | type == "array" and all(.[]; project)))
+  ' "$TARGETS_FILE" >/dev/null; then
     echo "FAIL Fleet operations catalog is missing or invalid at ${TARGETS_FILE:-the selected owner}; run pnpm catalog:sync-operations or use --targets" >&2
     exit 1
   fi
@@ -741,7 +764,7 @@ check_cloudflare_targets() {
           | select(
               .status == "live"
               and (
-                .lifecycle.status == "inactive"
+                (.lifecycle | if type == "object" then .status else . end) == "inactive"
                 or any($ignored[];
                     .id == $project.id
                     or (.repository != null and .repository == $project.repo)
@@ -754,37 +777,13 @@ check_cloudflare_targets() {
     )
   fi
 
-  while IFS=$'\t' read -r project target_id kind target_name source_path; do
-    local repo_path
-    local head_sha
-
-    head_sha=""
-
-    repo_path="$ROOT/$source_path"
-    if [[ -n "$source_path" ]] &&
-      git -C "$repo_path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      head_sha="$(origin_main_sha "$repo_path" || true)"
-    else
-      record "WARN" "$project/$target_id $kind target has no available source checkout at ${source_path:-<unset>}"
-    fi
-
-    case "$kind" in
-      pages)
-        check_pages_target "$project" "$target_name" "$head_sha"
-        ;;
-      worker)
-        check_worker_target "$project" "$target_name" "$head_sha"
-        ;;
-      *)
-        record "WARN" "$project target $target_id has unknown Cloudflare kind: $kind"
-        ;;
-    esac
-  done < <(
+  local selected_targets
+  if ! selected_targets="$(
     jq -r --argjson ignored "$ignored_projects_json" '.projects[]
       | . as $project
       | select(
           .status == "live"
-          and .lifecycle.status != "inactive"
+          and (.lifecycle | if type == "object" then .status else . end) != "inactive"
           and .tier != "out-of-fleet"
           and .tier != "non-product"
           and (
@@ -819,7 +818,38 @@ check_cloudflare_targets() {
         end
       | @tsv' \
       "$TARGETS_FILE"
-  )
+  )"; then
+    record "FAIL" "Could not select Cloudflare deployment targets from $TARGETS_FILE"
+    return
+  fi
+
+  while IFS=$'\t' read -r project target_id kind target_name source_path; do
+    [[ -n "$project" ]] || continue
+    local repo_path
+    local head_sha
+
+    head_sha=""
+
+    repo_path="$ROOT/$source_path"
+    if [[ -n "$source_path" ]] &&
+      git -C "$repo_path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      head_sha="$(origin_main_sha "$repo_path" || true)"
+    else
+      record "WARN" "$project/$target_id $kind target has no available source checkout at ${source_path:-<unset>}"
+    fi
+
+    case "$kind" in
+      pages)
+        check_pages_target "$project" "$target_name" "$head_sha"
+        ;;
+      worker)
+        check_worker_target "$project" "$target_name" "$head_sha"
+        ;;
+      *)
+        record "WARN" "$project target $target_id has unknown Cloudflare kind: $kind"
+        ;;
+    esac
+  done <<< "$selected_targets"
 
   echo
 }

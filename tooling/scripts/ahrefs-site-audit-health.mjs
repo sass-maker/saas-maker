@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { fleetCatalogPaths } from '../../scripts/catalog-paths.mjs';
+import { fleetCatalogPaths, isMainModule } from '../../scripts/catalog-paths.mjs';
 
 import {
   AHREFS_SITE_AUDIT_ERROR_SCHEMA,
@@ -140,6 +139,6 @@ export async function main(argv = process.argv) {
   return outcome;
 }
 
-if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   await main();
 }

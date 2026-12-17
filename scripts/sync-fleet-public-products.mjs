@@ -8,10 +8,9 @@ import {
 
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 
 import { buildPublicProducts } from './public-products.mjs';
-import { catalogPaths, publicCatalogSource } from './catalog-paths.mjs';
+import { catalogPaths, isMainModule, publicCatalogSource } from './catalog-paths.mjs';
 import { validateFooterArt } from '../packages/fleet-footer/src/artwork.mjs';
 import { validatePublicCollections } from './project-collections.mjs';
 
@@ -380,6 +379,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   await main();
 }

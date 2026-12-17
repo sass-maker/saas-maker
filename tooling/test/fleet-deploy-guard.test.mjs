@@ -14,13 +14,15 @@ const docsSource = 'name: CI\non: [push]\njobs:\n  docs:\n    runs-on: ubuntu-la
 export function exercise(options = {}) {
   const root = mkdtempSync(join(tmpdir(), 'fleet-guard-test-'));
   const fleetRoot = options.symlinkRoot ? join(root, 'physical-fleet-root') : root;
-  const project = join(fleetRoot, 'sample');
-  const repository = options.linkedWorktree ? join(fleetRoot, 'repository') : project;
+  const projectId = options.embedded ? 'saas-maker' : 'sample';
+  const project = join(fleetRoot, projectId);
+  const repository = options.embedded ? fleetRoot : options.linkedWorktree ? join(fleetRoot, 'repository') : project;
   const rootAlias = join(root, 'fleet-root-alias');
   const bin = join(root, 'bin');
   mkdirSync(fleetRoot, { recursive: true });
   mkdirSync(join(repository, '.github/workflows'), { recursive: true });
   mkdirSync(bin);
+  if (options.embedded) mkdirSync(project);
   const git = (...args) => {
     const result = spawnSync('git', args, { cwd: repository, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
@@ -46,10 +48,15 @@ export function exercise(options = {}) {
     writeFileSync(join(repository, ci.path), options.ciSource ?? ciSource);
     writeFileSync(join(repository, docs.path), docsSource);
     if (options.ignoredPackage) writeFileSync(join(repository, '.gitignore'), 'website/package.json\n');
-    if (options.registry) {
+    if (options.embedded) {
+      writeFileSync(join(repository, '.gitignore'), '/bin\n/fixture.json\n/origin.git\n/release\n');
+      writeFileSync(join(project, 'package.json'), readFileSync(join(repository, 'package.json')));
+      writeFileSync(join(project, 'wrangler.json'), readFileSync(join(repository, 'wrangler.json')));
+    }
+    if (options.registry || options.embedded) {
       const config = join(fleetRoot, 'site-health/apps/backend/config');
       mkdirSync(config, { recursive: true });
-      writeFileSync(join(config, 'projects.json'), JSON.stringify({ projects: options.registry }));
+      writeFileSync(join(config, 'projects.json'), JSON.stringify({ projects: options.registry ?? [{ id: projectId, repo: projectId }] }));
     }
     if (options.appHealthOwner) {
       const catalog = join(fleetRoot, 'app-health/local/fleet-owner/catalog');
@@ -117,10 +124,13 @@ process.exit(result.status ?? 1);
           'commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'newer remote main');
         git('push', remote, `${ahead}:refs/heads/main`);
       }
-      checkoutArgs.push('--checkout', options.foreignCheckout ? bin : checkout);
+      const publishing = options.embedded ? join(checkout, projectId) : checkout;
+      checkoutArgs.push('--checkout', options.foreignCheckout ? bin : publishing);
+    } else if (options.embedded) {
+      checkoutArgs.push('--checkout', project);
     }
     const targetArgs = options.target ? ['--target', options.target] : [];
-    return spawnSync('bash', [guard, 'sample', ...checkoutArgs, ...targetArgs, ...(options.force ? ['--force'] : [])], {
+    return spawnSync('bash', [guard, projectId, ...checkoutArgs, ...targetArgs, ...(options.force ? ['--force'] : [])], {
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FLEET_ROOT_OVERRIDE: options.symlinkRoot ? rootAlias : fleetRoot, GUARD_FIXTURE: fixturePath },
       timeout: 10000,
@@ -467,6 +477,17 @@ test('absolute, parent and external symlink package paths stay unknown', () => {
 test('ignored package manifests cannot supply exact-source build evidence', () => {
   rejected({ ciSource: websiteDirectorySource, ignoredPackage: true,
     packages: { website: { build: 'astro build' } } }, /no successful source-backed/);
+});
+
+test('the package guard checks the enclosing Fleet repository for registered embedded SaaS Maker', () => {
+  const result = exercise({ embedded: true });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /PROJECT: saas-maker/);
+  assert.match(result.stdout, /2 push workflows, 1 build\/test definitions/);
+  const linked = exercise({ embedded: true, linkedCheckout: true });
+  assert.equal(linked.status, 0, linked.stdout + linked.stderr);
+  assert.match(linked.stdout, /2 push workflows, 1 build\/test definitions/);
+  rejected({ embedded: true, linkedCheckout: true, dirtyCheckout: true }, /dirty/);
 });
 
 test('linked release checkout at current main preserves every readiness gate', () => {

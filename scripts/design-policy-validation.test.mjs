@@ -1,13 +1,5 @@
 import assert from 'node:assert/strict';
-import {
-  symlinkSync,
-  cpSync,
-  mkdtempSync,
-  readFileSync,
-  mkdirSync,
-  writeFileSync,
-  rmSync,
-} from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -193,12 +185,12 @@ test('worktree generation writes locally, preserves catalog order and checks dri
       ],
     };
     writeFileSync(join(repo, 'catalog/projects.json'), JSON.stringify(source));
-    const run = (...args) =>
-      spawnSync(process.execPath, [join(repo, 'scripts/sync-catalog-systems.mjs'), ...args], {
+    const run = (checkout, ...args) =>
+      spawnSync(process.execPath, [join(checkout, 'scripts/sync-catalog-systems.mjs'), ...args], {
         encoding: 'utf8',
-        cwd: repo,
+        cwd: checkout,
       });
-    const generated = run();
+    const generated = run(repo);
     assert.equal(generated.status, 0, generated.stderr);
     assert.match(generated.stdout, /skipped unavailable sibling manifest/);
     assert.deepEqual(
@@ -209,25 +201,48 @@ test('worktree generation writes locally, preserves catalog order and checks dri
       schemaVersion: 1,
       projects: [{ id: 'z', app: { library: true, version: 'v0.1.19' } }, { id: 'a' }],
     });
-    assert.equal(run('--check').status, 0);
-    // A linked writer must skip even an existing sibling manifest directory.
-    const victim = join(directory, 'another-writer');
-    const sibling = join(victim, 'apps/backend/config');
-    mkdirSync(sibling, { recursive: true });
-    symlinkSync(victim, join(directory, 'site-health'));
-    const protectedOutput = join(sibling, 'footer-surfaces.json');
+    assert.equal(run(repo, '--check').status, 0);
+    const primary = join(directory, 'firm-fleet');
+    const owner = join(primary, 'app-health/local/fleet-owner');
+    mkdirSync(join(owner, 'catalog'), { recursive: true });
+    const ownerSource = join(owner, 'catalog/projects.json');
+    writeFileSync(ownerSource, JSON.stringify(source));
+    mkdirSync(join(owner, 'apps/backend/config'), { recursive: true });
+    const protectedOutput = join(owner, 'apps/backend/config/footer-surfaces.json');
     writeFileSync(protectedOutput, '{"otherWriter":true}');
-    writeFileSync(join(repo, '.git'), 'gitdir: /private/primary/.git/worktrees/writer');
-    const isolatedRun = run();
-    assert.equal(isolatedRun.status, 0);
+    cpSync(repo, join(primary, 'saas-maker'), { recursive: true });
+    rmSync(join(primary, 'saas-maker/catalog/projects.json'));
+
+    const git = (...args) => {
+      const result = spawnSync('git', args, { cwd: primary, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+    };
+    git('init');
+    git('add', 'saas-maker');
+    git(
+      '-c',
+      'user.name=Fixture',
+      '-c',
+      'user.email=fixture@example.invalid',
+      'commit',
+      '-m',
+      'fixture'
+    );
+    const linked = join(directory, 'linked-fleet');
+    git('worktree', 'add', '--detach', linked);
+    const linkedSaaSMaker = join(linked, 'saas-maker');
+
+    const isolatedRun = run(linkedSaaSMaker);
+    assert.equal(isolatedRun.status, 0, isolatedRun.stderr);
     assert.match(isolatedRun.stdout, /skipped sibling manifest from isolated worktree/);
     assert.equal(readFileSync(protectedOutput, 'utf8'), '{"otherWriter":true}');
-    writeFileSync(join(repo, 'tooling/config/ui-adoption.json'), '{}');
-    assert.equal(run('--check').status, 1);
+    const localOutput = join(linkedSaaSMaker, 'tooling/config/ui-adoption.json');
+    writeFileSync(localOutput, '{}');
+    assert.equal(run(linkedSaaSMaker, '--check').status, 1);
     source.projects[0].systems.ui.app.library = 'yes';
-    writeFileSync(join(repo, 'catalog/projects.json'), JSON.stringify(source));
-    assert.match(run().stderr, /Invalid design policy/);
-    assert.equal(readFileSync(join(repo, 'tooling/config/ui-adoption.json'), 'utf8'), '{}');
+    writeFileSync(ownerSource, JSON.stringify(source));
+    assert.match(run(linkedSaaSMaker).stderr, /Invalid design policy/);
+    assert.equal(readFileSync(localOutput, 'utf8'), '{}');
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

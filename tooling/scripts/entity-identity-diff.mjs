@@ -30,9 +30,8 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { catalogPaths } from '../../scripts/catalog-paths.mjs';
+import { catalogPaths, isMainModule } from '../../scripts/catalog-paths.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -532,7 +531,7 @@ function renderMarkdown(report, standard = DEFAULT_DESCRIPTION_STANDARD) {
 
 // Behind the entrypoint guard so the classifier above is importable by tests
 // without the report running as a side effect of the import.
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(error);
     process.exitCode = 1;

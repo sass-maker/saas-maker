@@ -1,23 +1,40 @@
-import { existsSync, realpathSync, lstatSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-// Resolve the primary Fleet workspace even from an isolated SaaS Maker worktree.
-export function primaryFleetRoot(repoRoot) {
-  const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    timeout: 5_000,
-    env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
-  });
-  if (result.status !== 0) return dirname(resolve(repoRoot));
-  const checkout = dirname(result.stdout.trim());
-  // An embedded SaaS Maker directory can resolve the Fleet repository’s .git.
-  return existsSync(join(repoRoot, '.git')) ? dirname(checkout) : checkout;
+function gitLayout(repoRoot) {
+  const result = spawnSync(
+    'git',
+    [
+      'rev-parse',
+      '--path-format=absolute',
+      '--show-toplevel',
+      '--git-common-dir',
+      '--absolute-git-dir',
+    ],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      timeout: 5_000,
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
+    }
+  );
+  if (result.status !== 0) return null;
+  const [checkout, commonDir, gitDir] = result.stdout.trimEnd().split('\n');
+  return { checkout, commonDir, gitDir };
 }
 
-export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) } = {}) {
+// Resolve the primary Fleet workspace even from an isolated SaaS Maker worktree.
+export function primaryFleetRoot(repoRoot, layout = gitLayout(repoRoot)) {
+  if (!layout) return dirname(resolve(repoRoot));
+  const primaryCheckout = dirname(layout.commonDir);
+  return layout.checkout === realpathSync(repoRoot) ? dirname(primaryCheckout) : primaryCheckout;
+}
+
+export function catalogPaths(repoRoot, { fleetRoot } = {}) {
+  const layout = gitLayout(repoRoot);
+  fleetRoot ??= primaryFleetRoot(repoRoot, layout);
   const appHealthRoot = join(fleetRoot, 'app-health/local/fleet-owner');
   const siteHealthRoot = join(fleetRoot, 'site-health');
   const appHealthSource = join(appHealthRoot, 'catalog/projects.json');
@@ -45,7 +62,7 @@ export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) 
   const sourceProvenance = relative(fleetRoot, provenancePath).split(sep).join('/');
   return {
     fleetRoot,
-    isolated: existsSync(join(repoRoot, '.git')) && lstatSync(join(repoRoot, '.git')).isFile(),
+    isolated: layout !== null && layout.gitDir !== layout.commonDir,
     siteHealthRoot,
     source,
     sourceProvenance,
@@ -76,11 +93,14 @@ export function publicCatalogSource(paths, override) {
   return paths.source;
 }
 
-if (
-  process.argv[1] &&
-  existsSync(process.argv[1]) &&
-  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
-) {
+export function isMainModule(moduleUrl) {
+  const entry = process.argv[1];
+  return Boolean(
+    entry && existsSync(entry) && moduleUrl === pathToFileURL(realpathSync(entry)).href
+  );
+}
+
+if (isMainModule(import.meta.url)) {
   const [query, root] = process.argv.slice(2);
   const repoRoot = resolve(import.meta.dirname, '..');
   if (query === '--fleet-root' && !root) {

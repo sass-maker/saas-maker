@@ -284,7 +284,25 @@ test('deploy health validates the App Health operations document with Cloudflare
   const override = join(fleetRoot, 'override.json');
   writeFileSync(override, '{}');
   assert.equal(run('--targets', override).status, 1);
-  writeFileSync(override, '{"projects":[]}');
+  const live = {
+    id: 'worker',
+    status: 'live',
+    deployKind: 'worker',
+    deployTargets: [{ kind: 'worker', name: 'fixture' }],
+  };
+  for (const invalid of [
+    '{"projects":[]}{"projects":[]}',
+    JSON.stringify({ projects: [3, live] }),
+    JSON.stringify({ projects: [{ id: 'malformed', deployTargets: false }, live] }),
+    JSON.stringify({ projects: [{ id: 'malformed', deployTargets: [{ kind: 'worker' }] }, live] }),
+    JSON.stringify({ projects: [{ id: 'malformed', deployKind: 'worker', status: 'live' }, live] }),
+  ]) {
+    writeFileSync(override, invalid);
+    const outcome = run('--targets', override);
+    assert.equal(outcome.status, 1, outcome.stdout + outcome.stderr);
+    assert.match(outcome.stderr, /Fleet operations catalog is missing or invalid/);
+  }
+  writeFileSync(override, JSON.stringify({ projects: [live] }));
   assert.equal(run('--targets', override).status, 0);
   const output = join(appHealth, 'catalog/generated/operations.json');
   mkdirSync(dirname(output));

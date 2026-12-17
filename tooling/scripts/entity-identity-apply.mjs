@@ -147,21 +147,26 @@ function setAliases(lines, block, indent, aliases) {
   const pad = ' '.repeat(indent);
   let line = findKeyLine(lines, block, 'aliases', indent);
   if (line === -1) {
+    if (aliases.length === 0) return false;
     const anchor = findKeyLine(lines, block, 'name', indent);
     if (anchor === -1) throw new Error('no "aliases" key and no "name" to anchor it to');
-    line = valueEndLine(lines, anchor) + 1;
-    lines.splice(line, 0, `${pad}"aliases": [],`);
+    const after = valueEndLine(lines, anchor);
+    const trailing = lines[after].trimEnd().endsWith(',') ? ',' : '';
+    if (!trailing) lines[after] += ',';
+    line = after + 1;
+    lines.splice(line, 0, `${pad}"aliases": []${trailing}`);
   }
   const end = valueEndLine(lines, line);
+  const trailing = lines[end].trimEnd().endsWith(',') ? ',' : '';
   const rendered =
     aliases.length === 0
-      ? [`${pad}"aliases": [],`]
+      ? [`${pad}"aliases": []${trailing}`]
       : [
           `${pad}"aliases": [`,
           ...aliases.map(
             (a, i) => `${pad}  ${JSON.stringify(a)}${i === aliases.length - 1 ? '' : ','}`
           ),
-          `${pad}],`,
+          `${pad}]${trailing}`,
         ];
   const current = lines.slice(line, end + 1);
   if (current.length === rendered.length && current.every((l, i) => l === rendered[i])) return false;
@@ -177,18 +182,15 @@ function setAliases(lines, block, indent, aliases) {
 function setRegistryDescription(lines, block, indent, description) {
   const existing = findKeyLine(lines, block, 'description', indent);
   const pad = ' '.repeat(indent);
-  const rendered = `${pad}"description": ${JSON.stringify(description)},`;
-  if (existing !== -1) {
-    if (lines[existing] === rendered) return false;
-    edits.push({ before: lines[existing], after: rendered });
-    lines[existing] = rendered;
-    return true;
-  }
+  const rendered = `${pad}"description": ${JSON.stringify(description)}`;
+  if (existing !== -1) return setScalar(lines, block, 'description', indent, description);
   const aliases = findKeyLine(lines, block, 'aliases', indent);
   if (aliases === -1) throw new Error('no "aliases" key to anchor description to');
   const after = valueEndLine(lines, aliases);
-  edits.push({ before: '(absent)', after: rendered });
-  lines.splice(after + 1, 0, rendered);
+  const trailing = lines[after].trimEnd().endsWith(',') ? ',' : '';
+  if (!trailing) lines[after] += ',';
+  edits.push({ before: '(absent)', after: `${rendered}${trailing}` });
+  lines.splice(after + 1, 0, `${rendered}${trailing}`);
   return true;
 }
 
@@ -359,6 +361,7 @@ if (showDiff) {
 }
 
 if (changed === 0) {
+  if (!checkOnly && !showDiff) await saveCatalog(catalogPath, reparsed, sourceRaw);
   console.log('entity-identity-apply: catalog already matches the decision record.');
   process.exit(0);
 }
@@ -368,6 +371,8 @@ if (checkOnly) {
   for (const edit of edits) console.error(`  - ${edit.before.trim()}\n  + ${edit.after.trim()}`);
   process.exit(1);
 }
+
+if (showDiff) process.exit(0);
 
 await saveCatalog(catalogPath, reparsed, sourceRaw);
 console.log(`entity-identity-apply: applied ${changed} field change(s) to ${catalogPath}`);

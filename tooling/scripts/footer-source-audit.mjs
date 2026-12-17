@@ -2,8 +2,8 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { fleetCatalogPaths, primaryFleetRoot } from '../../scripts/catalog-paths.mjs';
+import { fileURLToPath } from 'node:url';
+import { fleetCatalogPaths, isMainModule, primaryFleetRoot } from '../../scripts/catalog-paths.mjs';
 
 const TOOLING_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(TOOLING_ROOT, '..');
@@ -453,6 +453,6 @@ function renderText(report, compact) {
   return lines.join('\n');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   await main();
 }

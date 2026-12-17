@@ -37,8 +37,7 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { catalogPaths } from '../../scripts/catalog-paths.mjs';
+import { catalogPaths, isMainModule } from '../../scripts/catalog-paths.mjs';
 
 import {
   apiAiName,
@@ -286,6 +285,6 @@ async function main() {
   process.exit(drifted.length || pricingDrifted.length ? 1 : 0);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   await main();
 }
