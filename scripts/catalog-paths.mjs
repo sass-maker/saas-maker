@@ -1,6 +1,7 @@
 import { existsSync, realpathSync, lstatSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // Resolve the primary Fleet workspace even from an isolated SaaS Maker worktree.
 export function primaryFleetRoot(repoRoot) {
@@ -28,13 +29,46 @@ export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) 
   const source = sources[0] ?? siteHealthSource;
   const ownerRoot = source === appHealthSource ? appHealthRoot : siteHealthRoot;
   const catalogRoot = dirname(source);
+  const ownerConfig = join(ownerRoot, 'apps/backend/config');
+  const operations = join(catalogRoot, 'generated/operations.json');
+  const compatibility = join(ownerConfig, 'projects.json');
+  const sourceProvenance = relative(fleetRoot, source).split(sep).join('/');
   return {
     fleetRoot,
     isolated: existsSync(join(repoRoot, '.git')) && lstatSync(join(repoRoot, '.git')).isFile(),
     siteHealthRoot,
     source,
-    operations: join(catalogRoot, 'generated/operations.json'),
+    sourceProvenance,
+    ownerConfig,
+    operations,
+    operationsInput:
+      source === appHealthSource || existsSync(operations) ? operations : compatibility,
     repositoryTable: join(catalogRoot, 'generated/repository-classifications.md'),
-    compatibility: join(ownerRoot, 'apps/backend/config/projects.json'),
+    compatibility,
   };
+}
+
+export function publicCatalogSource(paths, override) {
+  if (override === undefined) return paths.source;
+  const input = resolve(override);
+  if (!existsSync(paths.source)) return input;
+  if (!existsSync(input) || realpathSync(input) !== realpathSync(paths.source)) {
+    throw new Error(
+      'FLEET_PUBLIC_PRODUCTS_PATH must reference the canonical portfolio catalog when one exists.'
+    );
+  }
+  return paths.source;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const [query, root] = process.argv.slice(2);
+  const repoRoot = resolve(import.meta.dirname, '..');
+  if (query === '--fleet-root' && !root) {
+    console.log(primaryFleetRoot(repoRoot));
+  } else if (query === '--operations' && root) {
+    const fleetRoot = resolve(root);
+    console.log(catalogPaths(join(fleetRoot, 'saas-maker'), { fleetRoot }).operationsInput);
+  } else {
+    throw new Error('Usage: catalog-paths.mjs --fleet-root | --operations <fleet-root>');
+  }
 }

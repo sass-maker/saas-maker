@@ -4,7 +4,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { validateFeedbackApplicability } from './capture-policy-validation.mjs';
 import { validateDesignPolicies } from './design-policy-validation.mjs';
 import { appHealthMonitoringManifests } from './app-health-monitoring-policy.mjs';
@@ -15,7 +15,7 @@ import { catalogPaths } from './catalog-paths.mjs';
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 const paths = catalogPaths(repoRoot);
 const catalogPath = paths.source;
-const ownerConfig = relative(paths.fleetRoot, dirname(paths.compatibility));
+const ownerConfig = relative(paths.fleetRoot, paths.ownerConfig);
 const check = process.argv.includes('--check');
 
 const source = JSON.parse(readFileSync(catalogPath, 'utf8'));
@@ -321,10 +321,7 @@ outputs.set(
 }
 
 {
-  const monitoring = appHealthMonitoringManifests(
-    source,
-    relative(paths.fleetRoot, catalogPath).split(sep).join('/')
-  );
+  const monitoring = appHealthMonitoringManifests(source, paths.sourceProvenance);
   outputs.set('app-health/apps/probe/journeys.json', monitoring.probes);
   outputs.set('app-health/.fleet-local/monitoring-policy.json', monitoring.coverage);
 }

@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { compatibilityCatalog } from './catalog-schema.mjs';
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
@@ -51,7 +52,7 @@ const markdown = [
   '',
   review.scope,
   '',
-  'Generated from Site Health catalog/projects.json. Do not edit this table. Linked rows inherit project decisions. Classification alone does not establish shareability, deployment readiness, or active Fleet membership.',
+  `Generated from \`${paths.sourceProvenance}\`. Do not edit this table. Linked rows inherit project decisions. Classification alone does not establish shareability, deployment readiness, or active Fleet membership.`,
   '',
   '| Category | Repository rows |',
   '| --- | ---: |',
@@ -84,5 +85,8 @@ const path = paths.repositoryTable;
 if (process.argv.includes('--check')) {
   if (readFileSync(path, 'utf8') !== markdown)
     throw new Error('Generated repository table is stale');
-} else writeFileSync(path, markdown);
+} else {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, markdown);
+}
 console.log(JSON.stringify({ repositories: rows.length, counts }));

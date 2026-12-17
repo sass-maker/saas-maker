@@ -51,6 +51,14 @@ export function exercise(options = {}) {
       mkdirSync(config, { recursive: true });
       writeFileSync(join(config, 'projects.json'), JSON.stringify({ projects: options.registry }));
     }
+    if (options.appHealthOwner) {
+      const catalog = join(fleetRoot, 'app-health/local/fleet-owner/catalog');
+      mkdirSync(join(catalog, 'generated'), { recursive: true });
+      writeFileSync(join(catalog, 'projects.json'), '{}');
+      if (options.appHealthRegistry) {
+        writeFileSync(join(catalog, 'generated/operations.json'), JSON.stringify({ projects: options.appHealthRegistry }));
+      }
+    }
     git('init', '-b', options.linkedWorktree ? 'fixture-source' : 'main');
     git('add', '.');
     git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-m', 'synthetic fixture');
@@ -169,6 +177,19 @@ test('an explicit catalog target selects the Worker even with an unrelated Wrang
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /CF target\s+✓ sample-production-api \(worker, catalog target api\)/);
   assert.doesNotMatch(result.stdout, /synthetic-target|sample-landing/);
+});
+
+test('an App Health-only workspace selects the target from the owner’s generated view', () => {
+  const result = exercise({ appHealthOwner: true, appHealthRegistry: [deploymentTargets], target: 'api' });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /CF target\s+✓ sample-production-api \(worker, catalog target api\)/);
+});
+
+test('a missing App Health operations view never falls back to a stale Site Health target', () => {
+  rejected(
+    { appHealthOwner: true, registry: [deploymentTargets], target: 'api' },
+    /CF target\s+✗ could not resolve one live catalog target 'api' for sample/,
+  );
 });
 
 test('an unresolved explicit target cannot fall back to an available Wrangler name', () => {

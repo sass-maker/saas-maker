@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +36,21 @@ function manifest(surfaces) {
 
 const paired = '<script src="https://sassmaker.com/project-strip.js"></script>\n'
   + '<script src="/ai-chat-footer.js"></script>\n';
+
+test('the Fleet command reads the App Health footer policy in an App Health-only workspace', () => {
+  const owner = 'app-health/local/fleet-owner';
+  const root = fixture({
+    [`${owner}/catalog/projects.json`]: '{}',
+    [`${owner}/apps/backend/config/footer-surfaces.json`]: JSON.stringify(manifest([
+      { id: 'product', kind: 'visual', state: 'required', files: ['product/layout.astro'] },
+    ])),
+    'product/layout.astro': paired,
+  });
+  const audit = fileURLToPath(new URL('../scripts/footer-source-audit.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [audit, '--owner-manifest', '--fleet-root', root, '--check'], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /1\/1 visual identities source-ready/);
+});
 
 test('inspectFooterSource recognizes hosted and same-origin loader names', () => {
   assert.deepEqual(inspectFooterSource(paired), {

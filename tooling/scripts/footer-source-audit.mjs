@@ -3,8 +3,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { catalogPaths, primaryFleetRoot } from '../../scripts/catalog-paths.mjs';
 
 const TOOLING_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = resolve(TOOLING_ROOT, '..');
 const DEFAULT_FLEET_ROOT = resolve(TOOLING_ROOT, '..', '..');
 
 const ENTRY_FIELDS = new Set(['allows', 'files', 'id', 'kind', 'reason', 'recordedAt', 'state']);
@@ -361,6 +363,7 @@ const HELP = `Fleet footer source audit
 
 Usage:
   footer-source-audit.mjs --manifest <file> [--fleet-root <dir>] [--json] [--check]
+  footer-source-audit.mjs --owner-manifest [--fleet-root <dir>] [--json] [--check]
 
 The caller owns the manifest of expected visual surfaces. This public tool only
 reads those relative source paths and accepts either footer form:
@@ -385,12 +388,21 @@ export async function main(argv = process.argv.slice(2)) {
     process.stdout.write(`${HELP}\n`);
     return null;
   }
-  let options;
+  let fleetRoot;
   let manifest;
   try {
-    options = parseArguments(argv);
-    if (!options['--manifest']) throw new Error('--manifest is required');
-    manifest = loadManifest(resolve(options['--manifest']));
+    const options = parseArguments(argv);
+    const useOwnerManifest = argv.includes('--owner-manifest');
+    if (Boolean(options['--manifest']) === useOwnerManifest) {
+      throw new Error('Pass exactly one of --manifest or --owner-manifest');
+    }
+    fleetRoot = resolve(
+      options['--fleet-root'] ?? (useOwnerManifest ? primaryFleetRoot(REPO_ROOT) : DEFAULT_FLEET_ROOT)
+    );
+    const manifestPath = useOwnerManifest
+      ? join(catalogPaths(REPO_ROOT, { fleetRoot }).ownerConfig, 'footer-surfaces.json')
+      : resolve(options['--manifest']);
+    manifest = loadManifest(manifestPath);
   } catch (error) {
     process.stderr.write(`${error.message}\n${HELP}\n`);
     process.exitCode = 2;
@@ -399,7 +411,7 @@ export async function main(argv = process.argv.slice(2)) {
 
   const report = auditFooterSources({
     manifest,
-    fleetRoot: resolve(options['--fleet-root'] ?? DEFAULT_FLEET_ROOT),
+    fleetRoot,
   });
   if (argv.includes('--json')) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   else process.stdout.write(`${renderText(report, argv.includes('--check'))}\n`);

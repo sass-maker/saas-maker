@@ -247,8 +247,24 @@ test('standalone generation keeps the complete roster in the ignored owner-local
       !readFileSync(join(target, 'apps/probe/journeys.json'), 'utf8').includes('private-tool')
     );
     const publicProbes = readFileSync(join(target, 'apps/probe/journeys.json'), 'utf8');
+    assert.match(JSON.parse(publicProbes).generated_from, /^saas-maker\/catalog\/projects\.json /);
     assert.ok(!publicProbes.includes('Owner-only infrastructure context.'));
     assert.deepEqual(JSON.parse(publicProbes).journeys, [{ project: 'public-tool', ...journey }]);
+
+    const relocated = join(target, 'local/fleet-owner/catalog/projects.json');
+    mkdirSync(join(relocated, '..'), { recursive: true });
+    cpSync(join(repo, 'catalog/projects.json'), relocated);
+    rmSync(join(repo, 'catalog/projects.json'));
+    assert.equal(run().status, 0);
+    assert.equal(run('--check').status, 0);
+    const relocatedProbes = JSON.parse(
+      readFileSync(join(target, 'apps/probe/journeys.json'), 'utf8')
+    );
+    assert.match(
+      relocatedProbes.generated_from,
+      /^app-health\/local\/fleet-owner\/catalog\/projects\.json /
+    );
+    assert.deepEqual(relocatedProbes.journeys, JSON.parse(publicProbes).journeys);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

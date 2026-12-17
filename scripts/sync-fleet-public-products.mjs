@@ -11,14 +11,11 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { buildPublicProducts } from './public-products.mjs';
-import { catalogPaths } from './catalog-paths.mjs';
+import { catalogPaths, publicCatalogSource } from './catalog-paths.mjs';
 import { validateFooterArt } from '../packages/fleet-footer/src/artwork.mjs';
 import { validatePublicCollections } from './project-collections.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '..');
-const fleetCatalog = path.resolve(
-  process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? catalogPaths(repoRoot).source
-);
 const destination = path.join(repoRoot, 'catalog/generated/public.json');
 
 const PUBLIC_FIELDS = new Set([
@@ -357,6 +354,9 @@ async function main() {
     return;
   }
 
+  const paths = catalogPaths(repoRoot);
+  const fleetCatalog = publicCatalogSource(paths, process.env.FLEET_PUBLIC_PRODUCTS_PATH);
+  const provenance = fleetCatalog === paths.source ? paths.sourceProvenance : fleetCatalog;
   const catalog = JSON.parse(await readFile(fleetCatalog, 'utf8'));
   const projection = buildPublicProducts(catalog);
   validateProjection(projection, fleetCatalog);
@@ -369,13 +369,13 @@ async function main() {
       process.exitCode = 1;
     } else {
       console.log(
-        `SaaS Maker public catalog matches Site Health catalog/projects.json (${projection.directory?.length ?? projection.products.length} identities)`
+        `SaaS Maker public catalog matches ${provenance} (${projection.directory?.length ?? projection.products.length} identities)`
       );
     }
   } else {
     await writeFile(destination, rendered);
     console.log(
-      `Synced ${projection.directory?.length ?? projection.products.length} public identities from Site Health catalog/projects.json`
+      `Synced ${projection.directory?.length ?? projection.products.length} public identities from ${provenance}`
     );
   }
 }

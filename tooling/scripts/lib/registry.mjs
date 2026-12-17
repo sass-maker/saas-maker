@@ -10,18 +10,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { visibilityProjects } from '../../lib/visibility-projects.mjs';
+import { catalogPaths } from '../../../scripts/catalog-paths.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// lib → scripts → saas-maker/tooling → fleet root
-const FLEET_ROOT = resolve(__dirname, '../../../..');
-export const REGISTRY_PATH = join(
-  FLEET_ROOT,
-  'site-health/apps/backend/config/agent-surfaces-registry.json'
-);
-export const PROJECTS_PATH = join(
-  FLEET_ROOT,
-  'site-health/apps/backend/config/projects.json'
-);
+const REPO_ROOT = resolve(__dirname, '../../..');
 
 /**
  * Load and parse the agent-surfaces registry.
@@ -33,10 +25,12 @@ export const PROJECTS_PATH = join(
  * @param {string} [projectsPath]
  * @returns {{ version: number, products: any[] }}
  */
-export function loadRegistry(
-  registryPath = REGISTRY_PATH,
-  projectsPath = PROJECTS_PATH
-) {
+export function loadRegistry(registryPath, projectsPath, { fleetRoot } = {}) {
+  if (!registryPath || !projectsPath) {
+    const paths = catalogPaths(REPO_ROOT, { fleetRoot });
+    registryPath ??= join(paths.ownerConfig, 'agent-surfaces-registry.json');
+    projectsPath ??= paths.operationsInput;
+  }
   if (!existsSync(projectsPath)) {
     throw new Error(`Missing canonical project catalog at ${projectsPath}`);
   }

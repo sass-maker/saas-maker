@@ -3,6 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { catalogPaths } from '../../scripts/catalog-paths.mjs';
 
 import {
   AHREFS_SITE_AUDIT_ERROR_SCHEMA,
@@ -19,21 +20,20 @@ import {
 } from '../lib/local-site-audit.mjs';
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, '..');
-const FLEET_ROOT = resolve(REPOSITORY_ROOT, '../..');
-export const DEFAULT_BRANDS_PATH = resolve(
-  FLEET_ROOT,
-  'site-health/apps/backend/config/root-brands.json',
-);
+export function defaultBrandsPath({ fleetRoot } = {}) {
+  const paths = catalogPaths(resolve(REPOSITORY_ROOT, '..'), { fleetRoot });
+  return resolve(paths.ownerConfig, 'root-brands.json');
+}
 export const DEFAULT_OUTPUT_PATH = resolve(
   REPOSITORY_ROOT,
   'docs/ahrefs-site-audit-latest.md',
 );
 
-export function loadCanonicalBrands(path = DEFAULT_BRANDS_PATH) {
+export function loadCanonicalBrands(path = defaultBrandsPath()) {
   if (!existsSync(path)) {
     throw new AhrefsSiteAuditError(
       'missing-brand-catalog',
-      `Site Health root-brands.json is required at ${path}. Workflows and Skills does not own the brand catalog.`,
+      `The Fleet owner catalog must generate root-brands.json at ${path}.`,
     );
   }
   let parsed;
@@ -42,7 +42,7 @@ export function loadCanonicalBrands(path = DEFAULT_BRANDS_PATH) {
   } catch (cause) {
     throw new AhrefsSiteAuditError(
       'invalid-brands',
-      `Site Health brand catalog at ${path} is not valid JSON`,
+      `The Fleet brand catalog at ${path} is not valid JSON`,
       { cause },
     );
   }
@@ -57,7 +57,7 @@ export async function runAhrefsSiteAuditHealth(options = {}) {
   let ahrefsError = null;
   let result = null;
   try {
-    brands = brands ?? loadCanonicalBrands(options.brandsPath ?? DEFAULT_BRANDS_PATH);
+    brands = brands ?? loadCanonicalBrands(options.brandsPath);
     result = sanitizeAhrefsSiteAuditResult(
       await collectAhrefsSiteAuditHealth({
         apiKey: options.apiKey ?? process.env.AHREFS_API_KEY,

@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-ROOT="${FLEET_ROOT_OVERRIDE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/catalog-paths.mjs"
 FORCE=false
 CHECKOUT=""
 TARGET_ID=""
@@ -37,9 +37,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+ROOT="${FLEET_ROOT_OVERRIDE:-$(node "$CATALOG_PATHS" --fleet-root)}"
 DIR="$ROOT/$PROJECT"
 PROJECT_DIR="$DIR"
-REGISTRY="$ROOT/site-health/apps/backend/config/projects.json"
+REGISTRY="$(node "$CATALOG_PATHS" --operations "$ROOT")"
 
 is_git_worktree_root() {
   local directory="$1"

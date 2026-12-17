@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
@@ -17,6 +18,7 @@ const current = existsSync(outputPath) ? JSON.parse(readFileSync(outputPath, 'ut
 if (!isDeepStrictEqual(current, output)) {
   if (process.argv.includes('--check'))
     throw new Error('Generated operations view is stale; run pnpm catalog:sync');
+  mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, `${JSON.stringify(output, null, 2)}\n`, { mode: 0o600 });
 }
 console.log(`Compatibility view matches the one source (${output.projects.length} products)`);

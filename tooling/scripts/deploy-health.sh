@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(pwd)"
-TARGETS_FILE="site-health/apps/backend/config/projects.json"
+TARGETS_FILE=""
 CHECK_GITHUB=true
 CHECK_CLOUDFLARE=true
 CHECK_STANDARDS=true
@@ -53,7 +53,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/catalog-paths.mjs"
 cd "$ROOT"
+if [[ -z "$TARGETS_FILE" ]]; then
+  TARGETS_FILE="$(node "$CATALOG_PATHS" --operations "$PWD")"
+fi
 
 failures=0
 warnings=0
