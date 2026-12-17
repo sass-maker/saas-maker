@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -23,6 +23,17 @@ function gitLayout(repoRoot) {
   if (result.status !== 0) return null;
   const [checkout, commonDir, gitDir] = result.stdout.trimEnd().split('\n');
   return { checkout, commonDir, gitDir };
+}
+
+function hasLinkedWorktreeMarker(repoRoot) {
+  let directory = existsSync(repoRoot) ? realpathSync(repoRoot) : resolve(repoRoot);
+  while (true) {
+    const marker = join(directory, '.git');
+    if (existsSync(marker)) return lstatSync(marker).isFile();
+    const parent = dirname(directory);
+    if (parent === directory) return false;
+    directory = parent;
+  }
 }
 
 // Resolve the primary Fleet workspace even from an isolated SaaS Maker worktree.
@@ -62,7 +73,7 @@ export function catalogPaths(repoRoot, { fleetRoot } = {}) {
   const sourceProvenance = relative(fleetRoot, provenancePath).split(sep).join('/');
   return {
     fleetRoot,
-    isolated: layout !== null && layout.gitDir !== layout.commonDir,
+    isolated: layout ? layout.gitDir !== layout.commonDir : hasLinkedWorktreeMarker(repoRoot),
     siteHealthRoot,
     source,
     sourceProvenance,

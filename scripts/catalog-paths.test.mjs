@@ -162,6 +162,7 @@ test('fresh App Health writes generate the operations and classification views b
     ...scripts,
     'catalog-paths.mjs',
     'catalog-schema.mjs',
+    'catalog-operations-lock.mjs',
     'check-catalog-source.mjs',
   ]) {
     cpSync(new URL(script, import.meta.url), join(repoRoot, 'scripts', script));
@@ -272,18 +273,31 @@ test('deploy health validates the App Health operations document with Cloudflare
   const { fleetRoot, appHealth } = workspace(t);
   writeFileSync(join(appHealth, 'catalog/projects.json'), '{}');
   const script = new URL('../tooling/scripts/deploy-health.sh', import.meta.url);
-  const run = (...args) =>
+  const bin = join(fleetRoot, 'bin');
+  const calls = join(fleetRoot, 'wrangler-arguments');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'wrangler'),
+    '#!/bin/sh\nprintf "%s\n" "$*" >> "$WRANGLER_CALLS"\n[ "$1" = whoami ]\n',
+    { mode: 0o755 }
+  );
+  const run = (flags, ...args) =>
     spawnSync(
       'bash',
-      [fileURLToPath(script), '--root', fleetRoot, '--no-github', '--no-cloudflare', ...args],
-      { encoding: 'utf8' }
+      [fileURLToPath(script), '--root', fleetRoot, '--no-github', ...flags, ...args],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WRANGLER_CALLS: calls },
+      }
     );
-  const missing = run();
+  const standards = ['--no-cloudflare'];
+  const cloudflare = ['--no-standards'];
+  const missing = run(standards);
   assert.equal(missing.status, 1, missing.stdout);
   assert.match(missing.stderr, /Fleet operations catalog is missing or invalid/);
   const override = join(fleetRoot, 'override.json');
   writeFileSync(override, '{}');
-  assert.equal(run('--targets', override).status, 1);
+  assert.equal(run(standards, '--targets', override).status, 1);
   const live = {
     id: 'worker',
     status: 'live',
@@ -295,19 +309,38 @@ test('deploy health validates the App Health operations document with Cloudflare
     JSON.stringify({ projects: [3, live] }),
     JSON.stringify({ projects: [{ id: 'malformed', deployTargets: false }, live] }),
     JSON.stringify({ projects: [{ id: 'malformed', deployTargets: [{ kind: 'worker' }] }, live] }),
+    JSON.stringify({
+      catalogSchemaVersion: 2,
+      projects: [{ id: 'worker', deployment: { kind: 'worker', status: 'live' } }],
+    }),
     JSON.stringify({ projects: [{ id: 'malformed', deployKind: 'worker', status: 'live' }, live] }),
+    JSON.stringify({
+      projects: [{ id: 'malformed', deployKind: 'worker+pages', status: 'live' }, live],
+    }),
+    JSON.stringify({
+      projects: [{ ...live, deployTargets: [{ kind: 'workers', name: 'fixture' }] }, live],
+    }),
+    JSON.stringify({ projects: [{ ...live, deployKind: undefined }, live] }),
+    JSON.stringify({
+      projects: [{ ...live, deployTargets: [{ id: '', kind: 'worker', name: 'fixture' }] }, live],
+    }),
+    JSON.stringify({ projects: [{ ...live, deployTargets: null, cfProject: 'fixture,  ' }, live] }),
   ]) {
     writeFileSync(override, invalid);
-    const outcome = run('--targets', override);
+    const outcome = run(cloudflare, '--targets', override);
     assert.equal(outcome.status, 1, outcome.stdout + outcome.stderr);
     assert.match(outcome.stderr, /Fleet operations catalog is missing or invalid/);
   }
+  assert.equal(existsSync(calls), false);
   writeFileSync(override, JSON.stringify({ projects: [live] }));
-  assert.equal(run('--targets', override).status, 0);
+  assert.equal(run(standards, '--targets', override).status, 0);
+  const dispatch = run(cloudflare, '--targets', override);
+  assert.equal(dispatch.status, 1, dispatch.stdout + dispatch.stderr);
+  assert.match(readFileSync(calls, 'utf8'), /^whoami\ndeployments list --name fixture --json\n$/);
   const output = join(appHealth, 'catalog/generated/operations.json');
   mkdirSync(dirname(output));
   writeFileSync(output, '{"projects":[]}');
-  const valid = run();
+  const valid = run(standards);
   assert.equal(valid.status, 0, valid.stdout + valid.stderr);
   assert.match(valid.stdout, /Failures: 0/);
 });

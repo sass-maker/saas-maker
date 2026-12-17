@@ -1,11 +1,11 @@
-import { mkdir, readFile, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { open, readFile, realpath, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { dirname } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
+import { withCatalogOperationsLock } from './catalog-operations-lock.mjs';
 
 const paths = catalogPaths(fileURLToPath(new URL('../', import.meta.url)));
 const canonical = paths.source;
@@ -18,7 +18,23 @@ export async function saveCatalog(path, legacy, expectedRaw) {
   const generatedPath = await realpath(generated).catch(() => null);
   if (resolved === generatedPath)
     throw new Error('Generated catalog is read-only; edit the Fleet owner’s catalog/projects.json');
-  const current = await readFile(path, 'utf8');
+  const writeOperations = resolved === (await realpath(canonical).catch(() => null));
+  const update = () => commitCatalog(resolved, legacy, expectedRaw, writeOperations);
+  return writeOperations ? withCatalogOperationsLock(generated, update) : update();
+}
+
+async function stage(path, content, staged) {
+  const file = await open(path, 'wx', 0o600);
+  staged.push(path);
+  try {
+    await file.writeFile(content);
+  } finally {
+    await file.close();
+  }
+}
+
+async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
+  const current = await readFile(resolved, 'utf8');
   if (current !== expectedRaw)
     throw new Error('Catalog changed while editing; reload before saving');
   const original = JSON.parse(current);
@@ -33,7 +49,6 @@ export async function saveCatalog(path, legacy, expectedRaw) {
     throw new Error('Lossy catalog write refused');
   const renderedSource = `${JSON.stringify(next, null, 2)}\n`;
   const writeSource = !isDeepStrictEqual(original, next);
-  const writeOperations = resolved === (await realpath(canonical).catch(() => null));
   const transaction = randomUUID();
   const pendingSource = `${resolved}.${transaction}.pending`;
   const pendingOperations = `${generated}.${transaction}.pending`;
@@ -47,14 +62,11 @@ export async function saveCatalog(path, legacy, expectedRaw) {
         throw error;
       });
       if (currentOperations !== renderedOperations) {
-        await mkdir(dirname(generated), { recursive: true });
-        await writeFile(pendingOperations, renderedOperations, { flag: 'wx', mode: 0o600 });
-        staged.push(pendingOperations);
+        await stage(pendingOperations, renderedOperations, staged);
       }
     }
     if (writeSource) {
-      await writeFile(pendingSource, renderedSource, { flag: 'wx', mode: 0o600 });
-      staged.push(pendingSource);
+      await stage(pendingSource, renderedSource, staged);
     }
     if ((await readFile(resolved, 'utf8')) !== expectedRaw)
       throw new Error('Catalog changed while editing; reload before saving');
@@ -65,8 +77,7 @@ export async function saveCatalog(path, legacy, expectedRaw) {
       } catch (error) {
         if (writeSource && (await readFile(resolved, 'utf8')) === renderedSource) {
           const rollback = `${pendingSource}.rollback`;
-          await writeFile(rollback, current, { flag: 'wx', mode: 0o600 });
-          staged.push(rollback);
+          await stage(rollback, current, staged);
           await rename(rollback, resolved);
         }
         throw error;

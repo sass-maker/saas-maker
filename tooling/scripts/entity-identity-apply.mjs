@@ -185,8 +185,9 @@ function setRegistryDescription(lines, block, indent, description) {
   const rendered = `${pad}"description": ${JSON.stringify(description)}`;
   if (existing !== -1) return setScalar(lines, block, 'description', indent, description);
   const aliases = findKeyLine(lines, block, 'aliases', indent);
-  if (aliases === -1) throw new Error('no "aliases" key to anchor description to');
-  const after = valueEndLine(lines, aliases);
+  const anchor = aliases === -1 ? findKeyLine(lines, block, 'name', indent) : aliases;
+  if (anchor === -1) throw new Error('no identity name or aliases to anchor description to');
+  const after = valueEndLine(lines, anchor);
   const trailing = lines[after].trimEnd().endsWith(',') ? ',' : '';
   if (!trailing) lines[after] += ',';
   edits.push({ before: '(absent)', after: `${rendered}${trailing}` });

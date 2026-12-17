@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -25,7 +25,7 @@ test('identity and readiness commands use the App Health owner without legacy al
   const files = {
     [source]: {
       catalogSchemaVersion: 2,
-      projects: [{ id: project.id, name: project.name }],
+      projects: [{ id: project.id, name: project.name, presentation: { public: { name: project.name, description: 'A test product.' } } }],
       geoIdentities: [identity],
     },
     [operations]: {
@@ -51,6 +51,7 @@ test('identity and readiness commands use the App Health owner without legacy al
   const alias = join(fleet, 'saas-maker-alias');
   symlinkSync(saasMaker, alias);
   for (const module of [
+    'scripts/catalog-operations-lock.mjs',
     'scripts/catalog-paths.mjs',
     'scripts/catalog-schema.mjs',
     'scripts/catalog-store.mjs',
@@ -123,10 +124,21 @@ test('identity and readiness commands use the App Health owner without legacy al
   }
   rmSync(join(saasMaker, 'catalog/projects.json'));
 
+  const apply = 'tooling/scripts/entity-identity-apply.mjs';
+  const originalIdentity = readFileSync(source, 'utf8');
+  writeFileSync(decisions, JSON.stringify({
+    decisions: [{ id: 'example', name: 'Example Product' }],
+    rules: { registryDescriptionMirrorsPublic: { enabled: true } },
+  }));
+  assert.match(run(0, apply, '--diff'), /A test product/);
+  assert.equal(readFileSync(source, 'utf8'), originalIdentity);
+  assert.match(run(0, apply), /applied/);
+  assert.equal(JSON.parse(readFileSync(source, 'utf8')).geoIdentities[0].description, 'A test product.');
+  assert.match(run(0, apply), /already matches/);
+
   writeFileSync(decisions, JSON.stringify({ decisions: [{ id: 'example', name: 'Updated Product', retireNameToAlias: true }] }));
   const originalSource = readFileSync(source, 'utf8');
   const originalOperations = readFileSync(operations, 'utf8');
-  const apply = 'tooling/scripts/entity-identity-apply.mjs';
   assert.match(run(0, apply, '--diff'), /Updated Product/);
   assert.equal(readFileSync(source, 'utf8'), originalSource);
   assert.equal(readFileSync(operations, 'utf8'), originalOperations);
@@ -150,5 +162,57 @@ test('identity and readiness commands use the App Health owner without legacy al
   assert.match(run(0, apply), /already matches/);
   assert.equal(readFileSync(source, 'utf8'), updatedSource);
   assert.equal(readFileSync(operations, 'utf8'), updatedOperations);
+
+
+  const overlapping = join(saasMaker, 'overlap.mjs');
+  writeFileSync(overlapping, `
+    import assert from 'node:assert/strict';
+    import { spawnSync } from 'node:child_process';
+    import { readFile, rm } from 'node:fs/promises';
+    import { withCatalogOperationsLock } from './scripts/catalog-operations-lock.mjs';
+    import { saveCatalog } from './scripts/catalog-store.mjs';
+    const [, , source, operations] = process.argv;
+    const raw = await readFile(source, 'utf8');
+    const fresh = JSON.parse(await readFile(operations, 'utf8'));
+    await rm(operations);
+    await withCatalogOperationsLock(operations, async () => {
+      const other = spawnSync(process.execPath, ['tooling/scripts/entity-identity-apply.mjs'], { encoding: 'utf8' });
+      assert.equal(other.status, 1);
+      assert.match(other.stderr, /Another catalog writer is active/);
+    });
+    const changed = structuredClone(fresh);
+    changed.projects[0].name = 'Newer Product';
+    await saveCatalog(source, changed, raw);
+    await assert.rejects(saveCatalog(source, fresh, raw), /Catalog changed while editing/);
+    assert.equal(JSON.parse(await readFile(operations, 'utf8')).projects[0].name, 'Newer Product');
+  `);
+  assert.equal(run(0, overlapping, source, operations), '');
+
+  const partialWrite = join(saasMaker, 'partial-write.mjs');
+  writeFileSync(partialWrite, `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const open = fs.open;
+    fs.open = async (path, ...args) => {
+      const file = await open(path, ...args);
+      if (path.includes('operations.json.') && path.endsWith('.pending')) {
+        return {
+          writeFile: async () => {
+            await file.writeFile('{');
+            throw new Error('Synthetic ENOSPC during staging');
+          },
+          close: () => file.close(),
+        };
+      }
+      return file;
+    };
+    syncBuiltinESMExports();
+  `);
+  const latestSource = readFileSync(source, 'utf8');
+  const latestOperations = readFileSync(operations, 'utf8');
+  assert.equal(run(1, '--import', partialWrite, apply), '');
+  assert.equal(readFileSync(source, 'utf8'), latestSource);
+  assert.equal(readFileSync(operations, 'utf8'), latestOperations);
+  assert.ok(readdirSync(dirname(operations)).every((name) => !name.endsWith('.pending')));
 
 });

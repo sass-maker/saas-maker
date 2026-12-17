@@ -185,12 +185,13 @@ test('worktree generation writes locally, preserves catalog order and checks dri
       ],
     };
     writeFileSync(join(repo, 'catalog/projects.json'), JSON.stringify(source));
-    const run = (checkout, ...args) =>
+    const run = (checkout, env, ...args) =>
       spawnSync(process.execPath, [join(checkout, 'scripts/sync-catalog-systems.mjs'), ...args], {
         encoding: 'utf8',
         cwd: checkout,
+        env,
       });
-    const generated = run(repo);
+    const generated = run(repo, process.env);
     assert.equal(generated.status, 0, generated.stderr);
     assert.match(generated.stdout, /skipped unavailable sibling manifest/);
     assert.deepEqual(
@@ -201,7 +202,7 @@ test('worktree generation writes locally, preserves catalog order and checks dri
       schemaVersion: 1,
       projects: [{ id: 'z', app: { library: true, version: 'v0.1.19' } }, { id: 'a' }],
     });
-    assert.equal(run(repo, '--check').status, 0);
+    assert.equal(run(repo, process.env, '--check').status, 0);
     const primary = join(directory, 'firm-fleet');
     const owner = join(primary, 'app-health/local/fleet-owner');
     mkdirSync(join(owner, 'catalog'), { recursive: true });
@@ -232,16 +233,31 @@ test('worktree generation writes locally, preserves catalog order and checks dri
     git('worktree', 'add', '--detach', linked);
     const linkedSaaSMaker = join(linked, 'saas-maker');
 
-    const isolatedRun = run(linkedSaaSMaker);
+    const isolatedRun = run(linkedSaaSMaker, process.env);
     assert.equal(isolatedRun.status, 0, isolatedRun.stderr);
     assert.match(isolatedRun.stdout, /skipped sibling manifest from isolated worktree/);
     assert.equal(readFileSync(protectedOutput, 'utf8'), '{"otherWriter":true}');
+    const bin = join(directory, 'git-unavailable');
+    mkdirSync(bin);
+    const failingGit = join(bin, 'git');
+    writeFileSync(failingGit, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    cpSync(join(owner, 'catalog'), join(linked, 'app-health/local/fleet-owner/catalog'), {
+      recursive: true,
+    });
+    const inaccessible = run(linkedSaaSMaker, {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+    });
+    assert.equal(inaccessible.status, 0, inaccessible.stderr);
+    assert.match(inaccessible.stdout, /skipped sibling manifest from isolated worktree/);
+    assert.equal(readFileSync(protectedOutput, 'utf8'), '{"otherWriter":true}');
+
     const localOutput = join(linkedSaaSMaker, 'tooling/config/ui-adoption.json');
     writeFileSync(localOutput, '{}');
-    assert.equal(run(linkedSaaSMaker, '--check').status, 1);
+    assert.equal(run(linkedSaaSMaker, process.env, '--check').status, 1);
     source.projects[0].systems.ui.app.library = 'yes';
     writeFileSync(ownerSource, JSON.stringify(source));
-    assert.match(run(linkedSaaSMaker).stderr, /Invalid design policy/);
+    assert.match(run(linkedSaaSMaker, process.env).stderr, /Invalid design policy/);
     assert.equal(readFileSync(localOutput, 'utf8'), '{}');
   } finally {
     rmSync(directory, { recursive: true, force: true });
