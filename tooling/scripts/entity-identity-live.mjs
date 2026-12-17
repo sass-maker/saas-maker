@@ -38,6 +38,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { catalogPaths } from '../../scripts/catalog-paths.mjs';
 
 import {
   apiAiName,
@@ -47,10 +48,8 @@ import {
 } from '../lib/entity-name-agreement.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
-const fleetRoot = path.resolve(repoRoot, '..');
 const catalogPath = path.resolve(
-  process.env.FLEET_PUBLIC_PRODUCTS_PATH ??
-    path.join(fleetRoot, 'site-health/apps/backend/config/projects.json')
+  process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? catalogPaths(repoRoot).operationsInput
 );
 
 const args = process.argv.slice(2);

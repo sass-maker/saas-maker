@@ -53,10 +53,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/catalog-paths.mjs"
+CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/catalog-paths.mjs"
 cd "$ROOT"
-if [[ -z "$TARGETS_FILE" ]]; then
-  TARGETS_FILE="$(node "$CATALOG_PATHS" --operations "$PWD")"
+if [[ "$CHECK_STANDARDS" == true || "$CHECK_GITHUB" == true || "$CHECK_CLOUDFLARE" == true ]]; then
+  if [[ -z "$TARGETS_FILE" ]]; then
+    TARGETS_FILE="$(node "$CATALOG_PATHS" --operations "$PWD")"
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "FAIL jq is required to validate the Fleet operations catalog" >&2
+    exit 1
+  fi
+  if [[ ! -r "$TARGETS_FILE" ]] || ! jq -e 'type == "object" and (.projects | type == "array")' "$TARGETS_FILE" >/dev/null; then
+    echo "FAIL Fleet operations catalog is missing or invalid at ${TARGETS_FILE:-the selected owner}; run pnpm catalog:sync-operations or use --targets" >&2
+    exit 1
+  fi
 fi
 
 failures=0

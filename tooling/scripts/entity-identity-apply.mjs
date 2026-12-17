@@ -39,13 +39,13 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { catalogPaths } from '../../scripts/catalog-paths.mjs';
 import { compatibilityCatalog } from '../../scripts/catalog-schema.mjs';
 import { saveCatalog } from '../../scripts/catalog-store.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const catalogPath = path.resolve(
-  process.env.FLEET_PUBLIC_PRODUCTS_PATH ??
-    path.join(repoRoot, 'catalog/projects.json')
+  process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? catalogPaths(repoRoot).source
 );
 const decisionsPath = path.join(repoRoot, 'tooling/config/entity-identity-canonical.json');
 

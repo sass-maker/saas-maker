@@ -32,6 +32,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalogPaths } from '../../../../scripts/catalog-paths.mjs';
 import {
   loadRegistry,
   productOrigin as registryProductOrigin,
@@ -53,12 +54,7 @@ import { summarizeCatalogIntegrity } from '../../../lib/catalog-integrity.mjs';
 import { summarizeReadiness } from '../../../lib/agent-readiness.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// scripts → agent-ready → skills → tooling → saas-maker → fleet root
-const FLEET_ROOT = resolve(__dirname, '../../../../..');
-const INDEXNOW_CONFIG_PATH = join(
-  FLEET_ROOT,
-  'site-health/apps/backend/config/indexnow.json',
-);
+const REPO_ROOT = resolve(__dirname, '../../../..');
 
 const UA = 'fleet-agent-index-audit/2.0 (+https://sassmaker.com)';
 const TIMEOUT_MS = 15_000;
@@ -98,15 +94,18 @@ const REQUIRED_CHECKS = [
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  const targets = resolveTargets(args);
+  const paths = catalogPaths(REPO_ROOT);
+  const targets = resolveTargets(args, paths);
 
   if (targets.length === 0) {
     console.error('No targets. Pass a URL, --project <registry-id>, or --all.');
     process.exit(2);
   }
 
-  const indexNowKey = loadIndexNowKey();
-  const identities = loadCanonicalIdentities();
+  const indexNowKey = loadIndexNowKey(join(paths.ownerConfig, 'indexnow.json'));
+  const identities = loadCanonicalIdentities({
+    catalogPath: process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? paths.operationsInput,
+  });
 
   const results = [];
   for (const t of targets) {
@@ -183,7 +182,7 @@ function printHelp() {
   agent-index-audit.mjs --project <registry-id>
   agent-index-audit.mjs --all [--json | --summary-json | --metric-json]
 
-Targets: metric-eligible projects from site-health/apps/backend/config/projects.json
+Targets: metric-eligible projects from the Fleet owner operations catalog
 `);
 }
 
@@ -239,10 +238,10 @@ function metricResult(result) {
   };
 }
 
-function loadIndexNowKey() {
+function loadIndexNowKey(configPath) {
   try {
-    if (!existsSync(INDEXNOW_CONFIG_PATH)) return null;
-    const cfg = JSON.parse(readFileSync(INDEXNOW_CONFIG_PATH, 'utf8'));
+    if (!existsSync(configPath)) return null;
+    const cfg = JSON.parse(readFileSync(configPath, 'utf8'));
     return typeof cfg.key === 'string' && cfg.key.length >= 16 ? cfg.key : null;
   } catch {
     return null;
@@ -258,7 +257,7 @@ function productOrigin(product) {
   return url ? originOf(url) : null;
 }
 
-function resolveTargets(args) {
+function resolveTargets(args, paths) {
   if (args.urls.length) {
     return args.urls.map((u) => ({
       name: hostOf(u),
@@ -266,7 +265,10 @@ function resolveTargets(args) {
     }));
   }
 
-  const registry = loadRegistry();
+  const registry = loadRegistry(
+    join(paths.ownerConfig, 'agent-surfaces-registry.json'),
+    paths.operationsInput,
+  );
   const products = registry.products || [];
 
   if (args.project) {

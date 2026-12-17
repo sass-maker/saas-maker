@@ -10,7 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { visibilityProjects } from '../../lib/visibility-projects.mjs';
-import { catalogPaths } from '../../../scripts/catalog-paths.mjs';
+import { fleetCatalogPaths } from '../../../scripts/catalog-paths.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '../../..');
@@ -27,7 +27,7 @@ const REPO_ROOT = resolve(__dirname, '../../..');
  */
 export function loadRegistry(registryPath, projectsPath, { fleetRoot } = {}) {
   if (!registryPath || !projectsPath) {
-    const paths = catalogPaths(REPO_ROOT, { fleetRoot });
+    const paths = fleetCatalogPaths(REPO_ROOT, fleetRoot);
     registryPath ??= join(paths.ownerConfig, 'agent-surfaces-registry.json');
     projectsPath ??= paths.operationsInput;
   }

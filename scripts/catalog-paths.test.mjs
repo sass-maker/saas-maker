@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -13,7 +14,13 @@ import {
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { catalogPaths, publicCatalogSource } from './catalog-paths.mjs';
+import {
+  catalogPaths,
+  fleetCatalogPaths,
+  primaryFleetRoot,
+  publicCatalogSource,
+} from './catalog-paths.mjs';
+import { fileURLToPath } from 'node:url';
 import { loadRegistry } from '../tooling/scripts/lib/registry.mjs';
 
 function workspace(t) {
@@ -194,4 +201,95 @@ test('fresh App Health writes generate the operations and classification views b
   assert.deepEqual(loadRegistry(undefined, undefined, { fleetRoot }).products, [
     { id: 'example', name: 'example', url: 'https://example.com' },
   ]);
+});
+
+test('linked worktrees respect the primary SaaS Maker source and the selected external workspace', (t) => {
+  const { fleetRoot, repoRoot } = workspace(t);
+  const checkout = join(fleetRoot, 'linked');
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git('init');
+  git(
+    '-c',
+    'user.name=Fixture',
+    '-c',
+    'user.email=fixture@example.invalid',
+    'commit',
+    '--allow-empty',
+    '-m',
+    'fixture'
+  );
+  git('worktree', 'add', '--detach', checkout, 'HEAD');
+  const primary = join(repoRoot, 'catalog/projects.json');
+  const local = join(checkout, 'catalog/projects.json');
+  mkdirSync(dirname(local));
+  writeFileSync(primary, '{}');
+  const external = workspace(t);
+  const externalSource = join(external.appHealth, 'catalog/projects.json');
+  writeFileSync(externalSource, '{}');
+  assert.equal(fleetCatalogPaths(checkout, external.fleetRoot).source, externalSource);
+
+  const paths = catalogPaths(checkout);
+  assert.equal(paths.sourceProvenance, 'saas-maker/catalog/projects.json');
+  assert.throws(() => publicCatalogSource(paths, externalSource), /must reference the canonical/);
+  symlinkSync(primary, local);
+  assert.equal(catalogPaths(checkout).sourceProvenance, paths.sourceProvenance);
+  rmSync(local);
+  writeFileSync(local, '{}');
+  assert.throws(() => catalogPaths(checkout), /Multiple editable portfolio catalogs/);
+
+  writeFileSync(join(external.repoRoot, 'catalog/projects.json'), '{}');
+  assert.throws(
+    () => fleetCatalogPaths(checkout, external.fleetRoot),
+    /Multiple editable portfolio catalogs/
+  );
+});
+
+test('the catalog CLI works through directory aliases and in an embedded Fleet Git layout', (t) => {
+  const { fleetRoot, repoRoot, appHealth } = workspace(t);
+  const packageDir = join(repoRoot, 'scripts');
+  const script = join(packageDir, 'catalog-paths.mjs');
+  const alias = join(fleetRoot, 'alias');
+  mkdirSync(packageDir);
+  symlinkSync(packageDir, alias);
+  cpSync(new URL('catalog-paths.mjs', import.meta.url), script);
+  const created = spawnSync('git', ['init', fleetRoot], { encoding: 'utf8' });
+  assert.equal(created.status, 0, created.stderr);
+  assert.equal(primaryFleetRoot(repoRoot), realpathSync(fleetRoot));
+  writeFileSync(join(appHealth, 'catalog/projects.json'), '{}');
+  const output = spawnSync(
+    process.execPath,
+    [join(alias, 'catalog-paths.mjs'), '--operations', fleetRoot],
+    { encoding: 'utf8' }
+  );
+  assert.equal(output.status, 0, output.stderr);
+  assert.equal(output.stdout.trim(), join(appHealth, 'catalog/generated/operations.json'));
+});
+
+test('deploy health validates the App Health operations document with Cloudflare checks disabled', (t) => {
+  const { fleetRoot, appHealth } = workspace(t);
+  writeFileSync(join(appHealth, 'catalog/projects.json'), '{}');
+  const script = new URL('../tooling/scripts/deploy-health.sh', import.meta.url);
+  const run = (...args) =>
+    spawnSync(
+      'bash',
+      [fileURLToPath(script), '--root', fleetRoot, '--no-github', '--no-cloudflare', ...args],
+      { encoding: 'utf8' }
+    );
+  const missing = run();
+  assert.equal(missing.status, 1, missing.stdout);
+  assert.match(missing.stderr, /Fleet operations catalog is missing or invalid/);
+  const override = join(fleetRoot, 'override.json');
+  writeFileSync(override, '{}');
+  assert.equal(run('--targets', override).status, 1);
+  writeFileSync(override, '{"projects":[]}');
+  assert.equal(run('--targets', override).status, 0);
+  const output = join(appHealth, 'catalog/generated/operations.json');
+  mkdirSync(dirname(output));
+  writeFileSync(output, '{"projects":[]}');
+  const valid = run();
+  assert.equal(valid.status, 0, valid.stdout + valid.stderr);
+  assert.match(valid.stdout, /Failures: 0/);
 });

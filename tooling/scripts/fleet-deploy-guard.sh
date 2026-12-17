@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/scripts/catalog-paths.mjs"
+CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/catalog-paths.mjs"
 FORCE=false
 CHECKOUT=""
 TARGET_ID=""
@@ -38,9 +38,17 @@ while [[ $# -gt 0 ]]; do
 done
 
 ROOT="${FLEET_ROOT_OVERRIDE:-$(node "$CATALOG_PATHS" --fleet-root)}"
+if [[ -z "$ROOT" ]]; then
+  echo "Could not resolve the Fleet workspace" >&2
+  exit 1
+fi
 DIR="$ROOT/$PROJECT"
 PROJECT_DIR="$DIR"
 REGISTRY="$(node "$CATALOG_PATHS" --operations "$ROOT")"
+if [[ -z "$REGISTRY" ]]; then
+  echo "Could not resolve the Fleet operations catalog" >&2
+  exit 1
+fi
 
 is_git_worktree_root() {
   local directory="$1"
@@ -77,6 +85,17 @@ DIR="$(cd "$DIR" && pwd -P)"
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd -P)"
 # Managed release checkouts must belong to the selected canonical repository.
 # An arbitrary checkout cannot retarget the project guard.
+if [[ -n "$CHECKOUT" ]]; then
+  if ! is_git_worktree_root "$CHECKOUT"; then
+    echo "PROJECT: $PROJECT"
+    echo "  ✗ checkout is not a linked worktree of the selected standalone project"
+    exit 1
+  fi
+  CHECKOUT="$(cd "$CHECKOUT" && pwd -P)"
+fi
+if [[ "$CHECKOUT" == "$DIR" ]]; then
+  CHECKOUT=""
+fi
 if [[ -n "$CHECKOUT" ]]; then
   canonical_common=$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
   checkout_common=$(git -C "$CHECKOUT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)

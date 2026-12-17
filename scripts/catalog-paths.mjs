@@ -11,7 +11,10 @@ export function primaryFleetRoot(repoRoot) {
     timeout: 5_000,
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
   });
-  return result.status === 0 ? dirname(dirname(result.stdout.trim())) : dirname(resolve(repoRoot));
+  if (result.status !== 0) return dirname(resolve(repoRoot));
+  const checkout = dirname(result.stdout.trim());
+  // An embedded SaaS Maker directory can resolve the Fleet repository’s .git.
+  return existsSync(join(repoRoot, '.git')) ? dirname(checkout) : checkout;
 }
 
 export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) } = {}) {
@@ -19,8 +22,14 @@ export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) 
   const siteHealthRoot = join(fleetRoot, 'site-health');
   const appHealthSource = join(appHealthRoot, 'catalog/projects.json');
   const siteHealthSource = join(siteHealthRoot, 'catalog/projects.json');
-  const legacySource = join(repoRoot, 'catalog/projects.json');
-  const sources = [appHealthSource, siteHealthSource, legacySource].filter(existsSync);
+  const primarySaaSMakerSource = join(fleetRoot, 'saas-maker/catalog/projects.json');
+  const localSaaSMakerSource = join(repoRoot, 'catalog/projects.json');
+  const sources = [
+    appHealthSource,
+    siteHealthSource,
+    primarySaaSMakerSource,
+    localSaaSMakerSource,
+  ].filter(existsSync);
   if (new Set(sources.map((path) => realpathSync(path))).size > 1) {
     throw new Error(
       'Multiple editable portfolio catalogs found. Keep one canonical source and use compatibility symlinks at the other paths.'
@@ -32,7 +41,8 @@ export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) 
   const ownerConfig = join(ownerRoot, 'apps/backend/config');
   const operations = join(catalogRoot, 'generated/operations.json');
   const compatibility = join(ownerConfig, 'projects.json');
-  const sourceProvenance = relative(fleetRoot, source).split(sep).join('/');
+  const provenancePath = source === localSaaSMakerSource ? primarySaaSMakerSource : source;
+  const sourceProvenance = relative(fleetRoot, provenancePath).split(sep).join('/');
   return {
     fleetRoot,
     isolated: existsSync(join(repoRoot, '.git')) && lstatSync(join(repoRoot, '.git')).isFile(),
@@ -48,6 +58,12 @@ export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) 
   };
 }
 
+export function fleetCatalogPaths(repoRoot, fleetRoot) {
+  if (fleetRoot === undefined) return catalogPaths(repoRoot);
+  const selectedRoot = resolve(fleetRoot);
+  return catalogPaths(join(selectedRoot, 'saas-maker'), { fleetRoot: selectedRoot });
+}
+
 export function publicCatalogSource(paths, override) {
   if (override === undefined) return paths.source;
   const input = resolve(override);
@@ -60,14 +76,17 @@ export function publicCatalogSource(paths, override) {
   return paths.source;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+) {
   const [query, root] = process.argv.slice(2);
   const repoRoot = resolve(import.meta.dirname, '..');
   if (query === '--fleet-root' && !root) {
     console.log(primaryFleetRoot(repoRoot));
   } else if (query === '--operations' && root) {
-    const fleetRoot = resolve(root);
-    console.log(catalogPaths(join(fleetRoot, 'saas-maker'), { fleetRoot }).operationsInput);
+    console.log(fleetCatalogPaths(repoRoot, root).operationsInput);
   } else {
     throw new Error('Usage: catalog-paths.mjs --fleet-root | --operations <fleet-root>');
   }

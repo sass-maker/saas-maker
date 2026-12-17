@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { catalogPaths } from '../../scripts/catalog-paths.mjs';
+import { fleetCatalogPaths } from '../../scripts/catalog-paths.mjs';
 
 import {
   AHREFS_SITE_AUDIT_ERROR_SCHEMA,
@@ -21,7 +21,7 @@ import {
 
 const REPOSITORY_ROOT = resolve(import.meta.dirname, '..');
 export function defaultBrandsPath({ fleetRoot } = {}) {
-  const paths = catalogPaths(resolve(REPOSITORY_ROOT, '..'), { fleetRoot });
+  const paths = fleetCatalogPaths(resolve(REPOSITORY_ROOT, '..'), fleetRoot);
   return resolve(paths.ownerConfig, 'root-brands.json');
 }
 export const DEFAULT_OUTPUT_PATH = resolve(
@@ -57,7 +57,7 @@ export async function runAhrefsSiteAuditHealth(options = {}) {
   let ahrefsError = null;
   let result = null;
   try {
-    brands = brands ?? loadCanonicalBrands(options.brandsPath);
+    brands = brands ?? loadCanonicalBrands(options.brandsPath ?? undefined);
     result = sanitizeAhrefsSiteAuditResult(
       await collectAhrefsSiteAuditHealth({
         apiKey: options.apiKey ?? process.env.AHREFS_API_KEY,
@@ -140,6 +140,6 @@ export async function main(argv = process.argv) {
   return outcome;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   await main();
 }

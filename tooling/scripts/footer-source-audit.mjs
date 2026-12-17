@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { catalogPaths, primaryFleetRoot } from '../../scripts/catalog-paths.mjs';
+import { fleetCatalogPaths, primaryFleetRoot } from '../../scripts/catalog-paths.mjs';
 
 const TOOLING_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = resolve(TOOLING_ROOT, '..');
@@ -400,7 +400,7 @@ export async function main(argv = process.argv.slice(2)) {
       options['--fleet-root'] ?? (useOwnerManifest ? primaryFleetRoot(REPO_ROOT) : DEFAULT_FLEET_ROOT)
     );
     const manifestPath = useOwnerManifest
-      ? join(catalogPaths(REPO_ROOT, { fleetRoot }).ownerConfig, 'footer-surfaces.json')
+      ? join(fleetCatalogPaths(REPO_ROOT, options['--fleet-root']).ownerConfig, 'footer-surfaces.json')
       : resolve(options['--manifest']);
     manifest = loadManifest(manifestPath);
   } catch (error) {

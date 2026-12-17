@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -62,6 +63,33 @@ test('Ahrefs uses the selected owner’s generated brands', (t) => {
   assert.equal(defaultBrandsPath({ fleetRoot }), brandsPath);
   assert.deepEqual(loadCanonicalBrands(defaultBrandsPath({ fleetRoot })), BRANDS);
   assert.equal(DEFAULT_OUTPUT_PATH, resolve(import.meta.dirname, '../docs/ahrefs-site-audit-latest.md'));
+});
+
+test('the default audit command loads App Health brands without a --brands-path argument', (t) => {
+  const fleetRoot = mkdtempSync(join(tmpdir(), 'ahrefs-cli-owner-'));
+  t.after(() => rmSync(fleetRoot, { recursive: true, force: true }));
+  const repo = join(fleetRoot, 'saas-maker');
+  for (const file of [
+    'scripts/catalog-paths.mjs',
+    'tooling/scripts/ahrefs-site-audit-health.mjs',
+    'tooling/lib/ahrefs-site-audit.mjs',
+    'tooling/lib/local-site-audit.mjs',
+  ]) {
+    const target = join(repo, file);
+    mkdirSync(join(target, '..'), { recursive: true });
+    cpSync(new URL(`../../${file}`, import.meta.url), target);
+  }
+  const owner = join(fleetRoot, 'app-health/local/fleet-owner');
+  mkdirSync(join(owner, 'catalog'), { recursive: true });
+  writeFileSync(join(owner, 'catalog/projects.json'), '{}');
+  const brandsPath = join(owner, 'apps/backend/config/root-brands.json');
+  mkdirSync(join(brandsPath, '..'), { recursive: true });
+  writeFileSync(brandsPath, JSON.stringify({ version: 1, brands: BRANDS }));
+  const result = spawnSync(process.execPath, [
+    join(repo, 'tooling/scripts/ahrefs-site-audit-health.mjs'), '--no-act', '--output', join(fleetRoot, 'audit.md'),
+  ], { encoding: 'utf8', env: { ...process.env, AHREFS_API_KEY: '' } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).ahrefs.code, 'missing-api-key');
 });
 
 test('missing API key fails closed before any provider call', async () => {

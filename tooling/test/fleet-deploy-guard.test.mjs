@@ -477,6 +477,14 @@ test('linked release checkout at current main preserves every readiness gate', (
   assert.match(result.stdout, /2 push workflows, 1 build\/test definitions/);
 });
 
+test('SaaS Maker deployment commands give the guard the publishing checkout', () => {
+  const rootPackage = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+  assert.match(rootPackage.scripts['deploy:guard'], /saas-maker --checkout "\$PWD"$/);
+  for (const target of ['directory', 'api', 'cockpit']) {
+    assert.match(rootPackage.scripts[`deploy:${target}`], /^pnpm deploy:guard && /);
+  }
+});
+
 test('linked release checkout rejects unpublished files and newer remote main', () => {
   rejected({ linkedCheckout: true, dirtyCheckout: true }, /dirty/);
   rejected({ linkedCheckout: true, advanceRemote: true }, /not verified current origin\/main/);

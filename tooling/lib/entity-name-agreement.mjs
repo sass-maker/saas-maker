@@ -23,20 +23,16 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalogPaths } from '../../scripts/catalog-paths.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-// lib → tooling → saas-maker → fleet root
 const TOOLING_ROOT = resolve(__dirname, '..');
-const FLEET_ROOT = resolve(__dirname, '../../..');
+const REPO_ROOT = resolve(__dirname, '../..');
 
 export const CANONICAL_DECISIONS_PATH = join(
   TOOLING_ROOT,
   'config/entity-identity-canonical.json'
 );
-export const CATALOG_PATH =
-  process.env.FLEET_PUBLIC_PRODUCTS_PATH ??
-  join(FLEET_ROOT, 'site-health/apps/backend/config/projects.json');
-
 /**
  * Drift classes, worst last. `unrecorded` is the only one that is not a record
  * we could correct: the surface asserts a name that exists nowhere internally,
@@ -169,7 +165,7 @@ export function jsonLdName(html) {
  * @returns {Map<string, { id: string, name: string, aliases: string[], origin: string|null }>}
  */
 export function loadCanonicalIdentities({
-  catalogPath = CATALOG_PATH,
+  catalogPath = process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? catalogPaths(REPO_ROOT).operationsInput,
   decisionsPath = CANONICAL_DECISIONS_PATH,
 } = {}) {
   const identities = new Map();

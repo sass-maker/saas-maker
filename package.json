@@ -15,7 +15,7 @@
     "build:widget": "pnpm -F @saas-maker/feedback build",
     "check:shared-packages": "pnpm --filter @saas-maker/ai-chat-footer --filter @saas-maker/newsletter-capture --filter @saas-maker/portfolio-project-strip run check",
     "build:showcase": "pnpm -F @saas-maker/landing-page build",
-    "deploy:guard": "bash tooling/scripts/fleet-deploy-guard.sh saas-maker",
+    "deploy:guard": "bash tooling/scripts/fleet-deploy-guard.sh saas-maker --checkout \"$PWD\"",
     "tooling:check": "cd tooling && node scripts/audit.mjs --validate-only && node --test test/*.test.mjs && node scripts/validate-tooling.mjs && node scripts/ai-client-audit.mjs --check && node scripts/clarity-audit.mjs --check",
     "tooling:ai-clients": "cd tooling && node scripts/ai-client-audit.mjs --omit-private --output reports/ai-clients/latest.json",
     "tooling:credentials": "node tooling/scripts/credential-guard.mjs",
