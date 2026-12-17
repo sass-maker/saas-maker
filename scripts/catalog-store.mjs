@@ -38,8 +38,10 @@ async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
     !isDeepStrictEqual(structureCatalog(compatibilityCatalog(original)), original)
   )
     throw new Error('Unmapped source fields; refusing to discard data while saving');
-  const next = wasStructured ? structureCatalog(legacy) : legacy;
-  if (!isDeepStrictEqual(compatibilityCatalog(next), legacy))
+  const input = { ...legacy };
+  if (wasStructured) delete input.catalogSourceSha256;
+  const next = wasStructured ? structureCatalog(input) : input;
+  if (!isDeepStrictEqual(compatibilityCatalog(next), input))
     throw new Error('Lossy catalog write refused');
   const renderedSource = `${JSON.stringify(next, null, 2)}\n`;
   const writeSource = !isDeepStrictEqual(original, next);
