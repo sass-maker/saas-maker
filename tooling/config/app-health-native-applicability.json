@@ -21,14 +21,6 @@
       "serverRequests": "not-applicable"
     },
     {
-      "id": "site-health",
-      "nativeSessions": "not-applicable",
-      "browserVisitors": "not-applicable",
-      "browserVisitorsReason": "Local-only internal operations dashboard has no public browser-delivered product surface.",
-      "browserVisitorsSourceIssue": "https://github.com/sass-maker/app-health/issues/91",
-      "serverRequests": "not-applicable"
-    },
-    {
       "id": "live",
       "nativeSessions": "not-applicable",
       "browserVisitors": "applicable",

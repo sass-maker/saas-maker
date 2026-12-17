@@ -250,7 +250,7 @@ describe('daily PII-free capture receipts', () => {
     expect(Object.keys(result.feedbackApplicabilityByCatalogId)).toHaveLength(
       reportProjects.length
     );
-    expect(result.feedbackApplicabilityByCatalogId['site-health']).toBe('applicable');
+    expect(result.feedbackApplicabilityByCatalogId).not.toHaveProperty('site-health');
     expect(result.feedbackApplicabilityByCatalogId).not.toHaveProperty('agent-inbox');
     expect(result.feedbackApplicabilityByCatalogId.techdata).toBe('not_applicable');
     expect(result.feedbackApplicabilityByCatalogId['domain-inbox']).toBe('not_applicable');
@@ -258,12 +258,9 @@ describe('daily PII-free capture receipts', () => {
     expect(result.feedbackApplicabilityByCatalogId.motion).toBe('applicable');
     expect(
       Object.entries(result.feedbackApplicabilityByCatalogId)
-        .filter(
-          ([id]) =>
-            !['site-health', 'techdata', 'motion', 'domain-inbox', 'linkedin-insights'].includes(id)
-        )
+        .filter(([id]) => !['techdata', 'motion', 'domain-inbox', 'linkedin-insights'].includes(id))
         .map(([, applicability]) => applicability)
-    ).toEqual(Array.from({ length: reportProjects.length - 5 }, () => 'unknown'));
+    ).toEqual(Array.from({ length: reportProjects.length - 4 }, () => 'unknown'));
     expect(Object.keys(result.nativeSessionsApplicabilityByCatalogId)).toHaveLength(
       reportProjects.length
     );
@@ -373,14 +370,9 @@ describe('daily PII-free capture receipts', () => {
       .filter(([, applicability]) => applicability === 'not_applicable')
       .map(([id]) => id)
       .sort();
-    expect(browserNotApplicable).toEqual([
-      'domain-inbox',
-      'fleet-social',
-      'linkedin-insights',
-      'site-health',
-    ]);
+    expect(browserNotApplicable).toEqual(['domain-inbox', 'fleet-social', 'linkedin-insights']);
     expect(result.browserVisitorsApplicabilityByCatalogId).not.toHaveProperty('agent-inbox');
-    for (const id of ['fleet-social', 'site-health']) {
+    for (const id of ['fleet-social']) {
       const policy = nativeApplicability.products.find((product) => product.id === id);
       expect(policy?.browserVisitors).toBe('not-applicable');
       expect(policy?.browserVisitorsReason).toBeTruthy();
@@ -431,7 +423,6 @@ describe('daily PII-free capture receipts', () => {
       'domain-inbox',
       'fleet-social',
       'linkedin-insights',
-      'site-health',
       'techdata',
     ]);
     expect(Object.values(result.applicabilityByCatalogId)).not.toContain('waitlist');
