@@ -166,6 +166,57 @@ test('ignored local data and unproven generated directories prevent deletion', a
   assert.equal(readFileSync(join(row.path, 'private-data', 'keep.txt'), 'utf8'), 'unknown data');
 });
 
+test('direct cleanup lets retired worktrees with empty Wrangler folders qualify', async () => {
+  const { manager, repo, create } = fixture();
+  writeFileSync(join(repo, '.gitignore'), '.wrangler/\n');
+  mkdirSync(join(repo, 'packages', 'app'), { recursive: true });
+  writeFileSync(join(repo, 'packages', 'app', 'source.txt'), 'tracked project');
+  git(repo, 'add', '.gitignore', 'packages/app/source.txt');
+  git(repo, 'commit', '-m', 'Wrangler fixture');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const row = await create('empty-wrangler');
+  const { retired } = await manager.close(row.id, { retain: true });
+  const directory = join(retired, 'packages', 'app', '.wrangler', 'tmp', 'bundle');
+  mkdirSync(directory, { recursive: true });
+  const automatic = await manager.gc({ idleMinutes: 0 });
+  assert.deepEqual(automatic.workspaces.find(({ id }) => id === row.id).blockers, ['unknown-ignored-data']);
+  const preview = await manager.close(row.id, { dryRun: true });
+  assert.equal(preview.action, 'delete-worktree', JSON.stringify(preview.blockers));
+  assert.deepEqual(preview.ignoredArtifacts, ['packages/app/.wrangler']);
+  assert.ok(existsSync(directory));
+  const receipt = await manager.close(row.id);
+  assert.equal(receipt.action, 'delete-worktree');
+  assert.equal(existsSync(retired), false);
+  assert.equal(git(repo, 'worktree', 'list', '--porcelain').includes(retired), false);
+});
+
+test('Wrangler data and symlinks prevent direct cleanup', async () => {
+  const { folder, manager, repo, create } = fixture();
+  writeFileSync(join(repo, '.gitignore'), '.wrangler/\n');
+  git(repo, 'add', '.gitignore');
+  git(repo, 'commit', '-m', 'Wrangler fixture');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const row = await create('saved-wrangler');
+  const { retired } = await manager.close(row.id, { retain: true });
+  const outside = join(folder, 'outside');
+  mkdirSync(outside);
+  const wrangler = join(retired, '.wrangler');
+  mkdirSync(wrangler);
+  symlinkSync(outside, join(wrangler, 'link'));
+  assert.deepEqual((await manager.close(row.id, { dryRun: true })).blockers, ['unknown-ignored-data']);
+  assert.ok(lstatSync(join(wrangler, 'link')).isSymbolicLink());
+  rmSync(join(wrangler, 'link'));
+
+  assert.equal((await manager.close(row.id, { dryRun: true })).action, 'delete-worktree');
+  manager.openFiles = () => {
+    writeFileSync(join(wrangler, 'local.sqlite'), 'local state');
+    return 0;
+  };
+  await assert.rejects(manager.close(row.id), /unknown-ignored-data/);
+  assert.equal(readFileSync(join(wrangler, 'local.sqlite'), 'utf8'), 'local state');
+  assert.ok(existsSync(outside));
+});
+
 test('SwiftPM build output is disposable but edits to dependency checkouts are protected', async () => {
   const { manager, repo, create } = fixture();
   writeFileSync(join(repo, '.gitignore'), '.build/\n');
