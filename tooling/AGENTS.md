@@ -27,8 +27,8 @@ the workflow remains functional without it before that date.
   them here.
 - Treat everything under `preserved/legacy-fleet-tooling/` as noncanonical
   history. Do not invoke or extend it as an active capability.
-- Site Health owns AI visibility, Search Console, and portfolio performance
-  collection. Never update the retained copies here as a second source of
+- App Health’s local Fleet workspace owns AI visibility, Search Console, and
+  portfolio performance collection. Never update the retained copies here as a second source of
   truth.
 - Keep each skill self-contained under `skills/<name>/` and run the tooling
   validator after changing scripts or skills.

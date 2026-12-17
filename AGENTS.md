@@ -6,7 +6,7 @@ SaaS Maker owns only:
 
 - the filtered public portfolio projection at `catalog/generated/public.json`
   and reusable catalog generators; the private source and operational views
-  belong to Site Health, not this repository;
+  belong to App Health’s local Fleet workspace;
 - the public product directory;
 - the public scored ideas catalog under `/ideas`;
 - package documentation;
@@ -17,7 +17,7 @@ SaaS Maker owns only:
 - @saas-maker/ai-chat-footer;
 - @saas-maker/portfolio-project-strip;
 - an export-only recovery bridge at `/projects?view=scoreboard` for previous
-  account-scoped browser workspaces; all portfolio editing lives in Site Health;
+  account-scoped browser workspaces; portfolio editing lives in App Health’s local Fleet workspace;
 - the feedback and subscription APIs, image upload, project keys, narrow auth,
   and private inbox.
 - public, credential-free reusable workflows, Fleet-owned skills, operator
@@ -47,8 +47,7 @@ For the initial cutover, verify exact-main MCP CI, then retire the legacy deploy
 path and workflows before the first SaaS Maker deployment. See the package's
 `PROJECT_STATUS.md` for the order.
 
-SaaS Maker Tooling owns shared schedules, skills, and host automation. Site
-Health owns the private catalog, readiness checklist, scores, evidence, history
+SaaS Maker Tooling owns shared schedules, skills, and host automation. App Health’s local Fleet workspace owns the private catalog, readiness checklist, scores, evidence, history
 and portfolio operations. Shared generators resolve its owner-local catalog;
 SaaS Maker pages consume only the checked-in public projection. Drank, PSI
 Swarm, Reel Pipeline, CodeVetter, App Health, and Mobile Dev Cockpit remain
@@ -75,14 +74,14 @@ pnpm check:docs
 ~~~
 
 Use PROJECT_STATUS.md for durable status. Edit classifications only in
-`../site-health/catalog/projects.json`: product records and repository-review
+`../app-health/local/fleet-owner/catalog/projects.json`: product records and repository-review
 rows live there. `catalog/projects.json` may remain a compatibility symlink. The raw source is private, owner-local and gitignored. Public catalogue
 data is projected into checked-in `catalog/generated/public.json`; public SaaS
 Maker pages never read private Fleet state at runtime. See `catalog/README.md`.
 
 The public directory labels each entry's curated `technologies` as “Prominent
 tools.” When a product's material stack changes, update the canonical
-`projects[<id>].presentation.directory.technologies` entry in `../site-health/catalog/projects.json` and run
+`projects[<id>].presentation.directory.technologies` entry in `../app-health/local/fleet-owner/catalog/projects.json` and run
 `pnpm catalog:sync-public` here in the same task. Never hand-edit the generated
 catalog or expand this field into a dependency inventory.
 
