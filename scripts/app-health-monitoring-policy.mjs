@@ -1,6 +1,9 @@
 import { isIP } from 'node:net';
 
-export function appHealthMonitoringManifests(catalog) {
+export function appHealthMonitoringManifests(
+  catalog,
+  catalogPath = 'site-health/catalog/projects.json'
+) {
   const projects = [];
   const journeys = [];
   const identities = new Set();
@@ -88,8 +91,7 @@ export function appHealthMonitoringManifests(catalog) {
     coverage: { schema_version: 1, projects },
     probes: {
       schema_version: 1,
-      generated_from:
-        'site-health/catalog/projects.json projects[].systems.probe (pnpm catalog:sync)',
+      generated_from: `${catalogPath} projects[].systems.probe (pnpm catalog:sync)`,
       purpose: catalog.systems?.probeJourneys?.purpose,
       source_issue: catalog.systems?.probeJourneys?.sourceIssue,
       journeys,

@@ -14,7 +14,7 @@ if (
   realpathSync(compatibility) !== realpathSync(generated)
 ) {
   throw new Error(
-    'Site Health backend must link to its generated operations view, never the editable source'
+    'The owner backend must link to its generated operations view, never the editable source'
   );
 }
 const structured = JSON.parse(readFileSync(source, 'utf8'));
@@ -45,5 +45,5 @@ for (const row of repositories) {
     );
 }
 console.log(
-  `One editable source: ${projects.size} projects, ${repositories.length} classified repository rows; generated Site Health view matches`
+  `One editable source: ${projects.size} projects, ${repositories.length} classified repository rows; generated operations view matches`
 );

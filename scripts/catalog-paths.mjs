@@ -2,8 +2,7 @@ import { existsSync, realpathSync, lstatSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 
-// The private catalog belongs to Site Health. Resolve the primary workspace
-// even when a shared generator runs in an isolated SaaS Maker worktree.
+// Resolve the primary Fleet workspace even from an isolated SaaS Maker worktree.
 export function primaryFleetRoot(repoRoot) {
   const result = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
     cwd: repoRoot,
@@ -15,21 +14,19 @@ export function primaryFleetRoot(repoRoot) {
 }
 
 export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) } = {}) {
+  const appHealthRoot = join(fleetRoot, 'app-health/local/fleet-owner');
   const siteHealthRoot = join(fleetRoot, 'site-health');
-  const ownerSource = join(siteHealthRoot, 'catalog/projects.json');
+  const appHealthSource = join(appHealthRoot, 'catalog/projects.json');
+  const siteHealthSource = join(siteHealthRoot, 'catalog/projects.json');
   const legacySource = join(repoRoot, 'catalog/projects.json');
-  if (
-    existsSync(ownerSource) &&
-    existsSync(legacySource) &&
-    realpathSync(ownerSource) !== realpathSync(legacySource)
-  ) {
+  const sources = [appHealthSource, siteHealthSource, legacySource].filter(existsSync);
+  if (new Set(sources.map((path) => realpathSync(path))).size > 1) {
     throw new Error(
-      'Two editable portfolio catalogs found. Keep the canonical source in Site Health and use a compatibility symlink.'
+      'Multiple editable portfolio catalogs found. Keep one canonical source and use compatibility symlinks at the other paths.'
     );
   }
-  // Retain old standalone tooling checkouts during the ownership transition.
-  // A compatibility symlink still resolves to the single Site Health file.
-  const source = existsSync(ownerSource) || !existsSync(legacySource) ? ownerSource : legacySource;
+  const source = sources[0] ?? siteHealthSource;
+  const ownerRoot = source === appHealthSource ? appHealthRoot : siteHealthRoot;
   const catalogRoot = dirname(source);
   return {
     fleetRoot,
@@ -38,6 +35,6 @@ export function catalogPaths(repoRoot, { fleetRoot = primaryFleetRoot(repoRoot) 
     source,
     operations: join(catalogRoot, 'generated/operations.json'),
     repositoryTable: join(catalogRoot, 'generated/repository-classifications.md'),
-    compatibility: join(siteHealthRoot, 'apps/backend/config/projects.json'),
+    compatibility: join(ownerRoot, 'apps/backend/config/projects.json'),
   };
 }
