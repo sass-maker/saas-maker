@@ -1,6 +1,6 @@
 import { readFileSync, realpathSync, lstatSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
+import { generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
@@ -19,7 +19,7 @@ if (
 }
 const structured = JSON.parse(readFileSync(source, 'utf8'));
 if (structured.catalogSchemaVersion !== 2) throw new Error('Expected catalog schema 2');
-const catalog = compatibilityCatalog(structured);
+const catalog = generatedOperationsCatalog(structured);
 if (!isDeepStrictEqual(structureCatalog(catalog), structured))
   throw new Error('Unmapped source fields');
 if (!isDeepStrictEqual(JSON.parse(readFileSync(generated, 'utf8')), catalog))

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { readFile, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
+import { generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
@@ -19,7 +19,7 @@ async function syncOperations() {
   const outputPath = paths.operations;
   const source = JSON.parse(await readFile(sourcePath, 'utf8'));
   if (source.catalogSchemaVersion !== 2) throw new Error('Expected structured catalog schema 2');
-  const output = compatibilityCatalog(source);
+  const output = generatedOperationsCatalog(source);
   if (!isDeepStrictEqual(structureCatalog(output), source))
     throw new Error('Unmapped source fields: refusing to generate a lossy compatibility view');
   let current;

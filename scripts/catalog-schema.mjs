@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 // Lossless storage mapping. Legacy names remain an API for existing consumers,
 // never a second set of owner decisions. Unknown fields are retained verbatim.
 export const fieldMap = {
@@ -82,6 +84,7 @@ export function structureCatalog(legacy) {
   if (legacy.catalogSchemaVersion === 2) return structuredClone(legacy);
   if (Object.hasOwn(legacy, 'catalogSchemaVersion')) throw new Error('Unknown catalog schema');
   const catalog = { catalogSchemaVersion: 2, ...structuredClone(legacy) };
+  delete catalog.catalogSourceSha256;
   catalog.projects = legacy.projects.map((project) => {
     const result = {};
     const retained = structuredClone(project);
@@ -128,4 +131,15 @@ export function compatibilityCatalog(source) {
     return result;
   });
   return catalog;
+}
+
+
+export function generatedOperationsCatalog(source) {
+  if (source.catalogSchemaVersion !== 2 || Object.hasOwn(source, 'catalogSourceSha256')) {
+    throw new Error('Expected a structured catalog without generated metadata');
+  }
+  return {
+    ...compatibilityCatalog(source),
+    catalogSourceSha256: createHash('sha256').update(JSON.stringify(source)).digest('hex'),
+  };
 }

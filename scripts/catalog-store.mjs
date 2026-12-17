@@ -1,7 +1,7 @@
 import { readFile, realpath, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
+import { compatibilityCatalog, generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
@@ -50,7 +50,7 @@ async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
 
   try {
     if (writeOperations) {
-      const renderedOperations = `${JSON.stringify(legacy, null, 2)}\n`;
+      const renderedOperations = `${JSON.stringify(generatedOperationsCatalog(next), null, 2)}\n`;
       const currentOperations = await readFile(generated, 'utf8').catch((error) => {
         if (error.code === 'ENOENT') return null;
         throw error;
