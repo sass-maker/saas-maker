@@ -4,7 +4,7 @@ SaaS Maker owns the public product directory and a small set of reusable,
 backend-free product packages. It also provides the focused Feedback service,
 image upload, project keys, and private feedback inbox.
 
-Site Health owns private project identity and portfolio operations. SaaS Maker
+App Health’s local Fleet workspace owns private project identity and portfolio operations. SaaS Maker
 consumes only its checked-in, privacy-filtered public catalog and never reads
 private Fleet state at runtime. Reusable public automation is canonical under
 [`tooling/`](tooling/README.md) and indexed at
