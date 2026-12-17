@@ -4,7 +4,7 @@
  * places it is declared, and report every field where they disagree.
  *
  * The four sources (SAR-9):
- *   registry   geoIdentities[] in site-health/apps/backend/config/projects.json
+ *   registry   geoIdentities[] in the Fleet owner operations view
  *   directory  projects[].public in the same file, as projected into
  *              saas-maker/catalog/generated/public.json (sassmaker.com)
  *   github     the owning org repo's name / description / homepageUrl
@@ -30,17 +30,14 @@
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { catalogPaths, isMainModule } from '../../scripts/catalog-paths.mjs';
 
 const execFileAsync = promisify(execFile);
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
-const fleetRoot = path.resolve(repoRoot, '..');
-const catalogPath = path.resolve(
-  process.env.FLEET_PUBLIC_PRODUCTS_PATH ??
-    path.join(fleetRoot, 'site-health/apps/backend/config/projects.json')
-);
+const { fleetRoot, operationsInput } = catalogPaths(repoRoot);
+const catalogPath = path.resolve(process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? operationsInput);
 const projectionPath = path.join(repoRoot, 'catalog/generated/public.json');
 const sourcesPath = path.join(repoRoot, 'tooling/config/entity-identity-sources.json');
 const canonicalPath = path.join(repoRoot, 'tooling/config/entity-identity-canonical.json');
@@ -534,7 +531,7 @@ function renderMarkdown(report, standard = DEFAULT_DESCRIPTION_STANDARD) {
 
 // Behind the entrypoint guard so the classifier above is importable by tests
 // without the report running as a side effect of the import.
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(error);
     process.exitCode = 1;

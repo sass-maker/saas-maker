@@ -1,11 +1,14 @@
 # Portfolio catalog
 
-**Edit only Site Health’s `catalog/projects.json`.** The private owner-local
-source is `/Users/sarthak/Desktop/fleet/site-health/catalog/projects.json`.
-SaaS Maker owns the public projection and shared generators. Its old source path
-may be a compatibility symlink to that single file; a second editable copy is
-rejected. See [ownership](https://github.com/sass-maker/site-health/blob/main/docs/ownership.md).
-The source schema version is 2.
+The generators use the owner-local catalog at `app-health/local/fleet-owner/catalog/projects.json`
+when it exists. Before the move, they continue to use `site-health/catalog/projects.json`.
+Edit the single selected file. Site Health and SaaS Maker paths may be compatibility
+symlinks to it. Generators refuse to run if those paths refer to different files.
+Public projection generation checks that ownership even when
+`FLEET_PUBLIC_PRODUCTS_PATH` is set. The override accepts a standalone fixture
+when no owner catalog exists, or an alias to the selected catalog.
+
+SaaS Maker owns the public projection and shared generators. The source schema version is 2.
 
 ## Project structure
 
@@ -66,7 +69,7 @@ Run after editing:
 
 ```sh
 pnpm catalog:sync
-pnpm --dir ../site-health docs:projects
+pnpm --dir ../app-health/local/fleet-owner docs:projects
 ```
 
 - `generated/public.json`: public projection. `products` and `pastProjects`
@@ -75,20 +78,25 @@ pnpm --dir ../site-health docs:projects
   presentation fields and explicit availability labels; private/internal
   profiles omit operational domains and destination URLs. Past standalone
   repositories remain separate from those roster counts.
-- Site Health `catalog/generated/repository-classifications.md`: private repository review table.
-- Site Health `catalog/generated/operations.json`: private, generated compatibility
-  view for existing tools. Its `apps/backend/config/projects.json` links here. Never edit
+- Owner `catalog/generated/repository-classifications.md`: private repository review table.
+- Owner `catalog/generated/operations.json`: private, generated compatibility
+  view for existing tools. The owner backend’s `apps/backend/config/projects.json` links here. Never edit
   either path. It is a disposable output, not a classification source.
 - Per-system policy manifests are generated in place by `catalog:sync` from the
   `systems` sections: `tooling/config/{clarity-projects,clarity-journeys,
   clarity-capabilities,sites,entity-identity-canonical,entity-identity-sources,
-  ai-client-standard,design-workflow}.json` and Site Health's
+  ai-client-standard,design-workflow}.json` and the owner backend’s
   `apps/backend/config/{footer-surfaces,geo-observatory,project-actions-policy,
   ai-visibility,psi-portfolio-targets,root-brands,root-search-queries,
   search-console,indexnow,capabilities}.json`. Never hand-edit these; edit the
   catalog and re-sync. Fleet-global blocks live under top-level `systems`;
   per-project entries live under `projects[].systems`. Each ordered manifest
-  stores its `order` list so regeneration is stable.
+  stores its `order` list so regeneration is stable. Legacy local consumers
+  can link `site-health/catalog/generated` to the owner’s generated directory
+  and link individual `site-health/apps/backend/config` policy files to the
+  corresponding owner files. The legacy `config/projects.json` link must reach
+  the generated operations view. Keep any independent historical copies in the
+  archive checkout, outside the compatibility paths.
 - `tooling/config/design-policy.json` projects the four Fleet design/quality
   blocks; `tooling/config/ui-adoption.json` projects optional per-project UI
   evidence in catalog order. See the canonical

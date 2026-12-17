@@ -436,31 +436,6 @@
       }
     },
     {
-      "id": "site-health",
-      "name": "Site Health",
-      "description": "A local portfolio dashboard for domains, performance, search, and AI visibility evidence.",
-      "form": "Local dashboard",
-      "platforms": [
-        "Web",
-        "Local"
-      ],
-      "technologies": [
-        "Astro",
-        "TypeScript",
-        "Node.js"
-      ],
-      "group": "current",
-      "makerNote": "I built Site Health because I needed one clear view of Fleet’s domains, performance, search visibility, and AI visibility.",
-      "purposeContract": {
-        "purpose": "Site Health gives the Fleet owner one private, evidence-backed view of portfolio inventory and public-surface health.",
-        "audience": "The owner operating a large portfolio of independent software projects.",
-        "outcome": "Know what exists, what is live, and where domains, performance, search, or AI visibility need attention.",
-        "mechanism": "A local five-area dashboard joins the canonical catalog with provider, repository, performance, search, and visibility evidence."
-      },
-      "roster": "current",
-      "availability": "internal-private"
-    },
-    {
       "id": "live",
       "name": "Live",
       "description": "Explore hobbies and possibilities, build a personal bucket list, and save your progress on this device or in your account.",
@@ -2469,16 +2444,18 @@
       "id": "app-health",
       "name": "App Health",
       "description": "Web analytics, product events, logs, and endpoint health in one workspace.",
-      "form": "Product analytics and monitoring service",
+      "form": "Product analytics and monitoring service with a local Fleet dashboard",
       "platforms": [
         "Web",
-        "API"
+        "API",
+        "Local"
       ],
       "technologies": [
         "React",
         "shadcn/ui",
         "Cloudflare Workers",
-        "Swift"
+        "Swift",
+        "Astro"
       ],
       "group": "current",
       "makerNote": "I built App Health because checking Sentry, PostHog, Slack, and cloud consoles separately made basic product health too fragmented.",
@@ -3617,6 +3594,24 @@
     }
   ],
   "archivedDirectory": [
+    {
+      "id": "site-health",
+      "name": "Site Health",
+      "description": "A local portfolio dashboard for domains, performance, search, and AI visibility evidence.",
+      "form": "Local dashboard",
+      "platforms": [
+        "Web",
+        "Local"
+      ],
+      "technologies": [
+        "Astro",
+        "TypeScript",
+        "Node.js"
+      ],
+      "roster": "archived",
+      "availability": "archived",
+      "profileUrl": "https://sassmaker.com/p/site-health"
+    },
     {
       "id": "chatgpt-connections",
       "name": "MCP Connections",

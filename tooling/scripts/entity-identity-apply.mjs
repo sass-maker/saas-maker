@@ -39,13 +39,13 @@
 
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { catalogPaths } from '../../scripts/catalog-paths.mjs';
 import { compatibilityCatalog } from '../../scripts/catalog-schema.mjs';
 import { saveCatalog } from '../../scripts/catalog-store.mjs';
 
 const repoRoot = path.resolve(import.meta.dirname, '../..');
 const catalogPath = path.resolve(
-  process.env.FLEET_PUBLIC_PRODUCTS_PATH ??
-    path.join(repoRoot, 'catalog/projects.json')
+  process.env.FLEET_PUBLIC_PRODUCTS_PATH ?? catalogPaths(repoRoot).source
 );
 const decisionsPath = path.join(repoRoot, 'tooling/config/entity-identity-canonical.json');
 
@@ -69,6 +69,13 @@ function arrayBody(lines, key) {
   return [open + 1, close];
 }
 
+function structureDelta(line) {
+  const structure = line.replace(/"(?:[^"\\]|\\.)*"/g, '');
+  const opens = (structure.match(/[[{]/g) ?? []).length;
+  const closes = (structure.match(/[\]}]/g) ?? []).length;
+  return opens - closes;
+}
+
 /**
  * Element blocks inside an array body, split on brace balance at the element
  * indent. Returns [{ start, end }] line ranges, end exclusive.
@@ -78,11 +85,9 @@ function elementBlocks(lines, [from, to]) {
   let depth = 0;
   let start = -1;
   for (let i = from; i < to; i += 1) {
-    const line = lines[i];
-    const opens = (line.match(/[[{]/g) ?? []).length;
-    const closes = (line.match(/[\]}]/g) ?? []).length;
-    if (depth === 0 && opens > 0) start = i;
-    depth += opens - closes;
+    const delta = structureDelta(lines[i]);
+    if (depth === 0 && delta > 0) start = i;
+    depth += delta;
     if (depth === 0 && start !== -1) {
       blocks.push({ start, end: i + 1 });
       start = -1;
@@ -113,9 +118,7 @@ function findKeyLine(lines, block, key, indent) {
 function valueEndLine(lines, line) {
   let depth = 0;
   for (let i = line; i < lines.length; i += 1) {
-    const opens = (lines[i].match(/[[{]/g) ?? []).length;
-    const closes = (lines[i].match(/[\]}]/g) ?? []).length;
-    depth += opens - closes;
+    depth += structureDelta(lines[i]);
     if (depth <= 0) return i;
   }
   throw new Error(`unterminated value at line ${line + 1}`);
@@ -147,21 +150,26 @@ function setAliases(lines, block, indent, aliases) {
   const pad = ' '.repeat(indent);
   let line = findKeyLine(lines, block, 'aliases', indent);
   if (line === -1) {
+    if (aliases.length === 0) return false;
     const anchor = findKeyLine(lines, block, 'name', indent);
     if (anchor === -1) throw new Error('no "aliases" key and no "name" to anchor it to');
-    line = valueEndLine(lines, anchor) + 1;
-    lines.splice(line, 0, `${pad}"aliases": [],`);
+    const after = valueEndLine(lines, anchor);
+    const trailing = lines[after].trimEnd().endsWith(',') ? ',' : '';
+    if (!trailing) lines[after] += ',';
+    line = after + 1;
+    lines.splice(line, 0, `${pad}"aliases": []${trailing}`);
   }
   const end = valueEndLine(lines, line);
+  const trailing = lines[end].trimEnd().endsWith(',') ? ',' : '';
   const rendered =
     aliases.length === 0
-      ? [`${pad}"aliases": [],`]
+      ? [`${pad}"aliases": []${trailing}`]
       : [
           `${pad}"aliases": [`,
           ...aliases.map(
             (a, i) => `${pad}  ${JSON.stringify(a)}${i === aliases.length - 1 ? '' : ','}`
           ),
-          `${pad}],`,
+          `${pad}]${trailing}`,
         ];
   const current = lines.slice(line, end + 1);
   if (current.length === rendered.length && current.every((l, i) => l === rendered[i])) return false;
@@ -177,18 +185,16 @@ function setAliases(lines, block, indent, aliases) {
 function setRegistryDescription(lines, block, indent, description) {
   const existing = findKeyLine(lines, block, 'description', indent);
   const pad = ' '.repeat(indent);
-  const rendered = `${pad}"description": ${JSON.stringify(description)},`;
-  if (existing !== -1) {
-    if (lines[existing] === rendered) return false;
-    edits.push({ before: lines[existing], after: rendered });
-    lines[existing] = rendered;
-    return true;
-  }
+  const rendered = `${pad}"description": ${JSON.stringify(description)}`;
+  if (existing !== -1) return setScalar(lines, block, 'description', indent, description);
   const aliases = findKeyLine(lines, block, 'aliases', indent);
-  if (aliases === -1) throw new Error('no "aliases" key to anchor description to');
-  const after = valueEndLine(lines, aliases);
-  edits.push({ before: '(absent)', after: rendered });
-  lines.splice(after + 1, 0, rendered);
+  const anchor = aliases === -1 ? findKeyLine(lines, block, 'name', indent) : aliases;
+  if (anchor === -1) throw new Error('no identity name or aliases to anchor description to');
+  const after = valueEndLine(lines, anchor);
+  const trailing = lines[after].trimEnd().endsWith(',') ? ',' : '';
+  if (!trailing) lines[after] += ',';
+  edits.push({ before: '(absent)', after: `${rendered}${trailing}` });
+  lines.splice(after + 1, 0, `${rendered}${trailing}`);
   return true;
 }
 
@@ -301,12 +307,14 @@ for (const decision of decisions.decisions) {
   }
 }
 
+const mirroredDescriptions = new Map();
 if (decisions.rules?.registryDescriptionMirrorsPublic?.enabled) {
   for (const identity of catalog.geoIdentities) {
     const description = publicById.get(identity.id)?.description;
     if (!description) continue;
     const block = indexBlocks('geoIdentities').get(identity.id);
-    if (!block) continue;
+    if (!block) throw new Error(`${identity.id}: could not locate registry description block`);
+    mirroredDescriptions.set(identity.id, description);
     if (setRegistryDescription(lines, block, 6, description)) changed += 1;
   }
 }
@@ -321,6 +329,12 @@ if (reparsed.projects.length !== catalog.projects.length) {
 }
 if (reparsed.geoIdentities.length !== catalog.geoIdentities.length) {
   throw new Error('geoIdentities[] length changed — refusing to write');
+}
+if (mirroredDescriptions.size > 0) {
+  const actual = new Map(reparsed.geoIdentities.map(({ id, description }) => [id, description]));
+  for (const [id, description] of mirroredDescriptions) {
+    if (actual.get(id) !== description) throw new Error(`${id}: registry description not applied`);
+  }
 }
 for (const decision of decisions.decisions) {
   const p = reparsed.projects.find((x) => x.id === decision.id);
@@ -359,6 +373,7 @@ if (showDiff) {
 }
 
 if (changed === 0) {
+  if (!checkOnly && !showDiff) await saveCatalog(catalogPath, reparsed, sourceRaw);
   console.log('entity-identity-apply: catalog already matches the decision record.');
   process.exit(0);
 }
@@ -368,6 +383,8 @@ if (checkOnly) {
   for (const edit of edits) console.error(`  - ${edit.before.trim()}\n  + ${edit.after.trim()}`);
   process.exit(1);
 }
+
+if (showDiff) process.exit(0);
 
 await saveCatalog(catalogPath, reparsed, sourceRaw);
 console.log(`entity-identity-apply: applied ${changed} field change(s) to ${catalogPath}`);

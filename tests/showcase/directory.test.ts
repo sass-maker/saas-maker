@@ -417,7 +417,7 @@ describe('verified public Fleet directory', () => {
       publicUrlLabel: 'Landing page',
       group: 'current',
     });
-    for (const id of ['site-health', 'domain-inbox', 'nutrition-formula-engine', 'fleet-social']) {
+    for (const id of ['domain-inbox', 'nutrition-formula-engine', 'fleet-social']) {
       expect(catalog.directory.find((project: { id: string }) => project.id === id)).toMatchObject({
         availability: 'internal-private',
       });
@@ -431,10 +431,15 @@ describe('verified public Fleet directory', () => {
         publicUrlLabel: 'Visit website',
       });
     }
-    expect(ids).not.toContain('reader');
+    for (const id of ['reader', 'site-health']) {
+      expect(ids).not.toContain(id);
+      expect(
+        catalog.archivedDirectory.find((project: { id: string }) => project.id === id)
+      ).toMatchObject({ roster: 'archived', availability: 'archived' });
+    }
     expect(
-      catalog.archivedDirectory.find((project: { id: string }) => project.id === 'reader')
-    ).toMatchObject({ roster: 'archived', availability: 'archived' });
+      catalog.directory.find((project: { id: string }) => project.id === 'app-health')
+    ).toMatchObject({ platforms: expect.arrayContaining(['Local']) });
     for (const id of ['ai-game']) {
       expect(catalog.directory.find((project: { id: string }) => project.id === id)).toMatchObject({
         availability: 'preview-not-qualified',

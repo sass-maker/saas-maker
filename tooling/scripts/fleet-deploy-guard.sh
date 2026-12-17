@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-ROOT="${FLEET_ROOT_OVERRIDE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)}"
+CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/catalog-paths.mjs"
 FORCE=false
 CHECKOUT=""
 TARGET_ID=""
@@ -37,9 +37,18 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+ROOT="${FLEET_ROOT_OVERRIDE:-$(node "$CATALOG_PATHS" --fleet-root)}"
+if [[ -z "$ROOT" ]]; then
+  echo "Could not resolve the Fleet workspace" >&2
+  exit 1
+fi
 DIR="$ROOT/$PROJECT"
 PROJECT_DIR="$DIR"
-REGISTRY="$ROOT/site-health/apps/backend/config/projects.json"
+REGISTRY="$(node "$CATALOG_PATHS" --operations "$ROOT")"
+if [[ -z "$REGISTRY" ]]; then
+  echo "Could not resolve the Fleet operations catalog" >&2
+  exit 1
+fi
 
 is_git_worktree_root() {
   local directory="$1"
@@ -51,7 +60,7 @@ is_git_worktree_root() {
 
 if ! is_git_worktree_root "$DIR"; then
   repo_path=""
-  if [[ -d "$ROOT/.git" && -f "$REGISTRY" ]] && command -v jq >/dev/null 2>&1; then
+  if [[ ( -d "$ROOT/.git" || -f "$ROOT/.git" ) && -f "$REGISTRY" ]] && command -v jq >/dev/null 2>&1; then
     repo_path="$(
       jq -r --arg project "$PROJECT" '
         .projects[]
@@ -74,20 +83,32 @@ fi
 
 DIR="$(cd "$DIR" && pwd -P)"
 PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd -P)"
-# Managed release checkouts must belong to the selected canonical repository.
-# An arbitrary checkout cannot retarget the project guard.
-if [[ -n "$CHECKOUT" ]]; then
-  canonical_common=$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-  checkout_common=$(git -C "$CHECKOUT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
-  if [[ -z "$canonical_common" || "$checkout_common" != "$canonical_common" || "$PROJECT_DIR" != "$DIR" ]]; then
-    echo "PROJECT: $PROJECT"
-    echo "  ✗ checkout is not a linked worktree of the selected standalone project"
-    exit 1
-  fi
-  DIR=$(git -C "$CHECKOUT" rev-parse --show-toplevel)
-  PROJECT_DIR="$DIR"
-fi
+# Bind checks to the standalone or registered embedded package being published.
+reject_checkout() {
+  echo "PROJECT: $PROJECT"
+  echo "  ✗ checkout is not a linked worktree of the selected standalone project or its registered embedded package"
+  exit 1
+}
 
+if [[ "$PROJECT_DIR" != "$DIR" && "$PROJECT_DIR" != "$DIR/"* ]]; then
+  reject_checkout
+fi
+if [[ -n "$CHECKOUT" ]]; then
+  CHECKOUT="$(cd "$CHECKOUT" 2>/dev/null && pwd -P)" || reject_checkout
+  if [[ "$CHECKOUT" == "$PROJECT_DIR" ]]; then
+    CHECKOUT=""
+  else
+    canonical_common=$(git -C "$DIR" rev-parse --path-format=absolute --git-common-dir)
+    checkout_common=$(git -C "$CHECKOUT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || reject_checkout
+    checkout_root=$(git -C "$CHECKOUT" rev-parse --show-toplevel 2>/dev/null) || reject_checkout
+    project_subpath="${PROJECT_DIR#"$DIR"}"
+    if [[ "$checkout_common" != "$canonical_common" || "$CHECKOUT" != "$checkout_root$project_subpath" ]]; then
+      reject_checkout
+    fi
+    DIR="$checkout_root"
+    PROJECT_DIR="$CHECKOUT"
+  fi
+fi
 cd "$DIR"
 
 pass=0

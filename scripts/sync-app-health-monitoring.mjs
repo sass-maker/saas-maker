@@ -17,8 +17,11 @@ if (
 const target = resolve(args[targetIndex + 1]);
 if (JSON.parse(readFileSync(resolve(target, 'package.json'), 'utf8')).name !== 'app-health')
   throw new Error('--target must be an App Health checkout');
-const source = catalogPaths(resolve(dirname(fileURLToPath(import.meta.url)), '..')).source;
-const manifests = appHealthMonitoringManifests(JSON.parse(readFileSync(source, 'utf8')));
+const paths = catalogPaths(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
+const manifests = appHealthMonitoringManifests(
+  JSON.parse(readFileSync(paths.source, 'utf8')),
+  paths.sourceProvenance
+);
 for (const [name, value] of [
   ['apps/probe/journeys.json', manifests.probes],
   ['.fleet-local/monitoring-policy.json', manifests.coverage],

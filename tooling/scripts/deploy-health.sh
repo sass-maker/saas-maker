@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(pwd)"
-TARGETS_FILE="site-health/apps/backend/config/projects.json"
+TARGETS_FILE=""
 CHECK_GITHUB=true
 CHECK_CLOUDFLARE=true
 CHECK_STANDARDS=true
@@ -53,7 +53,59 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+CATALOG_PATHS="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/scripts/catalog-paths.mjs"
 cd "$ROOT"
+if [[ "$CHECK_STANDARDS" == true || "$CHECK_GITHUB" == true || "$CHECK_CLOUDFLARE" == true ]]; then
+  if [[ -z "$TARGETS_FILE" ]]; then
+    TARGETS_FILE="$(node "$CATALOG_PATHS" --operations "$PWD")"
+  fi
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "FAIL jq is required to validate the Fleet operations catalog" >&2
+    exit 1
+  fi
+  if [[ ! -r "$TARGETS_FILE" ]] || ! jq -es --argjson check_cloudflare "$CHECK_CLOUDFLARE" '
+    def text: type == "string" and (test("[[:cntrl:]]") | not);
+    def optional_text: . == null or text;
+    def nonblank_text: text and test("[^[:space:]]");
+    def cloudflare_kind: . == "pages" or . == "worker";
+    def lifecycle_status: .lifecycle | if type == "object" then .status else . end;
+    def deployment_target:
+      type == "object"
+      and (.id == null or (.id | nonblank_text))
+      and (.kind | cloudflare_kind)
+      and (.name | nonblank_text)
+      and (.sourcePath | optional_text);
+    def declared_targets: (.deployTargets // []);
+    def active_cloudflare:
+      if (declared_targets | length > 0) then
+        .deployKind == "worker+pages" or (.deployKind as $kind | all(declared_targets[]; .kind == $kind))
+      elif .deployKind == "worker+pages" then false
+      elif (.deployKind | cloudflare_kind) then
+        (.cfProject | nonblank_text and (split(",") | all(.[]; nonblank_text)))
+      else true
+      end;
+    def project:
+      type == "object"
+      and (.id | nonblank_text)
+      and ([.repo, .sourcePath, .status, .tier, .deployKind, .cfProject, lifecycle_status] | all(optional_text))
+      and (.deployTargets == null or (.deployTargets | type == "array" and all(.[]; deployment_target)))
+      and (
+        (if $check_cloudflare and .status == "live" and lifecycle_status != "inactive"
+          and .tier != "out-of-fleet" and .tier != "non-product"
+         then active_cloudflare
+         else true end)
+      );
+    def report_project:
+      if project then true
+      else error("invalid deployment registration for " + (if type == "object" then (.id // "<missing id>" | tostring) else "<missing id>" end))
+      end;
+    length == 1 and (.[0] | type == "object" and (has("catalogSchemaVersion") | not)
+      and (.projects | type == "array" and all(.[]; report_project)))
+  ' "$TARGETS_FILE" >/dev/null; then
+    echo "FAIL Fleet operations catalog is missing or invalid at ${TARGETS_FILE:-the selected owner}; run pnpm catalog:sync-operations or use --targets" >&2
+    exit 1
+  fi
+fi
 
 failures=0
 warnings=0
@@ -727,7 +779,7 @@ check_cloudflare_targets() {
           | select(
               .status == "live"
               and (
-                .lifecycle.status == "inactive"
+                (.lifecycle | if type == "object" then .status else . end) == "inactive"
                 or any($ignored[];
                     .id == $project.id
                     or (.repository != null and .repository == $project.repo)
@@ -740,37 +792,13 @@ check_cloudflare_targets() {
     )
   fi
 
-  while IFS=$'\t' read -r project target_id kind target_name source_path; do
-    local repo_path
-    local head_sha
-
-    head_sha=""
-
-    repo_path="$ROOT/$source_path"
-    if [[ -n "$source_path" ]] &&
-      git -C "$repo_path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-      head_sha="$(origin_main_sha "$repo_path" || true)"
-    else
-      record "WARN" "$project/$target_id $kind target has no available source checkout at ${source_path:-<unset>}"
-    fi
-
-    case "$kind" in
-      pages)
-        check_pages_target "$project" "$target_name" "$head_sha"
-        ;;
-      worker)
-        check_worker_target "$project" "$target_name" "$head_sha"
-        ;;
-      *)
-        record "WARN" "$project target $target_id has unknown Cloudflare kind: $kind"
-        ;;
-    esac
-  done < <(
+  local selected_targets
+  if ! selected_targets="$(
     jq -r --argjson ignored "$ignored_projects_json" '.projects[]
       | . as $project
       | select(
           .status == "live"
-          and .lifecycle.status != "inactive"
+          and (.lifecycle | if type == "object" then .status else . end) != "inactive"
           and .tier != "out-of-fleet"
           and .tier != "non-product"
           and (
@@ -803,9 +831,40 @@ check_cloudflare_targets() {
         else
           empty
         end
-      | @tsv' \
+      | join("\u001f")' \
       "$TARGETS_FILE"
-  )
+  )"; then
+    record "FAIL" "Could not select Cloudflare deployment targets from $TARGETS_FILE"
+    return
+  fi
+
+  while IFS=$'\x1f' read -r project target_id kind target_name source_path; do
+    [[ -n "$project" ]] || continue
+    local repo_path
+    local head_sha
+
+    head_sha=""
+
+    repo_path="$ROOT/$source_path"
+    if [[ -n "$source_path" ]] &&
+      git -C "$repo_path" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      head_sha="$(origin_main_sha "$repo_path" || true)"
+    else
+      record "WARN" "$project/$target_id $kind target has no available source checkout at ${source_path:-<unset>}"
+    fi
+
+    case "$kind" in
+      pages)
+        check_pages_target "$project" "$target_name" "$head_sha"
+        ;;
+      worker)
+        check_worker_target "$project" "$target_name" "$head_sha"
+        ;;
+      *)
+        record "FAIL" "$project target $target_id has unsupported Cloudflare kind: $kind"
+        ;;
+    esac
+  done <<< "$selected_targets"
 
   echo
 }

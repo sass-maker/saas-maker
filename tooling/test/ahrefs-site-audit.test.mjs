@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -12,7 +13,7 @@ import {
   renderAhrefsSiteAuditMarkdown,
 } from '../lib/ahrefs-site-audit.mjs';
 import {
-  DEFAULT_BRANDS_PATH,
+  defaultBrandsPath,
   DEFAULT_OUTPUT_PATH,
   loadCanonicalBrands,
   runAhrefsSiteAuditHealth,
@@ -49,17 +50,46 @@ function healthscore(overrides = {}) {
   };
 }
 
-test('standalone paths leave the retired Fleet root behind', () => {
-  assert.equal(
-    DEFAULT_BRANDS_PATH,
-    resolve(import.meta.dirname, '../../../site-health/apps/backend/config/root-brands.json'),
-  );
-  assert.equal(
-    DEFAULT_OUTPUT_PATH,
-    resolve(import.meta.dirname, '../docs/ahrefs-site-audit-latest.md'),
-  );
-  assert.doesNotMatch(DEFAULT_BRANDS_PATH, /foundry\//);
-  assert.doesNotMatch(DEFAULT_OUTPUT_PATH, /foundry\//);
+test('Ahrefs uses the selected owner’s generated brands', (t) => {
+  const fleetRoot = mkdtempSync(join(tmpdir(), 'ahrefs-owner-'));
+  t.after(() => rmSync(fleetRoot, { recursive: true, force: true }));
+  assert.equal(defaultBrandsPath({ fleetRoot }), join(fleetRoot, 'site-health/apps/backend/config/root-brands.json'));
+  const owner = join(fleetRoot, 'app-health/local/fleet-owner');
+  mkdirSync(join(owner, 'catalog'), { recursive: true });
+  writeFileSync(join(owner, 'catalog/projects.json'), '{}');
+  const brandsPath = join(owner, 'apps/backend/config/root-brands.json');
+  mkdirSync(join(brandsPath, '..'), { recursive: true });
+  writeFileSync(brandsPath, JSON.stringify({ version: 1, brands: BRANDS }));
+  assert.equal(defaultBrandsPath({ fleetRoot }), brandsPath);
+  assert.deepEqual(loadCanonicalBrands(defaultBrandsPath({ fleetRoot })), BRANDS);
+  assert.equal(DEFAULT_OUTPUT_PATH, resolve(import.meta.dirname, '../docs/ahrefs-site-audit-latest.md'));
+});
+
+test('the default audit command loads App Health brands without a --brands-path argument', (t) => {
+  const fleetRoot = mkdtempSync(join(tmpdir(), 'ahrefs-cli-owner-'));
+  t.after(() => rmSync(fleetRoot, { recursive: true, force: true }));
+  const repo = join(fleetRoot, 'saas-maker');
+  for (const file of [
+    'scripts/catalog-paths.mjs',
+    'tooling/scripts/ahrefs-site-audit-health.mjs',
+    'tooling/lib/ahrefs-site-audit.mjs',
+    'tooling/lib/local-site-audit.mjs',
+  ]) {
+    const target = join(repo, file);
+    mkdirSync(join(target, '..'), { recursive: true });
+    cpSync(new URL(`../../${file}`, import.meta.url), target);
+  }
+  const owner = join(fleetRoot, 'app-health/local/fleet-owner');
+  mkdirSync(join(owner, 'catalog'), { recursive: true });
+  writeFileSync(join(owner, 'catalog/projects.json'), '{}');
+  const brandsPath = join(owner, 'apps/backend/config/root-brands.json');
+  mkdirSync(join(brandsPath, '..'), { recursive: true });
+  writeFileSync(brandsPath, JSON.stringify({ version: 1, brands: BRANDS }));
+  const result = spawnSync(process.execPath, [
+    join(repo, 'tooling/scripts/ahrefs-site-audit-health.mjs'), '--no-act', '--output', join(fleetRoot, 'audit.md'),
+  ], { encoding: 'utf8', env: { ...process.env, AHREFS_API_KEY: '' } });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(JSON.parse(result.stdout).ahrefs.code, 'missing-api-key');
 });
 
 test('missing API key fails closed before any provider call', async () => {
@@ -218,7 +248,7 @@ test('error markdown never invents zero scores', () => {
   assert.doesNotMatch(markdown, /Health Score \| 0/);
 });
 
-test('missing Site Health catalog fails closed without contacting Ahrefs', async () => {
+test('a missing brand catalog fails closed without contacting Ahrefs', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'ahrefs-site-audit-'));
   const outputPath = join(directory, 'report.md');
   let called = false;
@@ -236,7 +266,7 @@ test('missing Site Health catalog fails closed without contacting Ahrefs', async
   assert.equal(outcome.ok, false);
   assert.equal(outcome.error.code, 'missing-brand-catalog');
   assert.match(readFileSync(outputPath, 'utf8'), /blocked — missing-brand-catalog/);
-  assert.match(outcome.error.message, /does not own the brand catalog/);
+  assert.match(outcome.error.message, /must generate root-brands.json/);
 });
 
 test('CLI writes a sanitized report from the Site Health catalog shape', async () => {

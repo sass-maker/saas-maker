@@ -4,6 +4,7 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { validateFeedbackApplicability } from './capture-policy-validation.mjs';
 import { validateDesignPolicies } from './design-policy-validation.mjs';
 import { appHealthMonitoringManifests } from './app-health-monitoring-policy.mjs';
@@ -11,12 +12,10 @@ import { appHealthMonitoringManifests } from './app-health-monitoring-policy.mjs
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
 
-const repoRoot = new URL('../', import.meta.url);
-const paths = catalogPaths(fileURLToPath(repoRoot));
+const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+const paths = catalogPaths(repoRoot);
 const catalogPath = paths.source;
-// Source ownership follows the primary catalog; writes stay beside this checkout.
-// An isolated writer must never mutate another repository's primary checkout.
-const fleetRoot = new URL('../../', import.meta.url);
+const ownerConfig = relative(paths.fleetRoot, paths.ownerConfig);
 const check = process.argv.includes('--check');
 
 const source = JSON.parse(readFileSync(catalogPath, 'utf8'));
@@ -264,7 +263,7 @@ outputs.set(
       bySurface.set(surface.id, surface);
     }
   }
-  outputs.set('site-health/apps/backend/config/footer-surfaces.json', {
+  outputs.set(join(ownerConfig, 'footer-surfaces.json'), {
     ...withoutKey(config, 'order'),
     surfaces: inOrder(config, bySurface, (id) => bySurface.get(id)),
   });
@@ -273,7 +272,7 @@ outputs.set(
 {
   const entries = systemEntries('geoObservatory');
   const { order: _order, ...config } = systems.geoObservatory ?? {};
-  outputs.set('site-health/apps/backend/config/geo-observatory.json', {
+  outputs.set(join(ownerConfig, 'geo-observatory.json'), {
     ...config,
     products: emitProjectKeyed(systems.geoObservatory, entries),
   });
@@ -288,7 +287,7 @@ outputs.set(
   )) {
     projects[entry[0]] = entry[1];
   }
-  outputs.set('site-health/apps/backend/config/project-actions-policy.json', {
+  outputs.set(join(ownerConfig, 'project-actions-policy.json'), {
     ...withoutKey(config, 'order'),
     projects,
   });
@@ -297,7 +296,7 @@ outputs.set(
 {
   const entries = systemEntries('aiVisibility');
   const { order: _order, ...config } = systems.aiVisibility ?? {};
-  outputs.set('site-health/apps/backend/config/ai-visibility.json', {
+  outputs.set(join(ownerConfig, 'ai-visibility.json'), {
     ...config,
     projects: emitProjectKeyed(systems.aiVisibility, entries, 'slug'),
   });
@@ -306,7 +305,7 @@ outputs.set(
 {
   const entries = systemEntries('psiTarget');
   const { order: _order, ...config } = systems.psiPortfolioTargets ?? {};
-  outputs.set('site-health/apps/backend/config/psi-portfolio-targets.json', {
+  outputs.set(join(ownerConfig, 'psi-portfolio-targets.json'), {
     ...config,
     targets: emitProjectKeyed(systems.psiPortfolioTargets, entries, 'projectId'),
   });
@@ -322,14 +321,14 @@ outputs.set(
 }
 
 {
-  const monitoring = appHealthMonitoringManifests(source);
+  const monitoring = appHealthMonitoringManifests(source, paths.sourceProvenance);
   outputs.set('app-health/apps/probe/journeys.json', monitoring.probes);
   outputs.set('app-health/.fleet-local/monitoring-policy.json', monitoring.coverage);
 }
 
-outputs.set('site-health/apps/backend/config/root-search-queries.json', systems.searchRoots ?? {});
-outputs.set('site-health/apps/backend/config/root-brands.json', systems.rootBrands ?? {});
-outputs.set('site-health/apps/backend/config/search-console.json', systems.searchConsole ?? {});
+outputs.set(join(ownerConfig, 'root-search-queries.json'), systems.searchRoots ?? {});
+outputs.set(join(ownerConfig, 'root-brands.json'), systems.rootBrands ?? {});
+outputs.set(join(ownerConfig, 'search-console.json'), systems.searchConsole ?? {});
 outputs.set(
   'saas-maker/tooling/config/entity-identity-canonical.json',
   systems.entityIdentity ?? {}
@@ -355,8 +354,8 @@ outputs.set('saas-maker/tooling/config/ui-adoption.json', {
     .filter((project) => project.systems?.ui !== undefined)
     .map((project) => ({ id: project.id, ...project.systems.ui })),
 });
-outputs.set('site-health/apps/backend/config/indexnow.json', systems.indexNow ?? {});
-outputs.set('site-health/apps/backend/config/capabilities.json', systems.capabilities ?? {});
+outputs.set(join(ownerConfig, 'indexnow.json'), systems.indexNow ?? {});
+outputs.set(join(ownerConfig, 'capabilities.json'), systems.capabilities ?? {});
 
 {
   const config = captureConfig;
@@ -378,18 +377,18 @@ outputs.set('site-health/apps/backend/config/capabilities.json', systems.capabil
 
 const stale = [];
 let skipped = 0;
-for (const [relative, value] of outputs) {
+for (const [relativePath, value] of outputs) {
   // Own outputs follow this checkout even when a worktree has another name.
   // Isolated writers skip sibling outputs; missing checkouts are never created.
-  const local = relative.startsWith('saas-maker/');
+  const local = relativePath.startsWith('saas-maker/');
   const target = local
-    ? new URL(relative.slice('saas-maker/'.length), repoRoot)
-    : new URL(relative, fleetRoot);
-  if (!local && (paths.isolated || !existsSync(new URL('./', target)))) {
+    ? join(repoRoot, relativePath.slice('saas-maker/'.length))
+    : join(paths.fleetRoot, relativePath);
+  if (!local && (paths.isolated || !existsSync(dirname(target)))) {
     console.log(
       paths.isolated
-        ? `skipped sibling manifest from isolated worktree: ${relative}`
-        : `skipped unavailable sibling manifest: ${relative}`
+        ? `skipped sibling manifest from isolated worktree: ${relativePath}`
+        : `skipped unavailable sibling manifest: ${relativePath}`
     );
     skipped++;
     continue;
@@ -402,19 +401,19 @@ for (const [relative, value] of outputs) {
     // Same content, different layout: rewrite once so generated files carry
     // the canonical formatting.
     if (check) {
-      stale.push(relative);
+      stale.push(relativePath);
       continue;
     }
     writeFileSync(target, rendered);
-    console.log(`normalized ${relative}`);
+    console.log(`normalized ${relativePath}`);
     continue;
   }
   if (check) {
-    stale.push(relative);
+    stale.push(relativePath);
     continue;
   }
   writeFileSync(target, rendered);
-  console.log(`wrote ${relative}`);
+  console.log(`wrote ${relativePath}`);
 }
 
 if (stale.length > 0) {
