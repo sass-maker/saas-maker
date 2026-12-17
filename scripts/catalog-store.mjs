@@ -1,7 +1,7 @@
 import { readFile, realpath, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
+import { compatibilityCatalog, generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
@@ -38,8 +38,10 @@ async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
     !isDeepStrictEqual(structureCatalog(compatibilityCatalog(original)), original)
   )
     throw new Error('Unmapped source fields; refusing to discard data while saving');
-  const next = wasStructured ? structureCatalog(legacy) : legacy;
-  if (!isDeepStrictEqual(compatibilityCatalog(next), legacy))
+  const input = { ...legacy };
+  if (wasStructured) delete input.catalogSourceSha256;
+  const next = wasStructured ? structureCatalog(input) : input;
+  if (!isDeepStrictEqual(compatibilityCatalog(next), input))
     throw new Error('Lossy catalog write refused');
   const renderedSource = `${JSON.stringify(next, null, 2)}\n`;
   const writeSource = !isDeepStrictEqual(original, next);
@@ -50,7 +52,7 @@ async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
 
   try {
     if (writeOperations) {
-      const renderedOperations = `${JSON.stringify(legacy, null, 2)}\n`;
+      const renderedOperations = `${JSON.stringify(generatedOperationsCatalog(next), null, 2)}\n`;
       const currentOperations = await readFile(generated, 'utf8').catch((error) => {
         if (error.code === 'ENOENT') return null;
         throw error;

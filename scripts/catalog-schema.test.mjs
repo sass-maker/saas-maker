@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { saveCatalog } from './catalog-store.mjs';
-import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
+import { compatibilityCatalog, generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
 import { validateFeedbackApplicability } from './capture-policy-validation.mjs';
 
 test('feedback applicability is optional and accepts only the metric status enum', () => {
@@ -177,4 +177,18 @@ test('optional footer artwork survives both storage directions without defaults'
     const input = { projects: [{ id: 'example', footerArt }] };
     assert.deepEqual(compatibilityCatalog(structureCatalog(input)), input);
   }
+});
+
+
+test('generated operations identify their exact source without changing canonical data', () => {
+  const source = structureCatalog({
+    projects: [{ id: 'tool', systems: { searchConsole: { surfaceUrl: 'https://example.com/a/' } } }],
+  });
+  const first = generatedOperationsCatalog(source);
+  assert.match(first.catalogSourceSha256, /^[a-f0-9]{64}$/);
+  assert.deepEqual(structureCatalog(first), source);
+  assert.equal(compatibilityCatalog(source).catalogSourceSha256, undefined);
+  const next = structuredClone(source);
+  next.projects[0].systems.searchConsole.surfaceUrl = 'https://example.com/b/';
+  assert.notEqual(generatedOperationsCatalog(next).catalogSourceSha256, first.catalogSourceSha256);
 });
