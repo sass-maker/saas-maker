@@ -69,6 +69,13 @@ function arrayBody(lines, key) {
   return [open + 1, close];
 }
 
+function structureDelta(line) {
+  const structure = line.replace(/"(?:[^"\\]|\\.)*"/g, '');
+  const opens = (structure.match(/[[{]/g) ?? []).length;
+  const closes = (structure.match(/[\]}]/g) ?? []).length;
+  return opens - closes;
+}
+
 /**
  * Element blocks inside an array body, split on brace balance at the element
  * indent. Returns [{ start, end }] line ranges, end exclusive.
@@ -78,11 +85,9 @@ function elementBlocks(lines, [from, to]) {
   let depth = 0;
   let start = -1;
   for (let i = from; i < to; i += 1) {
-    const line = lines[i];
-    const opens = (line.match(/[[{]/g) ?? []).length;
-    const closes = (line.match(/[\]}]/g) ?? []).length;
-    if (depth === 0 && opens > 0) start = i;
-    depth += opens - closes;
+    const delta = structureDelta(lines[i]);
+    if (depth === 0 && delta > 0) start = i;
+    depth += delta;
     if (depth === 0 && start !== -1) {
       blocks.push({ start, end: i + 1 });
       start = -1;
@@ -113,9 +118,7 @@ function findKeyLine(lines, block, key, indent) {
 function valueEndLine(lines, line) {
   let depth = 0;
   for (let i = line; i < lines.length; i += 1) {
-    const opens = (lines[i].match(/[[{]/g) ?? []).length;
-    const closes = (lines[i].match(/[\]}]/g) ?? []).length;
-    depth += opens - closes;
+    depth += structureDelta(lines[i]);
     if (depth <= 0) return i;
   }
   throw new Error(`unterminated value at line ${line + 1}`);
@@ -304,12 +307,14 @@ for (const decision of decisions.decisions) {
   }
 }
 
+const mirroredDescriptions = new Map();
 if (decisions.rules?.registryDescriptionMirrorsPublic?.enabled) {
   for (const identity of catalog.geoIdentities) {
     const description = publicById.get(identity.id)?.description;
     if (!description) continue;
     const block = indexBlocks('geoIdentities').get(identity.id);
-    if (!block) continue;
+    if (!block) throw new Error(`${identity.id}: could not locate registry description block`);
+    mirroredDescriptions.set(identity.id, description);
     if (setRegistryDescription(lines, block, 6, description)) changed += 1;
   }
 }
@@ -324,6 +329,12 @@ if (reparsed.projects.length !== catalog.projects.length) {
 }
 if (reparsed.geoIdentities.length !== catalog.geoIdentities.length) {
   throw new Error('geoIdentities[] length changed — refusing to write');
+}
+if (mirroredDescriptions.size > 0) {
+  const actual = new Map(reparsed.geoIdentities.map(({ id, description }) => [id, description]));
+  for (const [id, description] of mirroredDescriptions) {
+    if (actual.get(id) !== description) throw new Error(`${id}: registry description not applied`);
+  }
 }
 for (const decision of decisions.decisions) {
   const p = reparsed.projects.find((x) => x.id === decision.id);

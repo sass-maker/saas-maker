@@ -1,11 +1,15 @@
-import { open, readFile, realpath, rename, unlink } from 'node:fs/promises';
+import { readFile, realpath, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { compatibilityCatalog, structureCatalog } from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';
-import { withCatalogOperationsLock } from './catalog-operations-lock.mjs';
+import {
+  discardStagedCatalogFiles,
+  stageCatalogFile,
+  withCatalogOperationsLock,
+} from './catalog-operations-lock.mjs';
 
 const paths = catalogPaths(fileURLToPath(new URL('../', import.meta.url)));
 const canonical = paths.source;
@@ -21,16 +25,6 @@ export async function saveCatalog(path, legacy, expectedRaw) {
   const writeOperations = resolved === (await realpath(canonical).catch(() => null));
   const update = () => commitCatalog(resolved, legacy, expectedRaw, writeOperations);
   return writeOperations ? withCatalogOperationsLock(generated, update) : update();
-}
-
-async function stage(path, content, staged) {
-  const file = await open(path, 'wx', 0o600);
-  staged.push(path);
-  try {
-    await file.writeFile(content);
-  } finally {
-    await file.close();
-  }
 }
 
 async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
@@ -62,11 +56,11 @@ async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
         throw error;
       });
       if (currentOperations !== renderedOperations) {
-        await stage(pendingOperations, renderedOperations, staged);
+        await stageCatalogFile(pendingOperations, renderedOperations, staged);
       }
     }
     if (writeSource) {
-      await stage(pendingSource, renderedSource, staged);
+      await stageCatalogFile(pendingSource, renderedSource, staged);
     }
     if ((await readFile(resolved, 'utf8')) !== expectedRaw)
       throw new Error('Catalog changed while editing; reload before saving');
@@ -77,19 +71,13 @@ async function commitCatalog(resolved, legacy, expectedRaw, writeOperations) {
       } catch (error) {
         if (writeSource && (await readFile(resolved, 'utf8')) === renderedSource) {
           const rollback = `${pendingSource}.rollback`;
-          await stage(rollback, current, staged);
+          await stageCatalogFile(rollback, current, staged);
           await rename(rollback, resolved);
         }
         throw error;
       }
     }
   } finally {
-    await Promise.all(
-      staged.map((file) =>
-        unlink(file).catch((error) => {
-          if (error.code !== 'ENOENT') throw error;
-        })
-      )
-    );
+    await discardStagedCatalogFiles(staged);
   }
 }

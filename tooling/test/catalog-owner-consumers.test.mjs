@@ -25,8 +25,11 @@ test('identity and readiness commands use the App Health owner without legacy al
   const files = {
     [source]: {
       catalogSchemaVersion: 2,
-      projects: [{ id: project.id, name: project.name, presentation: { public: { name: project.name, description: 'A test product.' } } }],
-      geoIdentities: [identity],
+      projects: [
+        { id: project.id, name: project.name, presentation: { public: { name: project.name, description: 'Press [ to go back.' } } },
+        { id: 'next', name: 'Next Product', presentation: { public: { name: 'Next Product', description: 'A second explanation.' } } },
+      ],
+      geoIdentities: [identity, { id: 'next', name: 'Next Product' }],
     },
     [operations]: {
       projects: [project],
@@ -58,6 +61,7 @@ test('identity and readiness commands use the App Health owner without legacy al
     'scripts/project-collections.mjs',
     'scripts/public-products.mjs',
     'scripts/submission-kits.mjs',
+    'scripts/sync-catalog-compatibility.mjs',
     'scripts/sync-fleet-public-products.mjs',
     'packages/fleet-footer/src/artwork.mjs',
     'tooling/lib/agent-probe-retry.mjs',
@@ -130,10 +134,15 @@ test('identity and readiness commands use the App Health owner without legacy al
     decisions: [{ id: 'example', name: 'Example Product' }],
     rules: { registryDescriptionMirrorsPublic: { enabled: true } },
   }));
-  assert.match(run(0, apply, '--diff'), /A test product/);
+  const preview = run(0, apply, '--diff');
+  assert.match(preview, /Press \[ to go back/);
+  assert.match(preview, /A second explanation/);
   assert.equal(readFileSync(source, 'utf8'), originalIdentity);
   assert.match(run(0, apply), /applied/);
-  assert.equal(JSON.parse(readFileSync(source, 'utf8')).geoIdentities[0].description, 'A test product.');
+  assert.deepEqual(
+    JSON.parse(readFileSync(source, 'utf8')).geoIdentities.map(({ description }) => description),
+    ['Press [ to go back.', 'A second explanation.'],
+  );
   assert.match(run(0, apply), /already matches/);
 
   writeFileSync(decisions, JSON.stringify({ decisions: [{ id: 'example', name: 'Updated Product', retireNameToAlias: true }] }));
@@ -214,5 +223,19 @@ test('identity and readiness commands use the App Health owner without legacy al
   assert.equal(readFileSync(source, 'utf8'), latestSource);
   assert.equal(readFileSync(operations, 'utf8'), latestOperations);
   assert.ok(readdirSync(dirname(operations)).every((name) => !name.endsWith('.pending')));
+
+
+  const generator = 'scripts/sync-catalog-compatibility.mjs';
+  const previousView = '{"projects":[]}';
+  writeFileSync(operations, previousView);
+  assert.equal(run(1, '--import', partialWrite, generator), '');
+  assert.equal(readFileSync(operations, 'utf8'), previousView);
+  assert.ok(readdirSync(dirname(operations)).every((name) => !name.endsWith('.pending')));
+
+  writeFileSync(operations, '{');
+  assert.equal(run(1, generator, '--check'), '');
+  assert.equal(readFileSync(operations, 'utf8'), '{');
+  assert.match(run(0, generator), /Compatibility view matches/);
+  assert.deepEqual(JSON.parse(readFileSync(operations, 'utf8')), JSON.parse(latestOperations));
 
 });

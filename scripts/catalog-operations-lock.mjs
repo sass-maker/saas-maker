@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -22,4 +22,24 @@ export async function withCatalogOperationsLock(operations, update) {
   } finally {
     lock.close();
   }
+}
+
+export async function stageCatalogFile(path, content, staged) {
+  const file = await open(path, 'wx', 0o600);
+  staged.push(path);
+  try {
+    await file.writeFile(content);
+  } finally {
+    await file.close();
+  }
+}
+
+export async function discardStagedCatalogFiles(staged) {
+  await Promise.all(
+    staged.map((file) =>
+      unlink(file).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      })
+    )
+  );
 }
