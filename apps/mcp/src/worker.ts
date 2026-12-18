@@ -702,6 +702,11 @@ async function handleAdapter(
   return advertiseSecuritySchemes(await transport.handleRequest(safeRequest), route);
 }
 
+interface FleetOwnerDeadlineContext {
+  signal: AbortSignal;
+  markDispatched(): void;
+}
+
 async function handleNative(
   request: Request,
   route: Extract<HostedRouteDefinition, { kind: "native" }>,
@@ -709,8 +714,9 @@ async function handleNative(
   token?: string,
   grant?: OAuthGrantProps,
   fleetOwnerMcp?: FleetOwnerMcpBinding,
-  ownerDeadline?: AbortSignal,
+  ownerContext?: FleetOwnerDeadlineContext,
 ): Promise<Response> {
+  const ownerDeadline = ownerContext?.signal;
   const safeRequest = await boundedRequest(request, ownerDeadline);
   const body = await safeRequest.arrayBuffer();
   ownerDeadline?.throwIfAborted();
@@ -790,14 +796,10 @@ async function handleNative(
   // request must fail closed if its named service binding is unavailable.
   let response: Response;
   if (route.authMode === "owner-federated") {
-    if (!fleetOwnerMcp) return productUnavailable();
-    ownerDeadline?.throwIfAborted();
-    try {
-      response = await fleetOwnerMcp.handle(new Request(route.upstreamUrl, upstreamInit));
-    } catch {
-      ownerDeadline?.throwIfAborted();
-      return productUnavailable();
-    }
+    if (!fleetOwnerMcp || !ownerContext) return productUnavailable();
+    const upstreamRequest = new Request(route.upstreamUrl, upstreamInit);
+    ownerContext.markDispatched();
+    response = await fleetOwnerMcp.handle(upstreamRequest);
     if (!(response instanceof Response)) return productUnavailable();
     if (ownerDeadline?.aborted) {
       void response.body?.cancel(ownerDeadline.reason).catch(() => undefined);
@@ -867,20 +869,40 @@ async function handleNative(
   return advertiseSecuritySchemes(bounded, route);
 }
 
-async function fleetOwnerDeadline(operation: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
+async function fleetOwnerDeadline(
+  incoming: AbortSignal,
+  operation: (context: FleetOwnerDeadlineContext) => Promise<Response>,
+): Promise<Response> {
   const controller = new AbortController();
+  const signal = AbortSignal.any([incoming, controller.signal]);
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let interrupt: (() => void) | undefined;
+  let dispatched = false;
   try {
-    const expired = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        const error = new Error("Fleet owner MCP deadline exceeded.");
-        controller.abort(error);
-        reject(error);
-      }, NATIVE_TIMEOUT_MS);
+    const cancelled = new Promise<never>((_, reject) => {
+      interrupt = () => reject(signal.reason);
+      if (signal.aborted) interrupt();
+      else signal.addEventListener("abort", interrupt, { once: true });
+      timer = setTimeout(() => controller.abort(new Error("Fleet owner MCP deadline exceeded.")), NATIVE_TIMEOUT_MS);
     });
-    return await Promise.race([operation(controller.signal), expired]);
+    return await Promise.race([
+      operation({
+        signal,
+        markDispatched() {
+          signal.throwIfAborted();
+          dispatched = true;
+        },
+      }),
+      cancelled,
+    ]);
+  } catch (error) {
+    if (dispatched && !(error instanceof RequestTooLargeError) && !(error instanceof ResponseTooLargeError)) {
+      return productUnavailable();
+    }
+    throw error;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (interrupt) signal.removeEventListener("abort", interrupt);
   }
 }
 
@@ -953,8 +975,8 @@ export async function handleHostedRequest(
     const token = route.audience === "personal" ? authorization!.upstreamToken! : undefined;
     let response: Response;
     if (route.kind === "native" && route.authMode === "owner-federated") {
-      response = await fleetOwnerDeadline((signal) =>
-        handleNative(request, route, fetchImpl, token, authorization?.grant, activation?.fleetOwnerMcp, signal));
+      response = await fleetOwnerDeadline(request.signal, (context) =>
+        handleNative(request, route, fetchImpl, token, authorization?.grant, activation?.fleetOwnerMcp, context));
     } else if (route.kind === "native") {
       response = await handleNative(request, route, fetchImpl, token, authorization?.grant);
     } else {

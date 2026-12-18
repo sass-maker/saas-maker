@@ -447,54 +447,111 @@ test("Fleet owner MCP stays private until explicitly enabled with a bound servic
   }
 });
 
-test("a Fleet owner body deadline cancels its pending read before any private RPC can start", async (t) => {
+test("Fleet owner body reads cancel on deadline or incoming abort before any private RPC can start", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  let reading!: () => void;
-  const readStarted = new Promise<void>((resolve) => { reading = resolve; });
-  let cancelled = false;
-  let bodyController!: ReadableStreamDefaultController<Uint8Array>;
-  const body = new ReadableStream<Uint8Array>({
-    start(controller) { bodyController = controller; },
-    pull() { reading(); },
-    cancel() { cancelled = true; },
-  }, { highWaterMark: 0 });
-  const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body,
-    duplex: "half",
-  } as RequestInit & { duplex: "half" });
-  let bindingCalls = 0;
-  const pending = handleHostedRequest(request, async () => {
-    assert.fail("The private binding route must not use public fetch");
-  }, {
-    grant: {
-      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
-    },
-    upstreamToken: "header.payload.signature",
-  }, undefined, {
-    writeProducts: [],
-    fleetOwnerMcp: {
-      async handle() {
-        bindingCalls++;
-        return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+  for (const disconnect of [false, true]) {
+    const incoming = new AbortController();
+    let reading!: () => void;
+    const readStarted = new Promise<void>((resolve) => { reading = resolve; });
+    let cancelled = false;
+    let bodyController!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { bodyController = controller; },
+      pull() { reading(); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      signal: incoming.signal,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    let bindingCalls = 0;
+    const pending = handleHostedRequest(request, async () => {
+      assert.fail("The private binding route must not use public fetch");
+    }, {
+      grant: {
+        subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
       },
-    },
-  });
+      upstreamToken: "header.payload.signature",
+    }, undefined, {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle() {
+          bindingCalls++;
+          return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+        },
+      },
+    });
 
-  // Synchronize with the actual pending body read, then advance the same
-  // deadline that also bounds the private binding and response consumption.
-  await Promise.race([readStarted, pending.then(() => assert.fail("Request ended before reading the body"))]);
-  t.mock.timers.tick(10_000);
-  const response = await pending;
-  assert.equal(response.status, 500);
-  assert.equal(cancelled, true);
-  assert.equal(bindingCalls, 0);
-  assert.throws(() => bodyController.enqueue(new TextEncoder().encode(JSON.stringify({
-    jsonrpc: "2.0", id: 1, method: "tools/list", params: {},
-  }))));
-  await Promise.resolve();
-  assert.equal(bindingCalls, 0);
+    await Promise.race([readStarted, pending.then(() => assert.fail("Request ended before reading the body"))]);
+    if (disconnect) incoming.abort(new Error("synthetic client disconnect"));
+    else t.mock.timers.tick(10_000);
+    const response = await pending;
+    assert.equal(response.status, 500);
+    assert.equal(cancelled, true);
+    assert.equal(bindingCalls, 0);
+    assert.throws(() => bodyController.enqueue(new TextEncoder().encode(JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "tools/list", params: {},
+    }))));
+    await Promise.resolve();
+    assert.equal(bindingCalls, 0);
+  }
+});
+
+test("Fleet owner failures after private dispatch consistently return retryable unavailability", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const mode of ["binding-stall", "body-stall", "body-error"]) {
+    let atBoundary!: () => void;
+    const boundary = new Promise<void>((resolve) => { atBoundary = resolve; });
+    let cancelled = false;
+    let bindingCalls = 0;
+    let upstreamSignal: AbortSignal | undefined;
+    const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const pending = handleHostedRequest(request, async () => {
+      assert.fail("Unexpected public fetch");
+    }, {
+      grant: {
+        subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+      },
+      upstreamToken: "header.payload.signature",
+    }, undefined, {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle(upstreamRequest) {
+          bindingCalls++;
+          upstreamSignal = upstreamRequest.signal;
+          if (mode === "binding-stall") {
+            atBoundary();
+            return new Promise<Response>(() => undefined);
+          }
+          return new Response(new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (mode === "body-error") controller.error(new Error("private-stream-error"));
+              else atBoundary();
+            },
+            cancel() { cancelled = true; },
+          }, { highWaterMark: 0 }), { headers: { "Content-Type": "application/json" } });
+        },
+      },
+    });
+    if (mode !== "body-error") {
+      await Promise.race([boundary, pending.then(() => assert.fail("Request ended before private dispatch was pending"))]);
+      t.mock.timers.tick(10_000);
+    }
+    const response = await pending;
+    assert.equal(response.status, 503, mode);
+    assert.equal(response.headers.get("Retry-After"), "300", mode);
+    assert.doesNotMatch(await response.text(), /private-stream-error/u);
+    assert.equal(bindingCalls, 1, mode);
+    if (mode !== "body-error") assert.equal(upstreamSignal?.aborted, true, mode);
+    if (mode === "body-stall") assert.equal(cancelled, true);
+  }
 });
 
 test("declared oversized Fleet owner bodies cancel both streams without delaying the error", async () => {
