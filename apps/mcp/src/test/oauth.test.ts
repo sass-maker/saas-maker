@@ -18,6 +18,7 @@ import {
   verifyAuth0AccessToken,
 } from "../oauth.js";
 import worker from "../worker-entry.js";
+import { handleHostedRequest } from "../worker.js";
 
 const issuer = "https://fleet-test.us.auth0.com/";
 const ownerId = "google-oauth2|owner123456";
@@ -155,7 +156,7 @@ test("Fleet owner grant requires the exact owner, resource and delegated read co
     FLEET_OWNER_MCP_RESOURCE,
     [FLEET_OWNER_MCP_RESOURCE, `${issuer}userinfo`],
   ]) {
-    const grant = await verifyAuth0AccessToken(await fixture.token({ ...valid, audience }), request, route, env, fixture.getKey);
+    const grant = await verifyAuth0AccessToken(await fixture.token({ ...valid, audience, scope: `${FLEET_OWNER_MCP_SCOPE} openid profile email offline_access` }), request, route, env, fixture.getKey);
     assert.deepEqual(grant, {
       subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
     });
@@ -169,6 +170,8 @@ test("Fleet owner grant requires the exact owner, resource and delegated read co
     { scope: undefined }, // A permissions claim is not delegated user consent.
     { scope: "calorie.read" },
     { scope: "fleet-owner.write" },
+    { scope: "fleet-owner.read fleet-owner.write" },
+    { scope: "fleet-owner.read calorie.read" },
     { issuedAt: now + 180 },
     { issuedAt: now - 300, expiresAt: now - 120 },
     { expiresAt: now + 7_200 },
@@ -394,6 +397,8 @@ test("Fleet owner MCP stays private until explicitly enabled with a bound servic
       { audience: resource },
       { scope: undefined },
       { scope: "fleet-owner.write" },
+      { scope: "fleet-owner.read fleet-owner.write" },
+      { scope: "fleet-owner.read calorie.read" },
     ] satisfies TokenOverrides[]) {
       const denied = await worker.fetch(request(await fixture.token({ ...valid, ...overrides }), packet("tools/list", {}, 1)), active);
       assert.equal(denied.status, 401);
@@ -440,6 +445,56 @@ test("Fleet owner MCP stays private until explicitly enabled with a bound servic
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("a Fleet owner body deadline cancels its pending read before any private RPC can start", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let reading!: () => void;
+  const readStarted = new Promise<void>((resolve) => { reading = resolve; });
+  let cancelled = false;
+  let bodyController!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { bodyController = controller; },
+    pull() { reading(); },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body,
+    duplex: "half",
+  } as RequestInit & { duplex: "half" });
+  let bindingCalls = 0;
+  const pending = handleHostedRequest(request, async () => {
+    assert.fail("The private binding route must not use public fetch");
+  }, {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  }, undefined, {
+    writeProducts: [],
+    fleetOwnerMcp: {
+      async handle() {
+        bindingCalls++;
+        return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+      },
+    },
+  });
+
+  // Synchronize with the actual pending body read, then advance the same
+  // deadline that also bounds the private binding and response consumption.
+  await Promise.race([readStarted, pending.then(() => assert.fail("Request ended before reading the body"))]);
+  t.mock.timers.tick(10_000);
+  const response = await pending;
+  assert.equal(response.status, 500);
+  assert.equal(cancelled, true);
+  assert.equal(bindingCalls, 0);
+  assert.throws(() => bodyController.enqueue(new TextEncoder().encode(JSON.stringify({
+    jsonrpc: "2.0", id: 1, method: "tools/list", params: {},
+  }))));
+  await Promise.resolve();
+  assert.equal(bindingCalls, 0);
 });
 
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {

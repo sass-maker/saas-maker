@@ -97,7 +97,15 @@ function preflight(request: Request): Response {
   return new Response(null, { status: 204, headers });
 }
 
-async function boundedRequest(request: Request): Promise<Request> {
+function cancelReaderOnAbort(reader: ReadableStreamDefaultReader<Uint8Array>, signal?: AbortSignal): () => void {
+  const cancel = () => { void reader.cancel(signal?.reason).catch(() => undefined); };
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  return () => signal?.removeEventListener("abort", cancel);
+}
+
+async function boundedRequest(request: Request, signal?: AbortSignal): Promise<Request> {
+  signal?.throwIfAborted();
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_MCP_REQUEST_BYTES) {
     throw new RequestTooLargeError();
@@ -107,15 +115,22 @@ async function boundedRequest(request: Request): Promise<Request> {
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_MCP_REQUEST_BYTES) {
-      await reader.cancel();
-      throw new RequestTooLargeError();
+  const detach = cancelReaderOnAbort(reader, signal);
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_MCP_REQUEST_BYTES) {
+        await reader.cancel();
+        throw new RequestTooLargeError();
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    detach();
   }
 
   const body = new Uint8Array(total);
@@ -132,7 +147,11 @@ async function boundedRequest(request: Request): Promise<Request> {
   });
 }
 
-async function boundedResponse(response: Response): Promise<Response> {
+async function boundedResponse(response: Response, signal?: AbortSignal): Promise<Response> {
+  if (signal?.aborted) {
+    void response.body?.cancel(signal.reason).catch(() => undefined);
+    signal.throwIfAborted();
+  }
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_MCP_RESPONSE_BYTES) {
     throw new ResponseTooLargeError();
@@ -141,15 +160,22 @@ async function boundedResponse(response: Response): Promise<Response> {
   const chunks: Uint8Array[] = [];
   let total = 0;
   if (reader) {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_MCP_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new ResponseTooLargeError();
+    const detach = cancelReaderOnAbort(reader, signal);
+    try {
+      for (;;) {
+        signal?.throwIfAborted();
+        const { done, value } = await reader.read();
+        signal?.throwIfAborted();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_MCP_RESPONSE_BYTES) {
+          await reader.cancel();
+          throw new ResponseTooLargeError();
+        }
+        chunks.push(value);
       }
-      chunks.push(value);
+    } finally {
+      detach();
     }
   }
   const bytes = new Uint8Array(total);
@@ -672,9 +698,11 @@ async function handleNative(
   token?: string,
   grant?: OAuthGrantProps,
   fleetOwnerMcp?: FleetOwnerMcpBinding,
+  ownerDeadline?: AbortSignal,
 ): Promise<Response> {
-  const safeRequest = await boundedRequest(request);
+  const safeRequest = await boundedRequest(request, ownerDeadline);
   const body = await safeRequest.arrayBuffer();
+  ownerDeadline?.throwIfAborted();
   let message: { id?: number | string; method?: string; params?: { name?: string; _meta?: Record<string, unknown> } };
   try {
     message = JSON.parse(new TextDecoder().decode(body)) as typeof message;
@@ -745,14 +773,19 @@ async function handleNative(
     headers,
     body,
     redirect: "manual",
-    signal: AbortSignal.timeout(NATIVE_TIMEOUT_MS),
+    signal: ownerDeadline ?? AbortSignal.timeout(NATIVE_TIMEOUT_MS),
   };
   // The Fleet owner endpoint has no public upstream. Even an authorized
   // request must fail closed if its named service binding is unavailable.
   let response: Response;
   if (route.authMode === "owner-federated") {
     if (!fleetOwnerMcp) return productUnavailable();
+    ownerDeadline?.throwIfAborted();
     response = await fleetOwnerMcp.handle(new Request(route.upstreamUrl, upstreamInit));
+    if (ownerDeadline?.aborted) {
+      void response.body?.cancel(ownerDeadline.reason).catch(() => undefined);
+      ownerDeadline.throwIfAborted();
+    }
     if (response.status !== 200 && response.status !== 202) {
       await response.body?.cancel();
       return productUnavailable();
@@ -764,7 +797,7 @@ async function handleNative(
     await response.body?.cancel();
     return jsonRpcError(502, -32603, "Upstream MCP redirects are not allowed.");
   }
-  let bounded = await boundedResponse(response);
+  let bounded = await boundedResponse(response, ownerDeadline);
   if (route.authMode === "owner-federated") {
     const headers = new Headers();
     for (const name of ["Content-Type", "Mcp-Protocol-Version"]) {
@@ -819,15 +852,18 @@ async function handleNative(
   return advertiseSecuritySchemes(bounded, route);
 }
 
-async function fleetOwnerDeadline(operation: Promise<Response>): Promise<Response> {
+async function fleetOwnerDeadline(operation: (signal: AbortSignal) => Promise<Response>): Promise<Response> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([
-      operation,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Fleet owner MCP deadline exceeded.")), NATIVE_TIMEOUT_MS);
-      }),
-    ]);
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error("Fleet owner MCP deadline exceeded.");
+        controller.abort(error);
+        reject(error);
+      }, NATIVE_TIMEOUT_MS);
+    });
+    return await Promise.race([operation(controller.signal), expired]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -900,12 +936,15 @@ export async function handleHostedRequest(
 
   try {
     const token = route.audience === "personal" ? authorization!.upstreamToken! : undefined;
-    const operation = route.kind === "native"
-      ? handleNative(request, route, fetchImpl, token, authorization?.grant, activation?.fleetOwnerMcp)
-      : handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
-    const response = route.authMode === "owner-federated"
-      ? await fleetOwnerDeadline(operation)
-      : await operation;
+    let response: Response;
+    if (route.kind === "native" && route.authMode === "owner-federated") {
+      response = await fleetOwnerDeadline((signal) =>
+        handleNative(request, route, fetchImpl, token, authorization?.grant, activation?.fleetOwnerMcp, signal));
+    } else if (route.kind === "native") {
+      response = await handleNative(request, route, fetchImpl, token, authorization?.grant);
+    } else {
+      response = await handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
+    }
     return withProtocolHeaders(response, request, route);
   } catch (error) {
     if (error instanceof RequestTooLargeError) {

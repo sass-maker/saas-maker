@@ -176,11 +176,13 @@ function validAuth0Claims(
       ? delegatedScopes(payload) : grantedPermissions(payload)).has(expectedScope);
 }
 
-function validOwnerFederatedClaims(payload: Auth0AccessClaims, resource: string, issuer: string): boolean {
+function validOwnerFederatedClaims(payload: Auth0AccessClaims, resource: string, issuer: string, expectedScope: string): boolean {
   // Auth0 can include its userinfo audience when the client also requests
   // OpenID Connect. No other API audience is permitted on this owner route.
   const audiences = typeof payload.aud === "string" ? [payload.aud] : payload.aud;
-  return Array.isArray(audiences) && audiences.includes(resource) &&
+  const allowedScopes = new Set([expectedScope, "openid", "profile", "email", "offline_access"]);
+  return [...delegatedScopes(payload)].every((scope) => allowedScopes.has(scope)) &&
+    Array.isArray(audiences) && audiences.includes(resource) &&
     audiences.every((audience) => audience === resource || audience === new URL("userinfo", issuer).href) &&
     typeof payload.iat === "number" && payload.iat <= Math.floor(Date.now() / 1000) + CLOCK_TOLERANCE_SECONDS;
 }
@@ -206,7 +208,7 @@ export async function verifyAuth0AccessToken(
     ? ownerUserId(env) : undefined;
   if (!validAuth0Claims(payload, route, expectedOwnerId, route.scope) ||
     (route.authMode === "owner-federated" &&
-      (new URL(request.url).href !== resource || !validOwnerFederatedClaims(payload, resource, issuer)))) {
+      (new URL(request.url).href !== resource || !validOwnerFederatedClaims(payload, resource, issuer, route.scope)))) {
     throw new joseErrors.JWTClaimValidationFailed("required Auth0 claims are invalid", payload, "sub");
   }
   const delegated = delegatedScopes(payload);
