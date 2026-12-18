@@ -284,7 +284,6 @@ function landingResponse(url: URL, browserTracker?: BrowserTracker): Response {
   const personalCards = personalRows.map((row) => landingRowHtml(row, ordered.indexOf(row))).join("\n");
   const liveCount = rows.filter((row) => row.status === "live").length;
   const livePublicCount = publicRows.filter((row) => row.status === "live" && row.endpoint).length;
-  const livePersonalCount = personalRows.filter((row) => row.status === "live" && row.endpoint).length;
   const diagramApps = rows
     .filter((row) => row.status === "live")
     .map((row) => `<li class="${row.audience}"><i class="dot live"></i>${escapeHtml(row.name)}</li>`)
@@ -561,7 +560,7 @@ ${publicCards}
         </ul>
       </div>
       <div class="group">
-        <div class="group-head"><h3>Owner sign-in · personal connectors</h3><p>${livePersonalCount} live endpoints for the owner's own accounts</p></div>
+        <div class="group-head"><h3>Owner sign-in · personal connectors</h3><p>${personalRows.length} personal connection entries</p></div>
         <ul class="rows">
 ${personalCards}
         </ul>

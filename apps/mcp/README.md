@@ -331,8 +331,10 @@ records, upstream failures, or credentials.
 pnpm eval:submission:public -- --output public-submission-evals.json
 ```
 
-With all eight anonymous listings active, this protocol suite proves 64 public
-server cases. It deliberately reports
+The default command evaluates 32 public server cases across four eligible
+live listings. Programmatic evaluation with prepared routes included covers
+48 cases across six eligible listings. Both exclude the withheld SaaS Maker
+gateway endpoint. The suite deliberately reports
 `private_authenticated_evaluations` and `chatgpt_model_behavior` as manual
 gates: OAuth plugins still require owner and non-owner browser sign-in, and each
 listing must be exercised in ChatGPT before submission.

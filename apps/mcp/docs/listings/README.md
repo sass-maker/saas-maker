@@ -23,9 +23,9 @@ token at `/.well-known/openai-apps-challenge` for each MCP submission. The
 gateway returns 404 until the matching `OPENAI_CHALLENGE_*` binding exists.
 
 Six entries are from the initial release. Public Anime List, SWE
-Interview Prep, and Drank are code-complete listing packages but
-must not be represented as live until their branded routes are deployed and
-verified. LoopTV, PostTrainLLM, and What It Takes to Win are **not needed for
+Interview Prep, and Drank are code-complete listing packages. Check the
+gateway readiness matrix for current branded-route qualification and
+portal submission status before listing them. LoopTV, PostTrainLLM, and What It Takes to Win are **not needed for
 now** and intentionally have no listing package.
 
 Setline and local CodeVetter are intentionally absent. Setline remains deferred;
