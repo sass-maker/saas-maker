@@ -773,11 +773,14 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
   const privateDetail = "private-upstream-detail";
   const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
   let bindingCalls = 0;
-  const invoke = (message: unknown, response: Response) => handleHostedRequest(
+  const invoke = (
+    message: unknown, response: Response, headers: HeadersInit = { "content-type": "application/json" },
+  ) => handleHostedRequest(
     new Request(FLEET_OWNER_MCP_RESOURCE, {
       method: "POST",
-      headers: { "content-type": "application/json" },
-      body: typeof message === "string" ? message : JSON.stringify(message),
+      headers,
+      body: message instanceof Uint8Array ? Uint8Array.from(message).buffer
+        : typeof message === "string" ? message : JSON.stringify(message),
     }),
     noPublicFetch, authorization, undefined, {
       writeProducts: [],
@@ -791,8 +794,25 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
   );
   for (const request of [null, [], { method: "tools/list", id: 1 }, { ...list, id: null },
     { ...list, id: undefined }, { ...list, id: 1.1 }, { ...notification, id: 1 },
-    '{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list"}']) {
+    '{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":1.0000000000000001,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":1e-400,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":-0,"method":"tools/list"}']) {
     assert.equal((await invoke(request, Response.json(valid))).status, 400);
+  }
+  const malformedUtf8 = (json: string) => {
+    const bytes = new TextEncoder().encode(json);
+    const marker = bytes.indexOf(0x7e);
+    assert.notEqual(marker, -1);
+    bytes[marker] = 0xff;
+    return bytes;
+  };
+  assert.equal((await invoke(malformedUtf8('{"jsonrpc":"2.0","id":"~","method":"tools/list"}'),
+    Response.json({ ...valid, id: "\uFFFD" }))).status, 400);
+  const conflictingContentType = new Headers({ "Content-Type": "application/json; charset=utf-8" });
+  conflictingContentType.append("Content-Type", "text/html");
+  for (const headers of [conflictingContentType, { "Content-Type": "application/json; charset" }]) {
+    assert.equal((await invoke(list, Response.json(valid), headers)).status, 415);
   }
   assert.equal(bindingCalls, 0);
   for (const [message, response] of [
@@ -801,6 +821,11 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
     [list, Response.json({ ...valid, jsonrpc: "1.0" })],
     [list, Response.json({ ...valid, id: 2 })],
     [list, Response.json({ ...valid, id: "1" })],
+    [list, new Response('{"jsonrpc":"2.0","id":1.0000000000000001,"result":{"tools":[]}}', { headers: { "Content-Type": "application/json" } })],
+    [{ ...list, id: 0 }, new Response('{"jsonrpc":"2.0","id":1e-400,"result":{"tools":[]}}', { headers: { "Content-Type": "application/json" } })],
+    [{ ...list, id: "\uFFFD" }, new Response(malformedUtf8('{"jsonrpc":"2.0","id":"~","result":{"tools":[]}}'), {
+      headers: { "Content-Type": "application/json" },
+    })],
     [list, Response.json({ ...valid, result: { tools: { exposed: privateDetail } } })],
     [list, Response.json({ ...valid, result: [] })],
     [list, Response.json({ ...valid, result: { tools: [{ name: ["list_project_readiness"], inputSchema: { type: "object" } }] } })],
@@ -809,6 +834,8 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
     [list, Response.json({ jsonrpc: "2.0", id: 1, error: { code: "bad", message: privateDetail } })],
     [list, new Response(privateDetail, { headers: { "Content-Type": "application/json" } })],
     [list, new Response(JSON.stringify(valid), { headers: { "Content-Type": "text/html; profile=application/json" } })],
+    [list, new Response(JSON.stringify(valid), { headers: conflictingContentType })],
+    [list, new Response(JSON.stringify(valid), { headers: { "Content-Type": "application/json; charset" } })],
     [{ ...list, method: "initialize" }, Response.json({ ...valid, result: { diagnostic: privateDetail } })],
     [{ ...list, method: "tools/call", params: { name: "list_project_readiness" } },
       Response.json({ ...valid, result: { diagnostic: privateDetail } })],
@@ -834,10 +861,15 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
   const stringId = "9007199254740993";
   const charset = await invoke({ ...list, id: stringId }, new Response(JSON.stringify({ ...valid, id: stringId }), {
     headers: { "Content-Type": "application/json; charset=utf-8" },
-  }));
+  }), { "Content-Type": 'application/json; charset="UTF-8"' });
   assert.equal(charset.status, 200);
   assert.equal(charset.headers.get("content-type"), "application/json");
   assert.deepEqual(await charset.json(), { ...valid, id: stringId });
+  const replacementId = await invoke({ ...list, id: "\uFFFD" }, Response.json({ ...valid, id: "\uFFFD" }));
+  assert.equal(replacementId.status, 200);
+  const nestedId = await invoke('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"id":1e-400}}',
+    Response.json(valid));
+  assert.equal(nestedId.status, 200);
   const initialized = await invoke({ ...list, method: "initialize" }, Response.json({
     ...valid, result: {
       protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "binding", version: "1" },

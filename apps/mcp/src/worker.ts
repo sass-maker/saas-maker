@@ -31,6 +31,29 @@ const LOCAL_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
 class RequestTooLargeError extends Error {}
 class ResponseTooLargeError extends Error {}
 
+function fleetOwnerJsonMediaType(contentType: string | null): boolean {
+  return contentType !== null &&
+    /^[ \t]*application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/iu.test(contentType);
+}
+
+function parseFleetOwnerJson(bytes: ArrayBuffer): { payload: unknown; exactNumericId: boolean } {
+  const inexactIds = new WeakSet<object>();
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const payload: unknown = JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source?: string }) {
+    // Check the original numeric token before JS rounding loses wire identity.
+    // MCP clients may use opaque string IDs, or canonical safe integer IDs.
+    if (key === "id" && typeof value === "number" &&
+      (!Number.isSafeInteger(value) || context?.source !== String(value))) {
+      inexactIds.add(this);
+    }
+    return value;
+  });
+  return {
+    payload,
+    exactNumericId: !payload || typeof payload !== "object" || !inexactIds.has(payload),
+  };
+}
+
 interface HostedRequestAuthorization {
   grant: OAuthGrantProps;
   upstreamToken: string | undefined;
@@ -723,17 +746,24 @@ async function handleNative(
   const safeRequest = await boundedRequest(request, ownerDeadline);
   const body = await safeRequest.arrayBuffer();
   ownerDeadline?.throwIfAborted();
+  const owner = route.authMode === "owner-federated";
+  let exactNumericId = true;
   let message: { jsonrpc?: string; id?: number | string; method?: string; params?: { name?: string; _meta?: Record<string, unknown> } };
   try {
-    message = JSON.parse(new TextDecoder().decode(body)) as typeof message;
+    if (owner) {
+      const parsed = parseFleetOwnerJson(body);
+      message = parsed.payload as typeof message;
+      exactNumericId = parsed.exactNumericId;
+    } else {
+      message = JSON.parse(new TextDecoder().decode(body)) as typeof message;
+    }
   } catch {
     return jsonRpcError(400, -32700, "Invalid JSON-RPC payload.");
   }
-  const owner = route.authMode === "owner-federated";
   const ownerNotification = owner && message?.method === "notifications/initialized";
   if (owner && (
     !message || typeof message !== "object" || Array.isArray(message) || message.jsonrpc !== "2.0" ||
-    typeof message.method !== "string" ||
+    typeof message.method !== "string" || !exactNumericId ||
     (ownerNotification ? message.id !== undefined : typeof message.id !== "string" && !Number.isSafeInteger(message.id))
   )) {
     return jsonRpcError(400, -32600, "Invalid JSON-RPC request.");
@@ -848,22 +878,31 @@ async function handleNative(
     }
     return jsonRpcError(502, -32603, "Upstream MCP notification acknowledgement is invalid.");
   }
-  const contentType = bounded.headers.get("content-type")?.toLowerCase();
+  const contentType = bounded.headers.get("content-type");
   const responseIsJson = owner
-    ? contentType?.split(";", 1)[0]?.trim() === "application/json"
-    : contentType?.includes("application/json") === true;
+    ? fleetOwnerJsonMediaType(contentType)
+    : contentType?.toLowerCase().includes("application/json") === true;
   if (allowlist && !responseIsJson) {
     void bounded.body?.cancel().catch(() => undefined);
     return jsonRpcError(502, -32603, "Upstream MCP response cannot be safely filtered.");
   }
   if (responseIsJson) {
-    let payload = await bounded.clone().json().catch((error: unknown) => {
-      if (!owner) throw error;
-      return null;
-    }) as Record<string, unknown>;
+    let payload: Record<string, unknown>;
+    let exactNumericResponseId = true;
+    if (owner) {
+      try {
+        const parsed = parseFleetOwnerJson(await bounded.arrayBuffer());
+        payload = parsed.payload as Record<string, unknown>;
+        exactNumericResponseId = parsed.exactNumericId;
+      } catch {
+        return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+      }
+    } else {
+      payload = await bounded.clone().json() as Record<string, unknown>;
+    }
     if (owner && (
       !payload || typeof payload !== "object" || Array.isArray(payload) ||
-      payload.jsonrpc !== "2.0" || payload.id !== message.id ||
+      payload.jsonrpc !== "2.0" || !exactNumericResponseId || payload.id !== message.id ||
       Object.hasOwn(payload, "result") === Object.hasOwn(payload, "error")
     )) {
       return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
@@ -998,10 +1037,10 @@ export async function handleHostedRequest(
       route,
     );
   }
-  const contentType = request.headers.get("content-type")?.toLowerCase();
+  const contentType = request.headers.get("content-type");
   const isJson = route.authMode === "owner-federated"
-    ? contentType?.split(";", 1)[0]?.trim() === "application/json"
-    : contentType?.startsWith("application/json") === true;
+    ? fleetOwnerJsonMediaType(contentType)
+    : contentType?.toLowerCase().startsWith("application/json") === true;
   if (!isJson) {
     return withProtocolHeaders(
       jsonRpcError(415, -32000, "Content-Type must be application/json."),
