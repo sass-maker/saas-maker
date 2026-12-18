@@ -8,7 +8,7 @@ interface HostedRouteBase {
   hosts: readonly string[];
   challengeSecret?: OpenAIChallengeSecret;
   publicMonitor?: boolean;
-  authMode?: "federated" | "owner-token";
+  authMode?: "federated" | "owner-token" | "owner-federated";
   oauthAudience?: string;
   scope?: string;
   writeScope?: string;
@@ -47,6 +47,56 @@ export interface NativeHostedRouteDefinition extends HostedRouteBase {
 export type HostedRouteDefinition =
   | AdapterHostedRouteDefinition
   | NativeHostedRouteDefinition;
+
+// Owner-only connection. Kept outside the public route directory and monitor
+// roster until an explicit private binding and runtime enablement exist.
+export const FLEET_OWNER_MCP_RESOURCE = "https://mcp.sassmaker.com/fleet-owner/mcp";
+export const FLEET_OWNER_MCP_SCOPE = "fleet-owner.read";
+
+export interface FleetOwnerMcpBinding {
+  handle(request: Request): Promise<Response>;
+}
+
+export interface FleetOwnerMcpEnv {
+  MCP_ENABLED_FLEET_OWNER_READ?: string;
+  FLEET_OWNER_MCP?: FleetOwnerMcpBinding;
+}
+
+const FLEET_OWNER_MCP_ROUTE: NativeHostedRouteDefinition = Object.freeze({
+  id: "fleet-owner",
+  kind: "native",
+  audience: "personal",
+  hosts: ["mcp.sassmaker.com"],
+  authMode: "owner-federated",
+  oauthAudience: FLEET_OWNER_MCP_RESOURCE,
+  scope: FLEET_OWNER_MCP_SCOPE,
+  productionStatus: "prepared",
+  serverName: "app-health-fleet-owner",
+  // This is the fixed Request URL for the named private binding; never fetch it
+  // over the public network.
+  upstreamUrl: FLEET_OWNER_MCP_RESOURCE,
+  allowedTools: Object.freeze([
+    "list_project_readiness",
+    "get_project_readiness",
+    "list_project_collections",
+    "list_domain_outcomes",
+  ]),
+});
+
+export function enabledFleetOwnerMcp(env: FleetOwnerMcpEnv): FleetOwnerMcpBinding | undefined {
+  return env.MCP_ENABLED_FLEET_OWNER_READ === "1" && typeof env.FLEET_OWNER_MCP?.handle === "function"
+    ? env.FLEET_OWNER_MCP
+    : undefined;
+}
+
+export function requestHostedRoute(url: URL, fleetOwnerEnabled = false): HostedRouteDefinition | undefined {
+  if (fleetOwnerEnabled && url.href === FLEET_OWNER_MCP_RESOURCE) return FLEET_OWNER_MCP_ROUTE;
+  return hostedRoute(url.pathname, url.hostname);
+}
+
+export function forwardsOAuthToken(route: HostedRouteDefinition): boolean {
+  return route.authMode === "federated" || route.authMode === "owner-federated";
+}
 
 const researchPapers = APP_DEFINITIONS["research-papers"];
 

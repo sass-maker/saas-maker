@@ -9,7 +9,7 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 
-import { PRIVATE_HOSTED_SCOPES, hostedRoute } from "../hosted.js";
+import { FLEET_OWNER_MCP_RESOURCE, FLEET_OWNER_MCP_SCOPE, PRIVATE_HOSTED_SCOPES, hostedRoute, requestHostedRoute } from "../hosted.js";
 import {
   auth0Issuer,
   authorizeOAuthRequest,
@@ -30,7 +30,7 @@ const env = {
 };
 
 interface TokenOverrides {
-  audience?: string;
+  audience?: string | string[];
   expiresAt?: number;
   issuedAt?: number;
   issuer?: string;
@@ -41,6 +41,7 @@ interface TokenOverrides {
 
 async function signingFixture(): Promise<{
   getKey: JWTVerifyGetKey;
+  publicJwk: Awaited<ReturnType<typeof exportJWK>>;
   token: (overrides?: TokenOverrides) => Promise<string>;
 }> {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
@@ -50,6 +51,7 @@ async function signingFixture(): Promise<{
   const getKey = createLocalJWKSet({ keys: [publicJwk] });
   return {
     getKey,
+    publicJwk,
     async token(overrides = {}) {
       const now = Math.floor(Date.now() / 1000);
       const issuedAt = overrides.issuedAt ?? now;
@@ -137,6 +139,48 @@ test("the deferred Setline route remains owner-only", async () => {
       fixture.getKey,
     ),
   );
+});
+
+test("Fleet owner grant requires the exact owner, resource and delegated read consent", async () => {
+  const fixture = await signingFixture();
+  const request = new Request(FLEET_OWNER_MCP_RESOURCE);
+  const route = requestHostedRoute(new URL(request.url), true)!;
+  const now = Math.floor(Date.now() / 1000);
+  const valid: TokenOverrides = {
+    audience: FLEET_OWNER_MCP_RESOURCE,
+    scope: FLEET_OWNER_MCP_SCOPE,
+    permissions: [FLEET_OWNER_MCP_SCOPE],
+  };
+  for (const audience of [
+    FLEET_OWNER_MCP_RESOURCE,
+    [FLEET_OWNER_MCP_RESOURCE, `${issuer}userinfo`],
+  ]) {
+    const grant = await verifyAuth0AccessToken(await fixture.token({ ...valid, audience }), request, route, env, fixture.getKey);
+    assert.deepEqual(grant, {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    });
+  }
+  for (const overrides of [
+    { subject: "google-oauth2|other-owner" },
+    { subject: "auth0|other" },
+    { audience: resource },
+    { audience: [FLEET_OWNER_MCP_RESOURCE, resource] },
+    { issuer: "https://wrong.us.auth0.com/" },
+    { scope: undefined }, // A permissions claim is not delegated user consent.
+    { scope: "calorie.read" },
+    { scope: "fleet-owner.write" },
+    { issuedAt: now + 180 },
+    { issuedAt: now - 300, expiresAt: now - 120 },
+    { expiresAt: now + 7_200 },
+  ] satisfies TokenOverrides[]) {
+    await assert.rejects(verifyAuth0AccessToken(
+      await fixture.token({ ...valid, ...overrides }), request, route, env, fixture.getKey,
+    ));
+  }
+  const validToken = await fixture.token(valid);
+  await assert.rejects(verifyAuth0AccessToken(validToken, new Request(`${FLEET_OWNER_MCP_RESOURCE}?alternate=1`), route, env, fixture.getKey));
+  const forged = await signingFixture();
+  await assert.rejects(verifyAuth0AccessToken(await forged.token(valid), request, route, env, fixture.getKey));
 });
 
 test("Anchor grants preserve verified read/write permissions without widening read-only tokens", async () => {
@@ -232,6 +276,170 @@ test("retired Reader has no protected resource metadata on its former hostname",
     env,
   );
   assert.equal(response?.status, 404);
+});
+
+test("Fleet owner MCP stays private until explicitly enabled with a bound service", async () => {
+  const fixture = await signingFixture();
+  const fleetIssuer = "https://fleet-owner-binding-test.us.auth0.com/";
+  const valid: TokenOverrides = {
+    issuer: fleetIssuer,
+    audience: FLEET_OWNER_MCP_RESOURCE,
+    scope: FLEET_OWNER_MCP_SCOPE,
+    permissions: [FLEET_OWNER_MCP_SCOPE],
+  };
+  const token = await fixture.token(valid);
+  const toolNames = [
+    "list_project_readiness", "get_project_readiness", "list_project_collections", "list_domain_outcomes",
+  ];
+  let bindingCalls = 0;
+  let jwksCalls = 0;
+  const binding = {
+    async handle(request: Request): Promise<Response> {
+      bindingCalls++;
+      assert.equal(request.url, FLEET_OWNER_MCP_RESOURCE);
+      assert.equal(request.method, "POST");
+      assert.equal(request.redirect, "manual");
+      assert.equal(request.headers.get("authorization"), `Bearer ${token}`);
+      assert.equal(request.headers.get("cf-access-jwt-assertion"), null);
+      assert.equal(request.headers.get("x-owner"), null);
+      assert.equal(request.headers.get("mcp-protocol-version"), "2025-11-25");
+      const message = await request.json() as { id?: number; method: string; params?: { name?: string; arguments?: { project_id?: string } } };
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (message.method === "tools/list") return Response.json({
+        jsonrpc: "2.0", id: message.id,
+        result: {
+          tools: [...toolNames, "delete_readiness"].map((name) => ({
+            name, inputSchema: { type: "object" }, annotations: { readOnlyHint: true },
+          })),
+        },
+      }, { headers: { "Set-Cookie": "private-fixture=1", "X-Private": "internal-metadata" } });
+      if (message.method === "tools/call") {
+        if (message.params?.arguments?.project_id === "unavailable") {
+          return Response.json({ error: "private-upstream-detail" }, { status: 503 });
+        }
+        if (message.params?.arguments?.project_id === "oversized") {
+          return new Response("x".repeat(1_000_001), { headers: { "Content-Type": "application/json" } });
+        }
+        return Response.json({
+          jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "owner-only-summary" }] },
+        });
+      }
+      return Response.json({ jsonrpc: "2.0", id: message.id, result: {} });
+    },
+  };
+  const base = { ...env, AUTH0_ISSUER: fleetIssuer };
+  const active = { ...base, MCP_ENABLED_FLEET_OWNER_READ: "1", FLEET_OWNER_MCP: binding } as HostedWorkerEnv;
+  const metadata = "https://mcp.sassmaker.com/.well-known/oauth-protected-resource/fleet-owner/mcp";
+  const packet = (method: string, params: unknown = {}, id?: number) => ({
+    jsonrpc: "2.0", method, params, ...(id === undefined ? {} : { id }),
+  });
+  const request = (
+    accessToken: string | undefined,
+    body: unknown,
+    url = FLEET_OWNER_MCP_RESOURCE,
+  ) => new Request(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "mcp-protocol-version": "2025-11-25",
+      "cf-access-jwt-assertion": "spoofed",
+      "x-owner": "spoofed",
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const href = input instanceof Request ? input.url : String(input);
+    assert.equal(href, `${fleetIssuer}.well-known/jwks.json`, "Unexpected public upstream fetch");
+    jwksCalls++;
+    return Response.json({ keys: [fixture.publicJwk] });
+  }) as typeof fetch;
+  try {
+    for (const disabled of [
+      base,
+      { ...base, FLEET_OWNER_MCP: binding },
+      { ...base, MCP_ENABLED_FLEET_OWNER_READ: "1" },
+      { ...base, MCP_ENABLED_FLEET_OWNER_READ: "true", FLEET_OWNER_MCP: binding },
+    ]) {
+      assert.equal((await worker.fetch(request(token, packet("tools/list", {}, 1)), disabled as HostedWorkerEnv)).status, 404);
+      assert.equal((await worker.fetch(new Request(metadata), disabled as HostedWorkerEnv)).status, 404);
+    }
+    for (const url of [
+      FLEET_OWNER_MCP_RESOURCE.replace("mcp.sassmaker.com", "mcp.example"),
+      FLEET_OWNER_MCP_RESOURCE.replace("mcp.sassmaker.com", "mcp.sassmaker.com:8443"),
+      FLEET_OWNER_MCP_RESOURCE + "?access=write",
+    ]) {
+      assert.equal((await worker.fetch(request(token, packet("tools/list", {}, 1), url), active)).status, 404);
+    }
+    assert.equal(jwksCalls, 0);
+    assert.equal(bindingCalls, 0);
+
+    const challenge = await worker.fetch(request(undefined, packet("tools/list", {}, 1)), active);
+    assert.equal(challenge.status, 401);
+    assert.match(challenge.headers.get("www-authenticate") ?? "", /fleet-owner\.read/u);
+    assert.ok((challenge.headers.get("www-authenticate") ?? "").includes(metadata));
+    const metadataResponse = await worker.fetch(new Request(metadata), active);
+    assert.equal(metadataResponse.status, 200);
+    assert.deepEqual(await metadataResponse.json(), {
+      resource: FLEET_OWNER_MCP_RESOURCE,
+      authorization_servers: [fleetIssuer],
+      bearer_methods_supported: ["header"],
+      scopes_supported: [FLEET_OWNER_MCP_SCOPE],
+      resource_name: "fleet-owner read-only MCP",
+    });
+
+    for (const overrides of [
+      { subject: "google-oauth2|other-user" },
+      { audience: resource },
+      { scope: undefined },
+      { scope: "fleet-owner.write" },
+    ] satisfies TokenOverrides[]) {
+      const denied = await worker.fetch(request(await fixture.token({ ...valid, ...overrides }), packet("tools/list", {}, 1)), active);
+      assert.equal(denied.status, 401);
+      assert.doesNotMatch(await denied.text(), /owner-only-summary|delete_readiness/u);
+    }
+    assert.equal(bindingCalls, 0);
+    const listed = await worker.fetch(request(token, packet("tools/list", {}, 1)), active);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.headers.get("cache-control"), "no-store");
+    assert.match(listed.headers.get("server-timing") ?? "", /upstream;dur=/u);
+    assert.equal(listed.headers.get("set-cookie"), null);
+    assert.equal(listed.headers.get("x-private"), null);
+    const result = await listed.json() as { result: { tools: Array<{ name: string; securitySchemes: unknown }> } };
+    assert.deepEqual(result.result.tools.map(({ name }) => name), toolNames);
+    for (const tool of result.result.tools) assert.deepEqual(tool.securitySchemes, [{ type: "oauth2", scopes: [FLEET_OWNER_MCP_SCOPE] }]);
+    assert.equal(bindingCalls, 1);
+    const denied = await worker.fetch(request(token, packet("tools/call", { name: "delete_readiness" }, 2)), active);
+    assert.equal(denied.status, 200);
+    assert.match(await denied.text(), /Tool is not available/u);
+    const methodDenied = await worker.fetch(request(token, packet("resources/list", {}, 3)), active);
+    assert.match(await methodDenied.text(), /Method is not available/u);
+    assert.equal(bindingCalls, 1);
+    const called = await worker.fetch(request(token, packet("tools/call", { name: "get_project_readiness", arguments: { project_id: "example" } }, 4)), active);
+    assert.match(await called.text(), /owner-only-summary/u);
+    assert.equal(bindingCalls, 2);
+    const notified = await worker.fetch(request(token, packet("notifications/initialized")), active);
+    assert.equal(notified.status, 202);
+    assert.equal(await notified.text(), "");
+    assert.equal(bindingCalls, 3);
+    const unavailable = await worker.fetch(request(token, packet("tools/call", {
+      name: "get_project_readiness", arguments: { project_id: "unavailable" },
+    }, 5)), active);
+    assert.equal(unavailable.status, 503);
+    assert.doesNotMatch(await unavailable.text(), /private-upstream-detail/u);
+    const oversized = await worker.fetch(request(token, packet("tools/call", {
+      name: "get_project_readiness", arguments: { project_id: "oversized" },
+    }, 6)), active);
+    assert.equal(oversized.status, 502);
+    assert.match(await oversized.text(), /exceeded the size limit/u);
+    assert.equal(bindingCalls, 5);
+    assert.equal(jwksCalls, 1);
+    const publicLanding = await worker.fetch(new Request("https://mcp.sassmaker.com/"), active);
+    assert.doesNotMatch(await publicLanding.text(), /fleet-owner\/mcp|owner-only-summary/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {

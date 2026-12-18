@@ -5,10 +5,12 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 
 import {
   HOSTED_ROUTES,
-  hostedRoute,
+  requestHostedRoute,
+  forwardsOAuthToken,
   routeForActivation,
   initialOAuthScope,
   oauthResource,
+  type FleetOwnerMcpBinding,
   type HostedRouteDefinition,
 } from "./hosted.js";
 import type { HostedWorkerEnv, OAuthGrantProps } from "./oauth.js";
@@ -631,7 +633,7 @@ function oauthChallenge(request: Request, route: HostedRouteDefinition): Respons
 
 function validUpstreamToken(route: HostedRouteDefinition, value: string | undefined): boolean {
   if (!value) return false;
-  if (route.authMode === "federated") {
+  if (forwardsOAuthToken(route)) {
     return value.length <= MAX_FEDERATED_TOKEN_BYTES &&
       /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(value);
   }
@@ -669,6 +671,7 @@ async function handleNative(
   fetchImpl: typeof fetch,
   token?: string,
   grant?: OAuthGrantProps,
+  fleetOwnerMcp?: FleetOwnerMcpBinding,
 ): Promise<Response> {
   const safeRequest = await boundedRequest(request);
   const body = await safeRequest.arrayBuffer();
@@ -737,18 +740,39 @@ async function handleNative(
     const value = request.headers.get(name);
     if (value && value.length <= 256) headers.set(name, value);
   }
-  const response = await fetchImpl(route.upstreamUrl, {
+  const upstreamInit: RequestInit = {
     method: "POST",
     headers,
     body,
     redirect: "manual",
     signal: AbortSignal.timeout(NATIVE_TIMEOUT_MS),
-  });
+  };
+  // The Fleet owner endpoint has no public upstream. Even an authorized
+  // request must fail closed if its named service binding is unavailable.
+  let response: Response;
+  if (route.authMode === "owner-federated") {
+    if (!fleetOwnerMcp) return productUnavailable();
+    response = await fleetOwnerMcp.handle(new Request(route.upstreamUrl, upstreamInit));
+    if (response.status !== 200 && response.status !== 202) {
+      await response.body?.cancel();
+      return productUnavailable();
+    }
+  } else {
+    response = await fetchImpl(route.upstreamUrl, upstreamInit);
+  }
   if (response.status >= 300 && response.status < 400) {
     await response.body?.cancel();
     return jsonRpcError(502, -32603, "Upstream MCP redirects are not allowed.");
   }
   let bounded = await boundedResponse(response);
+  if (route.authMode === "owner-federated") {
+    const headers = new Headers();
+    for (const name of ["Content-Type", "Mcp-Protocol-Version"]) {
+      const value = bounded.headers.get(name);
+      if (value && value.length <= 256) headers.set(name, value);
+    }
+    bounded = new Response(bounded.body, { status: bounded.status, headers });
+  }
   if (allowlist && message.method === "notifications/initialized" && bounded.status === 202) {
     const acknowledgement = await bounded.arrayBuffer();
     if (message.id === undefined && acknowledgement.byteLength === 0) {
@@ -795,12 +819,26 @@ async function handleNative(
   return advertiseSecuritySchemes(bounded, route);
 }
 
+async function fleetOwnerDeadline(operation: Promise<Response>): Promise<Response> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Fleet owner MCP deadline exceeded.")), NATIVE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 export async function handleHostedRequest(
   request: Request,
   fetchImpl: typeof fetch = fetch,
   authorization?: HostedRequestAuthorization,
   browserTracker?: BrowserTracker,
-  activation?: { writeProducts: readonly string[]; techdataFoodSource?: boolean },
+  activation?: { writeProducts: readonly string[]; techdataFoodSource?: boolean; fleetOwnerMcp?: FleetOwnerMcpBinding },
   onAdapterToolSuccess?: (toolName: string) => void,
 ): Promise<Response> {
   const url = new URL(request.url);
@@ -821,7 +859,7 @@ export async function handleHostedRequest(
     return request.method === "HEAD" ? new Response(null, { headers: response.headers }) : response;
   }
 
-  const registered = hostedRoute(url.pathname, url.hostname);
+  const registered = requestHostedRoute(url, Boolean(activation?.fleetOwnerMcp));
   if (!registered) return withProtocolHeaders(jsonRpcError(404, -32001, "Unknown MCP route."), request);
   const route = routeForActivation(registered, activation?.writeProducts ?? []);
   if (request.headers.has("origin") && !allowedOrigin(request)) {
@@ -862,9 +900,12 @@ export async function handleHostedRequest(
 
   try {
     const token = route.audience === "personal" ? authorization!.upstreamToken! : undefined;
-    const response = route.kind === "native"
-      ? await handleNative(request, route, fetchImpl, token, authorization?.grant)
-      : await handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
+    const operation = route.kind === "native"
+      ? handleNative(request, route, fetchImpl, token, authorization?.grant, activation?.fleetOwnerMcp)
+      : handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
+    const response = route.authMode === "owner-federated"
+      ? await fleetOwnerDeadline(operation)
+      : await operation;
     return withProtocolHeaders(response, request, route);
   } catch (error) {
     if (error instanceof RequestTooLargeError) {
