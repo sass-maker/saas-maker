@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { catalogPaths } from '../../../../scripts/catalog-paths.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -108,13 +110,7 @@ test('rejects a missing or unknown auth model for an eligible product', () => {
 
 test('the Fleet registry classifies every project and preserves key boundaries', () => {
   const registry = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../../../site-health/apps/backend/config/projects.json',
-        import.meta.url,
-      ),
-      'utf8',
-    ),
+    readFileSync(catalogPaths(resolve(import.meta.dirname, '../../../..')).operationsInput, 'utf8'),
   );
   const byId = new Map(
     registry.projects.map((project) => [project.id, project.authModel]),

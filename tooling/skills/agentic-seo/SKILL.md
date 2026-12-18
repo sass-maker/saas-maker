@@ -9,8 +9,8 @@ metadata:
 # Agentic SEO
 
 Operate one named product's existing content workflow. MentionPilot was absorbed
-into **Site Health → AI Awareness**; do not revive it or create another SEO app.
-SaaS Maker owns this reusable skill; Site Health owns private evidence and growth
+into **App Health → AI Awareness**; do not revive it or create another SEO app.
+SaaS Maker owns this reusable skill; App Health owns private evidence and growth
 state; delivery issues and code stay in the product's repository.
 
 ## Readiness
@@ -22,7 +22,7 @@ Availability of a tool, skill or config file does not prove account access.
 
 - **Website/blog:** identify the owning repo, content model, drafts, preview,
   publication and rollback paths. Do not implicitly create a blog or CMS.
-- **Search/AI evidence:** Site Health owns collectors. Read current receipts and
+- **Search/AI evidence:** App Health owns collectors. Read current receipts and
   coverage. Search Console refresh: from its checkout,
   `node apps/backend/scripts/search-console-collect.mjs --project <id>`.
   Do not append `--discovery-cycle`: it also submits sitemap/indexing changes.
@@ -67,12 +67,12 @@ Availability of a tool, skill or config file does not prove account access.
    conversions distinct. Investigate tracking failure before declaring no demand.
    Refresh only when evidence warrants it; preserve unknowns and causal limits.
 
-## Site Health operating path
+## App Health operating path
 
-Use a current Site Health checkout containing the CLI. If the default
-`~/Desktop/fleet/site-health` is behind with dirty work, preserve it; inspect
-`git worktree list --porcelain` for a verified current checkout. In worktrees,
-pass growth commands `--registry ~/Desktop/fleet/saas-maker/catalog/generated/operations.json`
+Run these commands from `~/Desktop/fleet/app-health/local/fleet-owner` in a
+current App Health checkout. Preserve dirty work and inspect
+`git worktree list --porcelain` for a verified current checkout when needed. In worktrees,
+pass growth commands `--registry ~/Desktop/fleet/app-health/local/fleet-owner/catalog/generated/operations.json`
 when their relative catalog link is unavailable. Never use a synthetic registry
 for real work. Read `apps/backend/docs/growth-cycle.md` for JSON inputs and
 `apps/backend/docs/ai-visibility-operations.md` for collection. Keep raw data private.

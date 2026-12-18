@@ -53,13 +53,13 @@ policy — it is not proof that the provider setting is enabled.
 
 ## Mode 2 — `cached-health` (no network)
 
-**Inputs:** the last bounded local snapshots in Site Health's store. Resolves no
+**Inputs:** the last bounded local snapshots in App Health’s store. Resolves no
 token and issues no provider request — that is asserted by test, not convention.
 
 ```bash
-pnpm --dir site-health clarity -- status-all
-pnpm --dir site-health clarity:table            # same run as a markdown table
-pnpm --dir site-health clarity -- status <project-id>
+pnpm --dir app-health/local/fleet-owner clarity -- status-all
+pnpm --dir app-health/local/fleet-owner clarity:table            # same run as a markdown table
+pnpm --dir app-health/local/fleet-owner clarity -- status <project-id>
 ```
 
 **Output:** one bounded JSON summary
@@ -76,14 +76,14 @@ not "the refresh failed".
 
 ## Mode 3 — `provider-refresh` (explicit, spends quota)
 
-**Inputs:** project-scoped private Data Export tokens, resolved by Site Health
+**Inputs:** project-scoped private Data Export tokens, resolved by App Health’s Fleet workspace
 from private environment, Infisical, or the macOS Keychain. Tokens are never
 passed on a command line, never printed, and never persisted by this skill.
 
 ```bash
-pnpm --dir site-health clarity -- fetch-all --days 1
-pnpm --dir site-health clarity -- fetch-all --days 3 --format markdown
-pnpm --dir site-health clarity -- fetch <project-id> --days 1
+pnpm --dir app-health/local/fleet-owner clarity -- fetch-all --days 1
+pnpm --dir app-health/local/fleet-owner clarity -- fetch-all --days 3 --format markdown
+pnpm --dir app-health/local/fleet-owner clarity -- fetch <project-id> --days 1
 ```
 
 **Behavior:** at most one Data Export request per eligible current project, run

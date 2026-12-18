@@ -17,14 +17,14 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { spawnSync } from 'node:child_process';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fleetCatalogPaths } from '../../scripts/catalog-paths.mjs';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SELF_ROOT = resolve(REPOSITORY_ROOT, '..');
 const DEFAULT_REGISTRY_PATH = join(REPOSITORY_ROOT, 'config', 'clarity-projects.json');
 const DEFAULT_CAPABILITIES_PATH = join(REPOSITORY_ROOT, 'config', 'clarity-capabilities.json');
 const DEFAULT_JOURNEYS_PATH = join(REPOSITORY_ROOT, 'config', 'clarity-journeys.json');
-const DEFAULT_FLEET_ROOT = resolve(REPOSITORY_ROOT, '..', '..');
-const DEFAULT_PROJECTS_RELATIVE = join('site-health', 'apps', 'backend', 'config', 'projects.json');
+const REPO_ROOT = resolve(REPOSITORY_ROOT, '..');
 
 export const CLARITY_ID_PATTERN = /^[a-z0-9]{10}$/;
 export const BROWSER_SURFACE_KINDS = Object.freeze([
@@ -893,8 +893,9 @@ export async function main(argv = process.argv.slice(2)) {
     return null;
   }
 
-  const fleetRoot = resolve(options['--fleet-root'] ?? DEFAULT_FLEET_ROOT);
-  const projectsPath = resolve(options['--projects'] ?? join(fleetRoot, DEFAULT_PROJECTS_RELATIVE));
+  const paths = fleetCatalogPaths(REPO_ROOT, options['--fleet-root']);
+  const { fleetRoot } = paths;
+  const projectsPath = resolve(options['--projects'] ?? paths.operationsInput);
   const catalog = catalogMetadata(projectsPath);
 
   const report = auditClarity({

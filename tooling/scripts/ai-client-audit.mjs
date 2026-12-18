@@ -8,17 +8,11 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fleetCatalogPaths } from '../../scripts/catalog-paths.mjs';
 
 const REPOSITORY_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_STANDARD_PATH = join(REPOSITORY_ROOT, 'config', 'ai-client-standard.json');
-const DEFAULT_FLEET_ROOT = resolve(REPOSITORY_ROOT, '..', '..');
-const DEFAULT_PROJECTS_RELATIVE = join(
-  'site-health',
-  'apps',
-  'backend',
-  'config',
-  'projects.json'
-);
+const REPO_ROOT = resolve(REPOSITORY_ROOT, '..');
 
 export const VERDICTS = Object.freeze([
   'compliant',
@@ -1242,9 +1236,10 @@ export async function main(argv = process.argv.slice(2)) {
     return null;
   }
 
-  const fleetRoot = resolve(options['--fleet-root'] ?? DEFAULT_FLEET_ROOT);
+  const paths = fleetCatalogPaths(REPO_ROOT, options['--fleet-root']);
+  const { fleetRoot } = paths;
   const projectsPath = resolve(
-    options['--projects'] ?? positionals[0] ?? join(fleetRoot, DEFAULT_PROJECTS_RELATIVE)
+    options['--projects'] ?? positionals[0] ?? paths.operationsInput
   );
 
   if (!existsSync(projectsPath)) {

@@ -16,8 +16,8 @@ This page is the operator index for the health half. The full protocol is
 | Mode | Command | Touches |
 | --- | --- | --- |
 | `source-audit` | `pnpm --dir saas-maker tooling:clarity` | Files only — no token, no network |
-| `cached-health` | `pnpm --dir site-health clarity -- status-all` | Local snapshots only |
-| `provider-refresh` | `pnpm --dir site-health clarity -- fetch-all --days 3` | One bounded Data Export request per eligible current project |
+| `cached-health` | `pnpm --dir app-health/local/fleet-owner clarity -- status-all` | Local snapshots only |
+| `provider-refresh` | `pnpm --dir app-health/local/fleet-owner clarity -- fetch-all --days 3` | One bounded Data Export request per eligible current project |
 | `mcp-investigation` | `@microsoft/clarity-mcp-server`, one project | Optional follow-up, never the pass/fail gate |
 
 Only an explicit refresh / retest-live / test-every-application request
@@ -34,7 +34,7 @@ authorizes `provider-refresh`. "Check Clarity" means `cached-health`.
 | `templates/clarity-snippet.html` | The standard loader used when wiring a surface |
 
 SaaS Maker Tooling **never** handles or stores a Clarity token. Token
-resolution, provider requests, and snapshot persistence live in Site Health.
+resolution, provider requests, and snapshot persistence live in App Health’s Fleet workspace.
 
 ## The six reported classes
 
@@ -47,8 +47,8 @@ only, native only, private, retired, no browser surface). A receipt entry with
 no catalog project is drift and reports as `failed`, not as a quiet exclusion.
 
 The bounded summary schema (`site-health.clarity-fleet-collection.v2`), the
-state-to-class mapping, and the markdown table format are documented once, in
-Site Health: `site-health/docs/clarity-fleet-health.md`.
+state-to-class mapping, and the markdown table format are implemented in
+App Health’s Fleet workspace: `app-health/local/fleet-owner/apps/backend/lib/dashboard-backend/clarity-fleet.mjs`.
 
 ## Boundaries
 

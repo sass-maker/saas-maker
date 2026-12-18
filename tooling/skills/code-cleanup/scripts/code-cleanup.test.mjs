@@ -204,8 +204,9 @@ test('Fleet scan uses active registry tiers and deduplicates git roots', (t) => 
   t.after(() => rmSync(fleetRoot, { recursive: true, force: true }));
   const drank = path.join(fleetRoot, 'drank');
 
+  write(path.join(fleetRoot, 'app-health/local/fleet-owner/catalog/projects.json'), '{}');
   write(
-    path.join(fleetRoot, 'site-health/apps/backend/config/projects.json'),
+    path.join(fleetRoot, 'app-health/local/fleet-owner/catalog/generated/operations.json'),
     JSON.stringify({
       projects: [
         {
@@ -840,8 +841,7 @@ test('parses repeatable Bundlephobia candidates', () => {
 });
 
 test('Fleet exposes the code cleanup skill and requires it before dependency edits', () => {
-  const fleetRoot = path.resolve(import.meta.dirname, '../../../..');
-  const toolingRoot = path.join(fleetRoot, 'saas-maker/tooling');
+  const toolingRoot = path.resolve(import.meta.dirname, '../../..');
   const agentStack = readFileSync(
     path.join(toolingRoot, 'scripts/agent-stack.sh'),
     'utf8',

@@ -33,7 +33,7 @@ the preflight and completion validators enforce receipt requirements, not taste.
 Before choosing a visual lane or writing UI, resolve the product truth for the
 surface from `PRODUCT.md`, the surface brief, and supplied evidence. In Fleet,
 also load the project's `purposeContract` from
-`site-health/apps/backend/config/projects.json`; when only public data is
+`app-health/local/fleet-owner/catalog/generated/operations.json`; when only public data is
 available, use the same generated contract in SaaS Maker's `projects.json`:
 
 `[Product] helps [specific audience] achieve [specific outcome] by [distinct mechanism].`

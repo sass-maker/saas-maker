@@ -13,14 +13,12 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { visibilityProjects } from '../../../lib/visibility-projects.mjs';
+import { catalogPaths } from '../../../../scripts/catalog-paths.mjs';
 
 const execFileAsync = promisify(execFile);
-// scripts → seo-audit → skills → tooling → saas-maker → fleet root
-const fleetRoot = resolve(import.meta.dirname, '../../../../..');
-const defaultArtifact = join(
-  fleetRoot,
-  'site-health/apps/backend/data/seo-audit/latest.json',
-);
+const paths = catalogPaths(resolve(import.meta.dirname, '../../../..'));
+const { fleetRoot } = paths;
+const defaultArtifact = join(dirname(paths.ownerConfig), 'data/seo-audit/latest.json');
 const auditScript = join(import.meta.dirname, 'seo-audit.sh');
 
 export function parseSeoAuditOutput(output, {
@@ -95,7 +93,7 @@ async function main() {
 
   const catalog = JSON.parse(
     readFileSync(
-      join(fleetRoot, 'site-health/apps/backend/config/projects.json'),
+      paths.operationsInput,
       'utf8',
     ),
   );

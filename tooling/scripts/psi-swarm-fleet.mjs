@@ -6,10 +6,10 @@
 // ranking. Tag every sweep and the two are comparable month over month.
 //
 // This repository is public. The target list is an input, never a constant:
-// private catalogs stay with Site Health and are passed in per run.
+// private catalogs stay with App Health and are passed in per run.
 //
 //   node psi-swarm-fleet.mjs \
-//     --targets ../../../site-health/apps/backend/config/psi-portfolio-targets.json \
+//     --targets ../../../app-health/local/fleet-owner/apps/backend/config/psi-portfolio-targets.json \
 //     --tag baseline-2026-09
 //
 // Then rank the sweep:

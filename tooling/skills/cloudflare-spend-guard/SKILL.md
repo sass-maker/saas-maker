@@ -62,7 +62,7 @@ For Fleet-wide work, read:
 
 1. `/Users/sarthak/Desktop/fleet/AGENTS.md`
 2. `/Users/sarthak/Desktop/fleet/PROJECT_STATUS.md`
-3. `site-health/apps/backend/config/projects.json`
+3. `app-health/local/fleet-owner/catalog/generated/operations.json`
 4. the scoped project's `PROJECT_STATUS.md`
 
 Run the configuration scanner:

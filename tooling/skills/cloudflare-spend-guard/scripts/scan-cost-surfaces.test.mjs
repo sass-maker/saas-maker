@@ -10,9 +10,10 @@ import { scanFleetCostSurfaces } from './scan-cost-surfaces.mjs';
 test('maps tracked Wrangler bindings as configuration-only exposure', () => {
   const root = mkdtempSync(join(tmpdir(), 'cloudflare-spend-guard-'));
   try {
-    mkdirSync(join(root, 'site-health/apps/backend/config'), { recursive: true });
+    mkdirSync(join(root, 'app-health/local/fleet-owner/catalog/generated'), { recursive: true });
+    writeFileSync(join(root, 'app-health/local/fleet-owner/catalog/projects.json'), '{}');
     mkdirSync(join(root, 'app'), { recursive: true });
-    writeFileSync(join(root, 'site-health/apps/backend/config/projects.json'), JSON.stringify({
+    writeFileSync(join(root, 'app-health/local/fleet-owner/catalog/generated/operations.json'), JSON.stringify({
       projects: [{
         id: 'example',
         family: 'example',
@@ -42,7 +43,7 @@ test('maps tracked Wrangler bindings as configuration-only exposure', () => {
     execFileSync('git', ['init', '-q'], { cwd: root });
     execFileSync('git', [
       'add',
-      'site-health/apps/backend/config/projects.json',
+      'app-health/local/fleet-owner/catalog/generated/operations.json',
       'app/wrangler.jsonc',
       'app/functions/api.ts',
     ], { cwd: root });
@@ -79,8 +80,9 @@ test('maps tracked Wrangler bindings as configuration-only exposure', () => {
 test('rejects an unknown project filter', () => {
   const root = mkdtempSync(join(tmpdir(), 'cloudflare-spend-guard-'));
   try {
-    mkdirSync(join(root, 'site-health/apps/backend/config'), { recursive: true });
-    writeFileSync(join(root, 'site-health/apps/backend/config/projects.json'), '{"projects":[]}');
+    mkdirSync(join(root, 'app-health/local/fleet-owner/catalog/generated'), { recursive: true });
+    writeFileSync(join(root, 'app-health/local/fleet-owner/catalog/projects.json'), '{}');
+    writeFileSync(join(root, 'app-health/local/fleet-owner/catalog/generated/operations.json'), '{"projects":[]}');
     assert.throws(
       () => scanFleetCostSurfaces({ fleetRoot: root, projectId: 'missing' }),
       /Unknown Fleet project/,
@@ -93,8 +95,9 @@ test('rejects an unknown project filter', () => {
 test('rejects invalid database resource states', () => {
   const root = mkdtempSync(join(tmpdir(), 'cloudflare-spend-guard-'));
   try {
-    mkdirSync(join(root, 'site-health/apps/backend/config'), { recursive: true });
-    writeFileSync(join(root, 'site-health/apps/backend/config/projects.json'), JSON.stringify({
+    mkdirSync(join(root, 'app-health/local/fleet-owner/catalog/generated'), { recursive: true });
+    writeFileSync(join(root, 'app-health/local/fleet-owner/catalog/projects.json'), '{}');
+    writeFileSync(join(root, 'app-health/local/fleet-owner/catalog/generated/operations.json'), JSON.stringify({
       projects: [{
         id: 'invalid',
         databaseResources: [{ provider: 'cloudflare-d1', name: 'example-db', state: 'retired' }],

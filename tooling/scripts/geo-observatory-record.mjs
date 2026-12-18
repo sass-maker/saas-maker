@@ -12,24 +12,25 @@
  *     "query": "<exact configured query>", "source": "web-search",
  *     "class": "A"|"B"|"C", "top": ["url", ...], "notes": "..." }
  *
- * Validates against Site Health's GEO configuration, appends to the
+ * Validates against App Health's GEO configuration, appends to the
  * JSONL ledger (all-or-nothing), regenerates the latest-report doc.
  */
 
 import { readFileSync, writeFileSync, existsSync, appendFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { catalogPaths } from '../../scripts/catalog-paths.mjs';
 
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FLEET_ROOT = resolve(__dirname, '../../..');
-const SITE_HEALTH_BACKEND = join(FLEET_ROOT, 'site-health/apps/backend');
-const CONFIG_PATH = join(SITE_HEALTH_BACKEND, 'config/geo-observatory.json');
-const ROOT_BRANDS_PATH = join(SITE_HEALTH_BACKEND, 'config/root-brands.json');
-const ROOT_QUERIES_PATH = join(SITE_HEALTH_BACKEND, 'config/root-search-queries.json');
-const PROJECTS_PATH = join(SITE_HEALTH_BACKEND, 'config/projects.json');
-const LEDGER_PATH = join(SITE_HEALTH_BACKEND, 'data/geo-observatory/ledger.jsonl');
-const REPORT_PATH = join(SITE_HEALTH_BACKEND, 'docs/geo-observatory-latest.md');
+const paths = catalogPaths(resolve(__dirname, '../..'));
+const BACKEND = dirname(paths.ownerConfig);
+const CONFIG_PATH = join(BACKEND, 'config/geo-observatory.json');
+const ROOT_BRANDS_PATH = join(BACKEND, 'config/root-brands.json');
+const ROOT_QUERIES_PATH = join(BACKEND, 'config/root-search-queries.json');
+const PROJECTS_PATH = paths.operationsInput;
+const LEDGER_PATH = join(BACKEND, 'data/geo-observatory/ledger.jsonl');
+const REPORT_PATH = join(BACKEND, 'docs/geo-observatory-latest.md');
 
 const CLASSES = new Set(['A', 'B', 'C']);
 
@@ -38,11 +39,11 @@ function activeObservatoryQueries(product) {
 }
 
 async function loadContracts() {
-  // Operator execution uses Site Health's canonical contracts. Pure validation
+  // Operator execution uses App Health's canonical contracts. Pure validation
   // and report tests must also load in a standalone tooling checkout.
-  const { validateRootBrandContract } = await import('../../../site-health/apps/backend/lib/root-brand-contract.mjs');
+  const { validateRootBrandContract } = await import(pathToFileURL(join(BACKEND, 'lib/root-brand-contract.mjs')).href);
   const { mergeRootSearchQueriesIntoObservatory, validateRootSearchQueryContract } =
-    await import('../../../site-health/apps/backend/lib/root-search-query-contract.mjs');
+    await import(pathToFileURL(join(BACKEND, 'lib/root-search-query-contract.mjs')).href);
   const observatory = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
   const projects = JSON.parse(readFileSync(PROJECTS_PATH, 'utf8')).projects ?? [];
   const brands = validateRootBrandContract(

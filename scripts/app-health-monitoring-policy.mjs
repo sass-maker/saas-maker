@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 
 export function appHealthMonitoringManifests(
   catalog,
-  catalogPath = 'site-health/catalog/projects.json'
+  catalogPath = 'app-health/local/fleet-owner/catalog/projects.json'
 ) {
   const projects = [];
   const journeys = [];

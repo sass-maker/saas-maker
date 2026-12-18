@@ -3,13 +3,12 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { catalogPaths } from '../../../../scripts/catalog-paths.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
-const FLEET_ROOT = resolve(SCRIPT_DIR, '../../../../..');
-const DEFAULT_REGISTRY = resolve(
-  FLEET_ROOT,
-  'site-health/apps/backend/config/projects.json',
-);
+const paths = catalogPaths(resolve(SCRIPT_DIR, '../../../..'));
+const FLEET_ROOT = paths.fleetRoot;
+const DEFAULT_REGISTRY = paths.operationsInput;
 const DEFAULT_POLICY = resolve(FLEET_ROOT, 'AGENTS.md');
 const RETIRED_PATTERN = /\b(retired|dropped|reactivation is required)\b/i;
 export const AUTH_MODELS = new Set([
@@ -99,7 +98,7 @@ export function buildManifest({
 
   return {
     generatedAt: new Date().toISOString(),
-    source: 'site-health/apps/backend/config/projects.json',
+    source: 'app-health/local/fleet-owner/catalog/generated/operations.json',
     filters: {
       only: [...only],
       excluded: [...explicitExclusions],
