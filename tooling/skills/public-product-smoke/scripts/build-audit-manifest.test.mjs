@@ -129,11 +129,17 @@ test('CLI identifies the selected registry without exposing external override pa
       source: 'site-health/catalog/projects.json',
       registry: 'site-health/catalog/generated/operations.json',
     },
+    {
+      checkout: 'renamed-checkout',
+      source: 'renamed-checkout/catalog/projects.json',
+      registry: 'renamed-checkout/catalog/generated/operations.json',
+      expected: 'saas-maker/catalog/generated/operations.json',
+    },
   ];
-  for (const { source, registry } of layouts) {
+  for (const { source, registry, checkout = 'saas-maker', expected = registry } of layouts) {
     const fleet = mkdtempSync(join(tmpdir(), 'smoke-provenance-'));
     t.after(() => rmSync(fleet, { recursive: true, force: true }));
-    const saasMaker = join(fleet, 'saas-maker');
+    const saasMaker = join(fleet, checkout);
     const write = (path, content) => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, content);
@@ -151,8 +157,8 @@ test('CLI identifies the selected registry without exposing external override pa
       assert.equal(result.status, 0, result.stderr);
       return JSON.parse(result.stdout);
     };
-    assert.equal(run().source, registry);
-    assert.equal(run('--registry', join(fleet, registry)).source, registry);
+    assert.equal(run().source, expected);
+    assert.equal(run('--registry', join(fleet, registry)).source, expected);
     const overridden = run('--registry', override);
     assert.equal(overridden.source, 'registry-override');
     assert.ok(!JSON.stringify(overridden).includes(external));

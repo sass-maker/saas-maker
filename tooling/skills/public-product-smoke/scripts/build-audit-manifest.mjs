@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalogPaths, isMainModule } from '../../../../scripts/catalog-paths.mjs';
@@ -28,8 +28,18 @@ export const AUTH_MODELS = new Set([
 function registryProvenance(registryPath) {
   const selected = relative(FLEET_ROOT, registryPath).split(sep).join('/');
   if (KNOWN_REGISTRY_PATHS.has(selected)) return selected;
-  const actual = relative(realpathSync(FLEET_ROOT), realpathSync(registryPath)).split(sep).join('/');
-  return KNOWN_REGISTRY_PATHS.has(actual) ? actual : 'registry-override';
+  const actualPath = realpathSync(registryPath);
+  const actual = relative(realpathSync(FLEET_ROOT), actualPath).split(sep).join('/');
+  if (KNOWN_REGISTRY_PATHS.has(actual)) return actual;
+  if (
+    paths.operationsInput === paths.operations &&
+    existsSync(paths.operations) &&
+    actualPath === realpathSync(paths.operations)
+  ) {
+    const resolved = `${dirname(paths.sourceProvenance).split(sep).join('/')}/generated/operations.json`;
+    if (KNOWN_REGISTRY_PATHS.has(resolved)) return resolved;
+  }
+  return 'registry-override';
 }
 
 function csv(value) {
