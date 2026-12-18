@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { fleetCatalogPaths } from '../../scripts/catalog-paths.mjs';
 
 const ARCHETYPE_RULES = [
   ['comparison', /(?:^|[-/])(vs|compare|comparison)(?:[-/]|$)/u],
@@ -81,15 +82,13 @@ export function classifyArchetype(value) {
 }
 
 export function inventoryRegistryProduct(productId, options = {}) {
-  const fleetRoot = resolve(options.fleetRoot ?? resolve(import.meta.dirname, '../../..'));
+  const paths = fleetCatalogPaths(resolve(import.meta.dirname, '../..'), options.fleetRoot);
+  const { fleetRoot } = paths;
   const registryPath = resolve(
     options.registryPath
-      ?? join(fleetRoot, 'site-health/apps/backend/config/agent-surfaces-registry.json'),
+      ?? join(paths.ownerConfig, 'agent-surfaces-registry.json'),
   );
-  const projectsPath = join(
-    fleetRoot,
-    'site-health/apps/backend/config/projects.json',
-  );
+  const projectsPath = paths.operationsInput;
   const project = JSON.parse(readFileSync(projectsPath, 'utf8')).projects?.find(
     (entry) => entry.id === productId,
   );

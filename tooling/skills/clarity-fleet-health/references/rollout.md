@@ -6,7 +6,7 @@ Use for requests to set up, repair, or audit Microsoft Clarity across Fleet prod
 
 ## Source of truth
 
-Read `../site-health/apps/backend/config/projects.json` from the Fleet root. Its top-level `projects` array is the complete product inventory; use the stable `id` for code and receipts, and `name` for the Clarity project name. Prefer the first configured custom domain as the website URL. When none exists, use a repository URL only to create the project and mark it **unwired** unless an actual browser-delivered surface is found.
+Read `app-health/local/fleet-owner/catalog/generated/operations.json` from the Fleet root. Its top-level `projects` array is the complete product inventory; use the stable `id` for code and receipts, and `name` for the Clarity project name. Prefer the first configured custom domain as the website URL. When none exists, use a repository URL only to create the project and mark it **unwired** unless an actual browser-delivered surface is found.
 
 ## Safe workflow
 

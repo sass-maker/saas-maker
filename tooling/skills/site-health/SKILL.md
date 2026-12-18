@@ -26,7 +26,7 @@ one you need, not all of them.
 
 For "audit everything", "full health check", or "fleet health scorecard",
 run the relevant subskills above and reconcile their evidence in the private
-Site Health product. There is no active portfolio scorecard script in this
+App Health Fleet workspace. There is no active portfolio scorecard script in this
 repository; its former implementation is retained only under
 `preserved/legacy-fleet-tooling/`.
 
@@ -37,7 +37,7 @@ repository; its former implementation is retained only under
   This preserves collector ownership and permits an explicit leave-alone result.
 
 - Targets resolve via `scripts/lib/registry.mjs`.
-  `../site-health/apps/backend/config/projects.json` is the canonical product
-  list. Optional agent-surface metadata may enrich it but does not replace it.
+  `../app-health/local/fleet-owner/catalog/generated/operations.json` is the generated product
+  list from App Health’s canonical owner catalog. Optional agent-surface metadata may enrich it but does not replace it.
 - Reports land at `docs/<skill>-latest.md`.
 - Evidence over vibes: cite URLs/numbers for every failing grade.

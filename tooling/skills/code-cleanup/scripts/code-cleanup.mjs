@@ -9,6 +9,7 @@ import {
 import path from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { fleetCatalogPaths, primaryFleetRoot } from '../../../../scripts/catalog-paths.mjs';
 
 export const SCHEMA_VERSION = 1;
 
@@ -304,8 +305,10 @@ export function checkRepository(options = {}) {
   };
 }
 
+const REPO_ROOT = path.resolve(import.meta.dirname, '../../../..');
+
 function defaultFleetRoot() {
-  return path.resolve(import.meta.dirname, '../../../..');
+  return primaryFleetRoot(REPO_ROOT);
 }
 
 function addRepositoryCandidate(candidates, candidatePath, projectId, skipped) {
@@ -336,11 +339,9 @@ function addRepositoryCandidate(candidates, candidatePath, projectId, skipped) {
 }
 
 export function discoverFleetRepositories(fleetRoot = defaultFleetRoot()) {
-  const resolvedFleetRoot = path.resolve(fleetRoot);
-  const registryPath = path.join(
-    resolvedFleetRoot,
-    'site-health/apps/backend/config/projects.json',
-  );
+  const paths = fleetCatalogPaths(REPO_ROOT, fleetRoot);
+  const resolvedFleetRoot = paths.fleetRoot;
+  const registryPath = paths.operationsInput;
   const registry = JSON.parse(readFileSync(registryPath, 'utf8'));
   if (!Array.isArray(registry.projects)) {
     throw new Error(`${registryPath} must contain a projects array`);
@@ -350,16 +351,18 @@ export function discoverFleetRepositories(fleetRoot = defaultFleetRoot()) {
   const skipped = [];
   const excluded = [];
   for (const project of registry.projects) {
-    if (
-      project.lifecycle !== 'maintained'
-      || !INCLUDED_FLEET_TIERS.has(project.tier)
-    ) {
+    const legacyLifecycle = typeof project.lifecycle === 'string';
+    const lifecycle = legacyLifecycle ? project.lifecycle : project.lifecycle?.status;
+    const maintained = legacyLifecycle
+      ? lifecycle === 'maintained'
+      : lifecycle === 'active' || lifecycle === 'primary';
+    if (!maintained || !INCLUDED_FLEET_TIERS.has(project.tier)) {
       excluded.push({
         projectId: project.id,
         lifecycle: project.lifecycle || null,
         tier: project.tier || null,
-        reason: project.lifecycle !== 'maintained'
-          ? `lifecycle ${project.lifecycle || 'unspecified'} is outside maintained enforcement`
+        reason: !maintained
+          ? `lifecycle ${lifecycle || 'unspecified'} is outside maintained enforcement`
           : `tier ${project.tier || 'unspecified'} is outside maintained enforcement`,
       });
       continue;

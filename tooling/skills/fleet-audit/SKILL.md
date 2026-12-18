@@ -60,7 +60,7 @@ Reads each project's `PROJECT_STATUS.md` for durable current/shipped truth and
 GitHub Issues/pull requests for operational state. `STATUS.md` is legacy and
 must not be treated as a second queue.
 
-Start by reading `site-health/apps/backend/config/projects.json`. The canonical catalog must include every
+Start by reading `app-health/local/fleet-owner/catalog/generated/operations.json`. The canonical catalog must include every
 active and inactive checkout, a complete per-project P1/P2/P4/kind/status/deployed/
 ready-to-share classification with dated readiness reasons, and one
 infrastructure row per project. Treat P2 as an issue-driven active pool and
@@ -78,12 +78,12 @@ gh pr list --state open
 ```
 
 Canonical product domains live in
-`site-health/apps/backend/config/projects.json` under each
+`app-health/local/fleet-owner/catalog/generated/operations.json` under each
 project's `domains` array — do NOT infer domains from status file prose. Load
 them once and join by project id when reporting live URLs:
 
 ```bash
-python3 -c "import json; d=json.load(open('site-health/apps/backend/config/projects.json')); \
+python3 -c "import json; d=json.load(open('app-health/local/fleet-owner/catalog/generated/operations.json')); \
 print({p['id']: p.get('domains', []) for p in d['projects']})"
 ```
 
@@ -125,12 +125,12 @@ files.
 **Trigger:** "Audit the fleet", "run the fleet audit", "prepare a fleet report", "triage fleet regressions"
 
 Runs the Git/CI audit from the Fleet root, then routes product-specific site
-evidence through Site Health:
+evidence through App Health’s Fleet workspace:
 
 ```bash
 cd ~/Desktop/fleet
 bash saas-maker/tooling/scripts/fleet-health.sh --no-fetch
-cd site-health && pnpm run check
+cd app-health/local/fleet-owner && pnpm run check
 ```
 
 Use the `site-health` parent skill for fresh SEO, GEO, performance, and public

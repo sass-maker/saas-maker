@@ -160,7 +160,7 @@ a content JSON whose `footer.catalogId` is the surface id inside a package that
 depends on `@saas-maker/ui` or `@saas-maker/templates`. The receipt counts
 compliant surfaces per form. Dated retirement exceptions stay visible and become blocking when
 their recorded debt disappears, preventing stale exceptions. The Fleet surface
-receipt at `../site-health/apps/backend/config/footer-surfaces.json` is a
+receipt at `../app-health/local/fleet-owner/apps/backend/config/footer-surfaces.json` is a
 generated output of the canonical catalog (`pnpm catalog:sync`); edit
 `projects[].systems.footerSurfaces` in the catalog, never the manifest. From
 the SaaS Maker root,

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { activeGeoQueryKeys, clarityReceiptScope, geoCoverage } from '../scripts/reporting-loop-preflight.mjs';
@@ -18,6 +21,48 @@ test('CLI flushes a complete JSON report even when the preflight fails', () => {
   assert.ok(Array.isArray(report.checks));
   assert.ok(report.checks.length > 0);
   assert.ok(['ok', 'warn', 'fail'].includes(report.verdict));
+});
+
+test('a regenerated GEO report stays private when the recorder smoke test detects staleness', (t) => {
+  const fleet = mkdtempSync(join(tmpdir(), 'geo-preflight-'));
+  t.after(() => rmSync(fleet, { recursive: true, force: true }));
+  const saasMaker = join(fleet, 'saas-maker');
+  const owner = join(fleet, 'app-health/local/fleet-owner');
+  const backend = join(owner, 'apps/backend');
+  const reportPath = join(backend, 'docs/geo-observatory-latest.md');
+  const write = (file, content) => {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  };
+  for (const module of ['scripts/catalog-paths.mjs', 'tooling/scripts/reporting-loop-preflight.mjs']) {
+    const target = join(saasMaker, module);
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(new URL(`../../${module}`, import.meta.url), target);
+  }
+  write(join(saasMaker, 'tooling/scripts/geo-observatory-record.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    if (process.argv[2] !== '--report-only') process.exit(1);
+    writeFileSync(${JSON.stringify(reportPath)}, 'regenerated private report');
+  `);
+  write(join(owner, 'catalog/projects.json'), '{}');
+  write(join(owner, 'catalog/generated/operations.json'), '{"projects":[]}');
+  write(join(backend, 'config/ai-visibility.json'), '{}');
+  write(join(backend, 'config/root-search-queries.json'), '{"roots":[{"projectId":"example","queries":[{"id":"brand","status":"active"}]}]}');
+  write(join(backend, 'config/geo-observatory.json'), '{"products":[]}');
+  write(join(backend, 'data/geo-observatory/ledger.jsonl'), JSON.stringify({
+    date: new Date().toISOString().slice(0, 10), product: 'example', qid: 'brand',
+  }) + '\n');
+  write(reportPath, 'stale private report');
+
+  const result = spawnSync(process.execPath, [
+    join(saasMaker, 'tooling/scripts/reporting-loop-preflight.mjs'), '--weekly', '--json',
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const smoke = JSON.parse(result.stdout).checks.find(({ id }) => id === 'recorder-smoke');
+  assert.equal(smoke.state, 'warn');
+  assert.match(smoke.detail, /Retain the regenerated report in the private Fleet workspace/);
+  assert.doesNotMatch(smoke.detail, /commit/i);
+  assert.equal(readFileSync(reportPath, 'utf8'), 'regenerated private report');
 });
 
 test('Clarity receipt coverage excludes inactive/unwired history but retains drift and gaps', () => {

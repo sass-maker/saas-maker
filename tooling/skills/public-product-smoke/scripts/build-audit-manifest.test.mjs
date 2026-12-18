@@ -1,5 +1,9 @@
+import { dirname, join, resolve } from 'node:path';
+import { catalogPaths } from '../../../../scripts/catalog-paths.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 
 import {
@@ -81,6 +85,7 @@ test('builds the default live public manifest', () => {
     manifest.products.map((project) => project.id),
     ['fleet-workspace', 'pace'],
   );
+  assert.equal(manifest.source, 'supplied-project-list');
   assert.equal(manifest.products[0].maxSurfaces, 6);
   assert.equal(manifest.products[0].authModel, 'public-personalized');
   assert.ok(
@@ -106,15 +111,64 @@ test('rejects a missing or unknown auth model for an eligible product', () => {
   );
 });
 
+test('CLI identifies the selected registry without exposing external override paths', (t) => {
+  const external = mkdtempSync(join(tmpdir(), 'private-registry-'));
+  t.after(() => rmSync(external, { recursive: true, force: true }));
+  const override = join(external, 'private-catalog.json');
+  writeFileSync(override, JSON.stringify({ projects: [] }));
+  const layouts = [
+    {
+      source: 'app-health/local/fleet-owner/catalog/projects.json',
+      registry: 'app-health/local/fleet-owner/catalog/generated/operations.json',
+    },
+    {
+      source: 'site-health/catalog/projects.json',
+      registry: 'site-health/apps/backend/config/projects.json',
+    },
+    {
+      source: 'site-health/catalog/projects.json',
+      registry: 'site-health/catalog/generated/operations.json',
+    },
+    {
+      checkout: 'renamed-checkout',
+      source: 'renamed-checkout/catalog/projects.json',
+      registry: 'renamed-checkout/catalog/generated/operations.json',
+      expected: 'saas-maker/catalog/generated/operations.json',
+    },
+  ];
+  for (const { source, registry, checkout = 'saas-maker', expected = registry } of layouts) {
+    const fleet = mkdtempSync(join(tmpdir(), 'smoke-provenance-'));
+    t.after(() => rmSync(fleet, { recursive: true, force: true }));
+    const saasMaker = join(fleet, checkout);
+    const write = (path, content) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content);
+    };
+    const script = join(saasMaker, 'tooling/skills/public-product-smoke/scripts/build-audit-manifest.mjs');
+    mkdirSync(dirname(script), { recursive: true });
+    mkdirSync(join(saasMaker, 'scripts'), { recursive: true });
+    cpSync(new URL('./build-audit-manifest.mjs', import.meta.url), script);
+    cpSync(new URL('../../../../scripts/catalog-paths.mjs', import.meta.url), join(saasMaker, 'scripts/catalog-paths.mjs'));
+    write(join(fleet, source), '{}');
+    write(join(fleet, registry), JSON.stringify({ projects: [] }));
+    write(join(fleet, 'AGENTS.md'), '# Fixture policy');
+    const run = (...args) => {
+      const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return JSON.parse(result.stdout);
+    };
+    assert.equal(run().source, expected);
+    assert.equal(run('--registry', join(fleet, registry)).source, expected);
+    const overridden = run('--registry', override);
+    assert.equal(overridden.source, 'registry-override');
+    assert.ok(!JSON.stringify(overridden).includes(external));
+    assert.ok(!JSON.stringify(overridden).includes('private-catalog.json'));
+  }
+});
+
 test('the Fleet registry classifies every project and preserves key boundaries', () => {
   const registry = JSON.parse(
-    readFileSync(
-      new URL(
-        '../../../../../site-health/apps/backend/config/projects.json',
-        import.meta.url,
-      ),
-      'utf8',
-    ),
+    readFileSync(catalogPaths(resolve(import.meta.dirname, '../../../..')).operationsInput, 'utf8'),
   );
   const byId = new Map(
     registry.projects.map((project) => [project.id, project.authModel]),

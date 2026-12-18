@@ -19,10 +19,10 @@ classify coarsely, record honestly.
 
 1. **Load config**: choose the scope named by the caller.
    - **Scheduled weekly scope**: load only the active queries in
-     `site-health/apps/backend/config/root-search-queries.json`. This is the canonical ten
+     `app-health/local/fleet-owner/apps/backend/config/root-search-queries.json`. This is the canonical ten
      roots × four intents contract; do not add the legacy all-project queries.
    - **Explicit broad/manual scope**: load
-     `site-health/apps/backend/config/geo-observatory.json` plus the root contract.
+     `app-health/local/fleet-owner/apps/backend/config/geo-observatory.json` plus the root contract.
    Never rephrase an existing query (`qid` history breaks); to track something
    new, ADD a query with a new qid and retain the old one as historical.
 2. **Probe**: for each query in the selected scope, run live web search (WebSearch
@@ -55,9 +55,8 @@ classify coarsely, record honestly.
    written). Root mode additionally rejects missing, duplicate, extra,
    historical, rewritten, or mixed-date entries. A valid batch regenerates
    `docs/geo-observatory-latest.md`.
-5. **Commit + push** the ledger + report from the fleet root:
-   Commit the changed ledger and report in the `site-health` repository.
-   with message `geo-observatory: <date> run (<n> observations)`.
+5. **Retain** the ledger and report in App Health’s private Fleet workspace.
+   Keep private observations outside tracked Git history.
 6. **Report to the user** (or the scheduled-run summary): the Movers section
    verbatim, plus anything that needs a decision (e.g. a collision worsened,
    a C that should be A given work already shipped — flag likely cause:
@@ -73,4 +72,4 @@ classify coarsely, record honestly.
 - Citation probes (Perplexity/ChatGPT APIs) are phase-2: only run if the
   relevant API key is available in the environment; never scrape engine UIs.
 - Cost: one run should be one focused session — probe, classify, record,
-  commit, summarize. Don't expand scope mid-run.
+  retain privately, summarize. Don't expand scope mid-run.

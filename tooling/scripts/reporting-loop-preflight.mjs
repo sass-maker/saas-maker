@@ -30,13 +30,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { catalogPaths, isMainModule } from '../../scripts/catalog-paths.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // scripts/ -> tooling/ -> saas-maker/ -> fleet root. Getting this wrong by one
 // segment is the exact bug this script exists to catch; it is asserted below.
-const FLEET_ROOT = resolve(__dirname, '../../..');
-const SITE_HEALTH = join(FLEET_ROOT, 'site-health');
-const BACKEND = join(SITE_HEALTH, 'apps/backend');
+const paths = catalogPaths(resolve(__dirname, '../..'));
+const FLEET_ROOT = paths.fleetRoot;
+const BACKEND = dirname(paths.ownerConfig);
 const RECORDER = join(__dirname, 'geo-observatory-record.mjs');
 
 const GEO_LEDGER = join(BACKEND, 'data/geo-observatory/ledger.jsonl');
@@ -44,7 +45,7 @@ const GEO_REPORT = join(BACKEND, 'docs/geo-observatory-latest.md');
 const ROOT_QUERIES = join(BACKEND, 'config/root-search-queries.json');
 const BROAD_QUERIES = join(BACKEND, 'config/geo-observatory.json');
 const AI_VISIBILITY = join(BACKEND, 'config/ai-visibility.json');
-const PROJECT_CATALOG = join(BACKEND, 'config/projects.json');
+const PROJECT_CATALOG = paths.operationsInput;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A collector still 'running' this long after it started has died, not stalled. */
@@ -101,7 +102,7 @@ function ageState(days, budget) {
 function checkPaths() {
   const required = [
     ['fleet root', FLEET_ROOT],
-    ['site-health backend', BACKEND],
+    ['App Health Fleet backend', BACKEND],
     ['geo recorder', RECORDER],
     ['geo ledger', GEO_LEDGER],
     ['root query contract', ROOT_QUERIES],
@@ -156,8 +157,8 @@ function checkRecorderSmoke(skip) {
       'recorder-smoke',
       'GEO recorder starts',
       'warn',
-      'Recorder runs, but the checked-in report was out of date with the ledger and has been ' +
-        'regenerated. Commit the regenerated report.',
+      'Recorder runs, but the private report was out of date with the ledger and has been ' +
+        'regenerated. Retain the regenerated report in the private Fleet workspace.',
     );
     return;
   }
@@ -567,7 +568,7 @@ function main() {
   process.exitCode = failed.length > 0 || (strict && warned.length > 0) ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   try {
     main();
   } catch (error) {

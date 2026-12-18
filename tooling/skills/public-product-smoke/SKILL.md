@@ -21,7 +21,7 @@ node saas-maker/tooling/skills/public-product-smoke/scripts/build-audit-manifest
   --only pace,starboard --format table
 ```
 
-The helper reads `site-health/apps/backend/config/projects.json` plus the root `AGENTS.md`
+The helper reads `app-health/local/fleet-owner/catalog/generated/operations.json` plus the root `AGENTS.md`
 Out Of Fleet section. Do not silently add projects that the manifest excludes.
 Apply any explicit user exclusions as `--exclude`.
 

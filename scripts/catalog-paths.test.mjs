@@ -204,6 +204,42 @@ test('fresh App Health writes generate the operations and classification views b
   ]);
 });
 
+test('scoreboard review forwards to the canonical or retained legacy implementation', (t) => {
+  const layouts = [
+    { canonical: true, legacy: false, selected: 'canonical' },
+    { canonical: false, legacy: true, selected: 'legacy' },
+    { canonical: true, legacy: true, selected: 'canonical' },
+    { canonical: false, legacy: false, selected: null },
+  ];
+  const args = ['--date', '2026-12-18', '--note', 'argument with spaces'];
+  for (const { canonical, legacy, selected } of layouts) {
+    const { fleetRoot, repoRoot, appHealth } = workspace(t);
+    const scripts = join(repoRoot, 'scripts');
+    mkdirSync(scripts);
+    for (const module of ['catalog-paths.mjs', 'create-scoreboard-review.mjs']) {
+      cpSync(new URL(module, import.meta.url), join(scripts, module));
+    }
+    for (const [enabled, owner, identity, exitCode] of [
+      [canonical, appHealth, 'canonical', 7],
+      [legacy, join(fleetRoot, 'site-health'), 'legacy', 9],
+    ]) {
+      if (!enabled) continue;
+      const target = join(owner, 'scripts/create-scoreboard-review.mjs');
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, `console.log(JSON.stringify({ owner: '${identity}', args: process.argv.slice(2) })); process.exitCode = ${exitCode};`);
+    }
+    const result = spawnSync(process.execPath, [join(scripts, 'create-scoreboard-review.mjs'), ...args], { encoding: 'utf8' });
+    if (selected === null) {
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /App Health/);
+    } else {
+      assert.equal(result.status, selected === 'canonical' ? 7 : 9, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout), { owner: selected, args });
+    }
+  }
+});
+
 test('linked worktrees respect the primary SaaS Maker source and the selected external workspace', (t) => {
   const { fleetRoot, repoRoot } = workspace(t);
   const checkout = join(fleetRoot, 'linked');

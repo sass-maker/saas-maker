@@ -26,7 +26,7 @@ deploying still needs the owner's go-ahead.
 
 ## What it checks
 
-For each live project in `site-health/apps/backend/config/projects.json` with
+For each live project in `app-health/local/fleet-owner/catalog/generated/operations.json` with
 `deployKind` of `pages` or `worker`:
 
 1. **Pages** — the latest production deployment's source commit matches

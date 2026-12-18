@@ -15,7 +15,7 @@ destination's actual file requirements. Missing or dated material is not a
 current approved claim.
 
 The private owner source for public listing metadata is
-`site-health/catalog/projects.json`, under each product's
+`app-health/local/fleet-owner/catalog/projects.json`, under each product's
 `presentation.directory.submission`. SaaS Maker owns the generated public
 projection, checked-in web images and Launchkit exporter. Public eligibility
 is governed by the existing catalog; a Drive file or public repository alone
