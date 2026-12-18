@@ -108,6 +108,7 @@ async function boundedRequest(request: Request, signal?: AbortSignal): Promise<R
   signal?.throwIfAborted();
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_MCP_REQUEST_BYTES) {
+    void request.body?.cancel().catch(() => undefined);
     throw new RequestTooLargeError();
   }
   if (!request.body) return request;
@@ -154,6 +155,7 @@ async function boundedResponse(response: Response, signal?: AbortSignal): Promis
   }
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_MCP_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => undefined);
     throw new ResponseTooLargeError();
   }
   const reader = response.body?.getReader();

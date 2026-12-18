@@ -497,6 +497,53 @@ test("a Fleet owner body deadline cancels its pending read before any private RP
   assert.equal(bindingCalls, 0);
 });
 
+test("declared oversized Fleet owner bodies cancel both streams without delaying the error", async () => {
+  let cancelledRequest = false;
+  let cancelledResponse = false;
+  let bindingCalls = 0;
+  const tooLarge = new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": "256001" },
+    body: new ReadableStream<Uint8Array>({
+      cancel() { cancelledRequest = true; throw new Error("synthetic cancel failure"); },
+    }, { highWaterMark: 0 }),
+    duplex: "half",
+  } as RequestInit & { duplex: "half" });
+  const authorization = {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  };
+  const activation = {
+    writeProducts: [],
+    fleetOwnerMcp: {
+      async handle() {
+        bindingCalls++;
+        return new Response(new ReadableStream<Uint8Array>({
+          cancel() { cancelledResponse = true; throw new Error("synthetic cancel failure"); },
+        }, { highWaterMark: 0 }), {
+          headers: { "Content-Type": "application/json", "Content-Length": "1000001" },
+        });
+      },
+    },
+  };
+  const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+  const rejectedRequest = await handleHostedRequest(tooLarge, noPublicFetch, authorization, undefined, activation);
+  assert.equal(rejectedRequest.status, 413);
+  assert.equal(cancelledRequest, true);
+  assert.equal(bindingCalls, 0);
+  const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  const rejectedResponse = await handleHostedRequest(request, noPublicFetch, authorization, undefined, activation);
+  assert.equal(rejectedResponse.status, 502);
+  assert.equal(cancelledResponse, true);
+  assert.equal(bindingCalls, 1);
+});
+
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {
   let requested = "";
   let requestedRedirect: RequestRedirect | undefined;
