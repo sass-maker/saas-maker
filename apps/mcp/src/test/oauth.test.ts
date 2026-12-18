@@ -832,6 +832,12 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
     [list, Response.json({ ...valid, result: { tools: [{ name: "list_project_readiness", inputSchema: { type: "string" } }] } })],
     [list, Response.json({ ...valid, error: { code: -32603, message: privateDetail } })],
     [list, Response.json({ jsonrpc: "2.0", id: 1, error: { code: "bad", message: privateDetail } })],
+    [list, new Response('{"jsonrpc":"2.0","id":1,"error":{"code":-32601.0000000000001,"message":"private-upstream-detail"}}', {
+      headers: { "Content-Type": "application/json" },
+    })],
+    [list, new Response('{"jsonrpc":"2.0","id":1,"error":{"code":1e-400,"message":"private-upstream-detail"}}', {
+      headers: { "Content-Type": "application/json" },
+    })],
     [list, new Response(privateDetail, { headers: { "Content-Type": "application/json" } })],
     [list, new Response(JSON.stringify(valid), { headers: { "Content-Type": "text/html; profile=application/json" } })],
     [list, new Response(JSON.stringify(valid), { headers: conflictingContentType })],

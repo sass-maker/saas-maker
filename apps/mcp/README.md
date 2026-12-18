@@ -358,9 +358,11 @@ listing must be exercised in ChatGPT before submission.
 4. Verify product-scoped OAuth discovery, consent, refresh/revocation, product
    account isolation, and anonymous production probes without retaining private
    bodies. Re-run the activation verifier against each branded private origin.
-5. Create one OpenAI Universal MCP draft per listing package. Private routes use
+5. Create one OpenAI Universal MCP draft per qualified listing package. Private routes use
    OAuth; public routes use no authentication. Put each portal-generated domain
-   token in only its matching `OPENAI_CHALLENGE_*` Worker secret.
+   token in only its matching `OPENAI_CHALLENGE_*` Worker secret. Skip records
+   marked `endpointWithheld`, including the prepared SaaS Maker gateway listing,
+   until a separate endpoint is authorized and qualified.
 6. Enable CodeVetter repositories in its own UI and register only those
    generated configs in Codex.
 

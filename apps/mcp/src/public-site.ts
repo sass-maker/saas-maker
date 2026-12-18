@@ -69,7 +69,7 @@ function homepageMarkdown(origin: string) {
   return [
     `# ${publicCopy.title}`, '', `> ${publicCopy.summary}`, '', `Canonical: ${origin}/`, '',
     '## Connect ChatGPT to your Fleet apps.', '', publicCopy.intro, '',
-    `${rows.length} endpoints · ${rows.filter((row) => row.status === 'live').length} live · ${publicRows.length} public · ${personalRows.length} owner sign-in · 0 write tools`, '',
+    `${rows.length} directory entries · ${rows.filter((row) => row.status === 'live').length} live · ${publicRows.length} public · ${personalRows.length} owner sign-in · 0 write tools`, '',
     '## Request path', '',
     'ChatGPT → ChatGPT Connections (Cloudflare Worker) → Fleet products. MCP · read-only tools.', '',
     'Example question: What did High Signal flag today? The question is an example, not a recorded conversation.', '',

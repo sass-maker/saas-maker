@@ -36,21 +36,24 @@ function fleetOwnerJsonMediaType(contentType: string | null): boolean {
     /^[ \t]*application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/iu.test(contentType);
 }
 
-function parseFleetOwnerJson(bytes: ArrayBuffer): { payload: unknown; exactNumericId: boolean } {
+function parseFleetOwnerJson(bytes: ArrayBuffer): { payload: unknown; exactNumericId: boolean; exactNumericErrorCode: boolean } {
   const inexactIds = new WeakSet<object>();
+  const inexactCodes = new WeakSet<object>();
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   const payload: unknown = JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source?: string }) {
     // Check the original numeric token before JS rounding loses wire identity.
     // MCP clients may use opaque string IDs, or canonical safe integer IDs.
-    if (key === "id" && typeof value === "number" &&
+    if ((key === "id" || key === "code") && typeof value === "number" &&
       (!Number.isSafeInteger(value) || context?.source !== String(value))) {
-      inexactIds.add(this);
+      (key === "id" ? inexactIds : inexactCodes).add(this);
     }
     return value;
   });
+  const error = payload && typeof payload === "object" ? (payload as Record<string, unknown>).error : null;
   return {
     payload,
     exactNumericId: !payload || typeof payload !== "object" || !inexactIds.has(payload),
+    exactNumericErrorCode: !error || typeof error !== "object" || !inexactCodes.has(error),
   };
 }
 
@@ -280,6 +283,8 @@ function landingResponse(url: URL, browserTracker?: BrowserTracker): Response {
   const publicCards = publicRows.map((row) => landingRowHtml(row, ordered.indexOf(row))).join("\n");
   const personalCards = personalRows.map((row) => landingRowHtml(row, ordered.indexOf(row))).join("\n");
   const liveCount = rows.filter((row) => row.status === "live").length;
+  const livePublicCount = publicRows.filter((row) => row.status === "live" && row.endpoint).length;
+  const livePersonalCount = personalRows.filter((row) => row.status === "live" && row.endpoint).length;
   const diagramApps = rows
     .filter((row) => row.status === "live")
     .map((row) => `<li class="${row.audience}"><i class="dot live"></i>${escapeHtml(row.name)}</li>`)
@@ -489,7 +494,7 @@ studio-footer nav[aria-label="Footer"]>div{grid-column:1/-1}studio-footer nav[ar
           <a class="textlink" href="#how">How to connect one</a>
         </div>
         <ul class="tally" aria-label="Endpoint summary">
-          <li><b>${rows.length}</b> endpoints</li>
+          <li><b>${rows.length}</b> directory entries</li>
           <li><b>${liveCount}</b> live</li>
           <li><b>${publicRows.length}</b> public</li>
           <li><b>${personalRows.length}</b> owner sign-in</li>
@@ -545,18 +550,18 @@ studio-footer nav[aria-label="Footer"]>div{grid-column:1/-1}studio-footer nav[ar
       <div class="dir-head">
         <div>
           <p class="eyebrow">The directory</p>
-          <h2 id="directory-title">${rows.length} endpoints. <em>One</em> read-only boundary.</h2>
+          <h2 id="directory-title">${rows.length} directory entries. <em>One</em> read-only boundary.</h2>
         </div>
         <p>Every route is fixed in code: one product, one hostname, one approved read contract. <span class="amber">Prepared</span> routes exist in code but are not live yet.</p>
       </div>
       <div class="group">
-        <div class="group-head"><h3>Public · no account</h3><p>${publicRows.length} endpoints anyone can add</p></div>
+        <div class="group-head"><h3>Public · no account</h3><p>${livePublicCount} live endpoints anyone can add</p></div>
         <ul class="rows" id="connections">
 ${publicCards}
         </ul>
       </div>
       <div class="group">
-        <div class="group-head"><h3>Owner sign-in · personal connectors</h3><p>${personalRows.length} endpoints for the owner's own accounts</p></div>
+        <div class="group-head"><h3>Owner sign-in · personal connectors</h3><p>${livePersonalCount} live endpoints for the owner's own accounts</p></div>
         <ul class="rows">
 ${personalCards}
         </ul>
@@ -889,11 +894,13 @@ async function handleNative(
   if (responseIsJson) {
     let payload: Record<string, unknown>;
     let exactNumericResponseId = true;
+    let exactNumericErrorCode = true;
     if (owner) {
       try {
         const parsed = parseFleetOwnerJson(await bounded.arrayBuffer());
         payload = parsed.payload as Record<string, unknown>;
         exactNumericResponseId = parsed.exactNumericId;
+        exactNumericErrorCode = parsed.exactNumericErrorCode;
       } catch {
         return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
       }
@@ -914,7 +921,8 @@ async function handleNative(
       if (Object.hasOwn(payload, "error")) {
         const error = payload.error as { code?: unknown; message?: unknown } | null;
         if (!error || typeof error !== "object" || Array.isArray(error) ||
-          typeof error.code !== "number" || !Number.isSafeInteger(error.code) || typeof error.message !== "string") {
+          typeof error.code !== "number" || !Number.isSafeInteger(error.code) || !exactNumericErrorCode ||
+          typeof error.message !== "string") {
           return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
         }
         return jsonRpcError(200, error.code, "Fleet owner MCP request failed.", undefined, message.id ?? null);
