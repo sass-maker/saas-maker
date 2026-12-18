@@ -72,4 +72,4 @@ classify coarsely, record honestly.
 - Citation probes (Perplexity/ChatGPT APIs) are phase-2: only run if the
   relevant API key is available in the environment; never scrape engine UIs.
 - Cost: one run should be one focused session — probe, classify, record,
-  commit, summarize. Don't expand scope mid-run.
+  retain privately, summarize. Don't expand scope mid-run.

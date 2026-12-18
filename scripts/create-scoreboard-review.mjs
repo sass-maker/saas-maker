@@ -7,8 +7,12 @@ import { fileURLToPath } from 'node:url';
 import { primaryFleetRoot } from './catalog-paths.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const target = join(primaryFleetRoot(root), 'app-health/local/fleet-owner/scripts/create-scoreboard-review.mjs');
-if (!existsSync(target)) {
+const fleetRoot = primaryFleetRoot(root);
+const target = [
+  join(fleetRoot, 'app-health/local/fleet-owner/scripts/create-scoreboard-review.mjs'),
+  join(fleetRoot, 'site-health/scripts/create-scoreboard-review.mjs'),
+].find(existsSync);
+if (!target) {
   console.error(
     'Run scripts/create-scoreboard-review.mjs from App Health’s Fleet workspace. Private portfolio review assembly moved there.'
   );

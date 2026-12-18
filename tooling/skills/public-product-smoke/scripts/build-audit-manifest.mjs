@@ -1,15 +1,22 @@
 #!/usr/bin/env node
 
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { catalogPaths } from '../../../../scripts/catalog-paths.mjs';
+import { readFileSync, realpathSync } from 'node:fs';
+import { dirname, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { catalogPaths, isMainModule } from '../../../../scripts/catalog-paths.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const paths = catalogPaths(resolve(SCRIPT_DIR, '../../../..'));
 const FLEET_ROOT = paths.fleetRoot;
 const DEFAULT_REGISTRY = paths.operationsInput;
 const DEFAULT_POLICY = resolve(FLEET_ROOT, 'AGENTS.md');
+const KNOWN_REGISTRY_PATHS = new Set([
+  'app-health/local/fleet-owner/catalog/generated/operations.json',
+  'app-health/local/fleet-owner/apps/backend/config/projects.json',
+  'site-health/catalog/generated/operations.json',
+  'site-health/apps/backend/config/projects.json',
+  'saas-maker/catalog/generated/operations.json',
+]);
 const RETIRED_PATTERN = /\b(retired|dropped|reactivation is required)\b/i;
 export const AUTH_MODELS = new Set([
   'required-user',
@@ -17,6 +24,13 @@ export const AUTH_MODELS = new Set([
   'public-personalized',
   'public-persistent',
 ]);
+
+function registryProvenance(registryPath) {
+  const selected = relative(FLEET_ROOT, registryPath).split(sep).join('/');
+  if (KNOWN_REGISTRY_PATHS.has(selected)) return selected;
+  const actual = relative(realpathSync(FLEET_ROOT), realpathSync(registryPath)).split(sep).join('/');
+  return KNOWN_REGISTRY_PATHS.has(actual) ? actual : 'registry-override';
+}
 
 function csv(value) {
   return String(value ?? '')
@@ -41,6 +55,7 @@ export function parsePolicyExclusions(markdown) {
 
 export function buildManifest({
   projects,
+  source = 'supplied-project-list',
   policyExclusions = [],
   excludeIds = [],
   onlyIds = [],
@@ -98,7 +113,7 @@ export function buildManifest({
 
   return {
     generatedAt: new Date().toISOString(),
-    source: 'app-health/local/fleet-owner/catalog/generated/operations.json',
+    source,
     filters: {
       only: [...only],
       excluded: [...explicitExclusions],
@@ -187,6 +202,7 @@ export function run(argv = process.argv.slice(2)) {
   const policyMarkdown = readFileSync(options.policyPath, 'utf8');
   const manifest = buildManifest({
     projects: registry.projects ?? [],
+    source: registryProvenance(options.registryPath),
     policyExclusions: parsePolicyExclusions(policyMarkdown),
     excludeIds: options.excludeIds,
     onlyIds: options.onlyIds,
@@ -200,7 +216,7 @@ export function run(argv = process.argv.slice(2)) {
   );
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMainModule(import.meta.url)) {
   try {
     run();
   } catch (error) {

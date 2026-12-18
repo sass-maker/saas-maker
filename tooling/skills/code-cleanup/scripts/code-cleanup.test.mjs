@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { generatedOperationsCatalog } from '../../../../scripts/catalog-schema.mjs';
 
 import {
   buildUpgradeCommands,
@@ -204,9 +205,8 @@ test('Fleet scan uses active registry tiers and deduplicates git roots', (t) => 
   t.after(() => rmSync(fleetRoot, { recursive: true, force: true }));
   const drank = path.join(fleetRoot, 'drank');
 
-  write(path.join(fleetRoot, 'app-health/local/fleet-owner/catalog/projects.json'), '{}');
   write(
-    path.join(fleetRoot, 'app-health/local/fleet-owner/catalog/generated/operations.json'),
+    path.join(fleetRoot, 'site-health/apps/backend/config/projects.json'),
     JSON.stringify({
       projects: [
         {
@@ -263,6 +263,48 @@ test('Fleet scan uses active registry tiers and deduplicates git roots', (t) => 
     'past-active',
   ]);
   assert.equal(report.summary.excluded, 2);
+});
+
+test('Fleet scan enforces active and primary canonical lifecycle statuses', (t) => {
+  const fleetRoot = mkdtempSync(path.join(tmpdir(), 'dependency-fleet-canonical-'));
+  t.after(() => rmSync(fleetRoot, { recursive: true, force: true }));
+  const project = (id, status, tier, localPath = id) => ({
+    id,
+    lifecycle: { status },
+    classification: { tier },
+    repositories: { localPath },
+  });
+  const catalog = {
+    catalogSchemaVersion: 2,
+    projects: [
+      project('active', 'active', 'active', 'example'),
+      project('primary', 'primary', 'focus', 'example'),
+      project('inactive', 'inactive', 'active', 'example'),
+      project('parked', 'active', 'parked', 'example'),
+    ],
+  };
+  const catalogRoot = path.join(fleetRoot, 'app-health/local/fleet-owner/catalog');
+  write(path.join(catalogRoot, 'projects.json'), JSON.stringify(catalog));
+  write(
+    path.join(catalogRoot, 'generated/operations.json'),
+    JSON.stringify(generatedOperationsCatalog(catalog)),
+  );
+  const repository = path.join(fleetRoot, 'example');
+  write(path.join(repository, 'package.json'), '{"name":"example"}\n');
+  runGit(repository, ['init', '-q']);
+  runGit(repository, ['config', 'user.email', 'guard@example.test']);
+  runGit(repository, ['config', 'user.name', 'Dependency Guard']);
+  runGit(repository, ['add', '.']);
+  runGit(repository, ['commit', '-qm', 'fixture']);
+
+  const report = checkFleet({ fleetRoot });
+  assert.equal(report.summary.repositories, 1);
+  assert.deepEqual(report.repositories[0].projectIds, ['active', 'primary']);
+  assert.deepEqual(report.skipped, []);
+  assert.deepEqual(report.excluded.map(({ projectId, reason }) => ({ projectId, reason })), [
+    { projectId: 'inactive', reason: 'lifecycle inactive is outside maintained enforcement' },
+    { projectId: 'parked', reason: 'tier parked is outside maintained enforcement' },
+  ]);
 });
 
 test('validates exact npm versions and normalizes Bundlephobia evidence', async () => {

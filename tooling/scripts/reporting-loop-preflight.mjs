@@ -30,7 +30,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { catalogPaths } from '../../scripts/catalog-paths.mjs';
+import { catalogPaths, isMainModule } from '../../scripts/catalog-paths.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // scripts/ -> tooling/ -> saas-maker/ -> fleet root. Getting this wrong by one
@@ -157,8 +157,8 @@ function checkRecorderSmoke(skip) {
       'recorder-smoke',
       'GEO recorder starts',
       'warn',
-      'Recorder runs, but the checked-in report was out of date with the ledger and has been ' +
-        'regenerated. Commit the regenerated report.',
+      'Recorder runs, but the private report was out of date with the ledger and has been ' +
+        'regenerated. Retain the regenerated report in the private Fleet workspace.',
     );
     return;
   }
@@ -568,7 +568,7 @@ function main() {
   process.exitCode = failed.length > 0 || (strict && warned.length > 0) ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
   try {
     main();
   } catch (error) {

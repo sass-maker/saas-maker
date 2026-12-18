@@ -351,16 +351,18 @@ export function discoverFleetRepositories(fleetRoot = defaultFleetRoot()) {
   const skipped = [];
   const excluded = [];
   for (const project of registry.projects) {
-    if (
-      project.lifecycle !== 'maintained'
-      || !INCLUDED_FLEET_TIERS.has(project.tier)
-    ) {
+    const legacyLifecycle = typeof project.lifecycle === 'string';
+    const lifecycle = legacyLifecycle ? project.lifecycle : project.lifecycle?.status;
+    const maintained = legacyLifecycle
+      ? lifecycle === 'maintained'
+      : lifecycle === 'active' || lifecycle === 'primary';
+    if (!maintained || !INCLUDED_FLEET_TIERS.has(project.tier)) {
       excluded.push({
         projectId: project.id,
         lifecycle: project.lifecycle || null,
         tier: project.tier || null,
-        reason: project.lifecycle !== 'maintained'
-          ? `lifecycle ${project.lifecycle || 'unspecified'} is outside maintained enforcement`
+        reason: !maintained
+          ? `lifecycle ${lifecycle || 'unspecified'} is outside maintained enforcement`
           : `tier ${project.tier || 'unspecified'} is outside maintained enforcement`,
       });
       continue;
