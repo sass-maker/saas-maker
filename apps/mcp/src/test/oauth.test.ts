@@ -544,6 +544,66 @@ test("declared oversized Fleet owner bodies cancel both streams without delaying
   assert.equal(bindingCalls, 1);
 });
 
+test("streamed overflow and private-service failure preserve their status if cancellation rejects or stalls", { timeout: 2_000 }, async () => {
+  for (const stalls of [false, true]) {
+    let cancelledRequests = 0;
+    let cancelledResponses = 0;
+    let cancelledFailures = 0;
+    let bindingCalls = 0;
+    const cancel = (mark: () => void): Promise<void> => {
+      mark();
+      return stalls ? new Promise<void>(() => undefined) : Promise.reject(new Error("synthetic cancel failure"));
+    };
+    const stream = (size: number, mark: () => void) => new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(size)); },
+      cancel() { return cancel(mark); },
+    }, { highWaterMark: 0 });
+    const authorization = {
+      grant: {
+        subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+      },
+      upstreamToken: "header.payload.signature",
+    };
+    const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+    const request = () => new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const activation = {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle() {
+          bindingCalls++;
+          return bindingCalls === 1
+            ? new Response(stream(1_000_001, () => cancelledResponses++), {
+                headers: { "Content-Type": "application/json" },
+              })
+            : new Response(stream(10, () => cancelledFailures++), { status: 503 });
+        },
+      },
+    };
+    const oversized = new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream(256_001, () => cancelledRequests++),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const rejectedRequest = await handleHostedRequest(oversized, noPublicFetch, authorization, undefined, activation);
+    assert.equal(rejectedRequest.status, 413);
+    assert.equal(cancelledRequests, 1);
+    assert.equal(bindingCalls, 0);
+    const rejectedResponse = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+    assert.equal(rejectedResponse.status, 502);
+    assert.equal(cancelledResponses, 1);
+    const unavailable = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get("Retry-After"), "300");
+    assert.equal(cancelledFailures, 1);
+    assert.equal(bindingCalls, 2);
+  }
+});
+
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {
   let requested = "";
   let requestedRedirect: RequestRedirect | undefined;

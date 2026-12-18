@@ -125,7 +125,7 @@ async function boundedRequest(request: Request, signal?: AbortSignal): Promise<R
       if (done) break;
       total += value.byteLength;
       if (total > MAX_MCP_REQUEST_BYTES) {
-        await reader.cancel();
+        void reader.cancel().catch(() => undefined);
         throw new RequestTooLargeError();
       }
       chunks.push(value);
@@ -171,7 +171,7 @@ async function boundedResponse(response: Response, signal?: AbortSignal): Promis
         if (done) break;
         total += value.byteLength;
         if (total > MAX_MCP_RESPONSE_BYTES) {
-          await reader.cancel();
+          void reader.cancel().catch(() => undefined);
           throw new ResponseTooLargeError();
         }
         chunks.push(value);
@@ -789,14 +789,14 @@ async function handleNative(
       ownerDeadline.throwIfAborted();
     }
     if (response.status !== 200 && response.status !== 202) {
-      await response.body?.cancel();
+      void response.body?.cancel().catch(() => undefined);
       return productUnavailable();
     }
   } else {
     response = await fetchImpl(route.upstreamUrl, upstreamInit);
   }
   if (response.status >= 300 && response.status < 400) {
-    await response.body?.cancel();
+    void response.body?.cancel().catch(() => undefined);
     return jsonRpcError(502, -32603, "Upstream MCP redirects are not allowed.");
   }
   let bounded = await boundedResponse(response, ownerDeadline);
@@ -817,7 +817,7 @@ async function handleNative(
   }
   const responseIsJson = bounded.headers.get("content-type")?.toLowerCase().includes("application/json") === true;
   if (allowlist && !responseIsJson) {
-    await bounded.body?.cancel();
+    void bounded.body?.cancel().catch(() => undefined);
     return jsonRpcError(502, -32603, "Upstream MCP response cannot be safely filtered.");
   }
   if (responseIsJson) {
