@@ -567,6 +567,7 @@
       "terms": "https://sassmaker.com/terms",
       "logo": "assets/saas-maker.png",
       "mcpUrl": "https://mcp.sassmaker.com/saas-maker/mcp",
+      "endpointWithheld": true,
       "authentication": "None",
       "challengeSecret": "OPENAI_CHALLENGE_SAAS_MAKER",
       "starterPrompts": [
@@ -575,7 +576,7 @@
         "List SaaS Maker's published learning articles."
       ],
       "releaseNotes": "Initial public submission of SaaS Maker's privacy-checked portfolio MCP tools.",
-      "reviewFixture": "No account required; tests use the live public /api/ai projection.",
+      "reviewFixture": "Gateway endpoint withheld pending separate qualification; the first-party SaaS Maker MCP remains available.",
       "tests": {
         "positive": [
           {

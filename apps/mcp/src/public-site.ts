@@ -12,7 +12,7 @@ export interface LandingRow {
   path: string;
   name: string;
   description: string;
-  endpoint: string;
+  endpoint: string | null;
   audience: "personal" | "public";
   status: "live" | "prepared";
 }
@@ -28,7 +28,7 @@ export function landingRows(): LandingRow[] {
       path,
       name,
       description,
-      endpoint: `https://${route.hosts[0]}${path}`,
+      endpoint: route.endpointWithheld ? null : `https://${route.hosts[0]}${path}`,
       audience: route.audience,
       status: route.productionStatus === "prepared" ? "prepared" : "live",
     };
@@ -62,7 +62,7 @@ function homepageMarkdown(origin: string) {
     `## ${title}`, '',
     ...[...items.filter((row) => row.status === 'live'), ...items.filter((row) => row.status !== 'live')].flatMap((row) => [
       `### ${row.name}`, '', row.description, '',
-      `Endpoint: ${row.endpoint}`, `Status: ${row.status === 'live' ? 'Live' : 'Prepared'}`,
+      `Endpoint: ${row.endpoint ?? 'Withheld pending separate qualification'}`, `Status: ${row.status === 'live' ? 'Live' : 'Prepared'}`,
       `Access: ${row.audience === 'public' ? 'Public' : 'Owner sign-in'}`, '',
     ]),
   ];

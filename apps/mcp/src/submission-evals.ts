@@ -424,9 +424,9 @@ export async function runPublicSubmissionEvaluations(
     if (!(id in PUBLIC_EVALUATIONS)) return false;
     const url = new URL(mcpUrl);
     const route = hostedRoute(url.pathname, url.hostname);
-    return options.includePrepared || route?.productionStatus !== "prepared";
+    return !route?.endpointWithheld && (options.includePrepared || route?.productionStatus !== "prepared");
   });
-  const expectedListingCount = options.includePrepared ? 7 : 4;
+  const expectedListingCount = options.includePrepared ? 6 : 4;
   if (listings.length !== expectedListingCount) throw new EvaluationError("public_listing_count_invalid");
   const nested = await Promise.all(listings.map(async (listing, pluginIndex) => {
     const definition = PUBLIC_EVALUATIONS[listing.id];

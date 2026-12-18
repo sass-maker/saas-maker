@@ -16,6 +16,7 @@ interface HostedRouteBase {
   toolScopes?: Readonly<Record<string, readonly string[]>>;
   tokenSecret?: PrivateTokenSecret;
   productionStatus?: "prepared";
+  endpointWithheld?: true;
 }
 
 export type PrivateTokenSecret = "SETLINE_MCP_TOKEN";
@@ -389,6 +390,7 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     hosts: ["mcp.sassmaker.com"],
     challengeSecret: "OPENAI_CHALLENGE_SAAS_MAKER",
     productionStatus: "prepared",
+    endpointWithheld: true,
     app: APP_DEFINITIONS["saas-maker"],
   },
   "/drank/mcp": {

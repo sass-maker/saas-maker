@@ -2,6 +2,7 @@ import { landingRows, publicCopy, handlePublicDocument, publicRobots, publicSite
 import { discoveryLinkHeader } from "./agent-surfaces/handler.mjs";
 import { renderStudioFooterHtml } from "@saas-maker/ui/footer-html";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { CallToolResultSchema, EmptyResultSchema, InitializeResultSchema, ListToolsResultSchema, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 
 import {
   HOSTED_ROUTES,
@@ -234,7 +235,7 @@ function landingRowHtml(row: LandingRow, index: number): string {
         <span class="row-num" aria-hidden="true"><i class="dot ${row.status}"></i>${number}</span>
         <div class="row-name"><h3>${escapeHtml(row.name)}</h3><p>${escapeHtml(row.description)}</p></div>
         <div class="row-meta">
-          <code class="endpoint">${escapeHtml(row.endpoint)}</code>
+          <code class="endpoint">${escapeHtml(row.endpoint ?? "Withheld pending separate qualification")}</code>
           <span class="pills"><span class="badge ${row.audience}">${access}</span><span class="status ${row.status}">${statusLabel}</span></span>
         </div>
       </li>`;
@@ -603,6 +604,7 @@ function rewriteNativeJson(payload: unknown, response: Response, route: HostedRo
   const headers = new Headers(response.headers);
   headers.delete("Content-Length");
   if (route.authMode === "owner-federated") {
+    headers.set("Content-Type", "application/json");
     const body = new TextEncoder().encode(JSON.stringify(payload));
     if (body.byteLength > MAX_MCP_RESPONSE_BYTES) throw new ResponseTooLargeError();
     return new Response(body, { status: response.status, headers });
@@ -732,7 +734,7 @@ async function handleNative(
   if (owner && (
     !message || typeof message !== "object" || Array.isArray(message) || message.jsonrpc !== "2.0" ||
     typeof message.method !== "string" ||
-    (ownerNotification ? message.id !== undefined : typeof message.id !== "string" && !Number.isFinite(message.id))
+    (ownerNotification ? message.id !== undefined : typeof message.id !== "string" && !Number.isSafeInteger(message.id))
   )) {
     return jsonRpcError(400, -32600, "Invalid JSON-RPC request.");
   }
@@ -846,7 +848,10 @@ async function handleNative(
     }
     return jsonRpcError(502, -32603, "Upstream MCP notification acknowledgement is invalid.");
   }
-  const responseIsJson = bounded.headers.get("content-type")?.toLowerCase().includes("application/json") === true;
+  const contentType = bounded.headers.get("content-type")?.toLowerCase();
+  const responseIsJson = owner
+    ? contentType?.split(";", 1)[0]?.trim() === "application/json"
+    : contentType?.includes("application/json") === true;
   if (allowlist && !responseIsJson) {
     void bounded.body?.cancel().catch(() => undefined);
     return jsonRpcError(502, -32603, "Upstream MCP response cannot be safely filtered.");
@@ -875,7 +880,13 @@ async function handleNative(
         }
         return jsonRpcError(200, error.code, "Fleet owner MCP request failed.", undefined, message.id ?? null);
       }
-      if (!result || (message.method === "tools/list" && !Array.isArray(result.tools))) {
+      const schema = message.method === "initialize" ? InitializeResultSchema
+        : message.method === "tools/list" ? ListToolsResultSchema
+        : message.method === "tools/call" ? CallToolResultSchema
+        : EmptyResultSchema;
+      if (!result || !schema.safeParse(result).success ||
+        (message.method === "tools/call" && !Array.isArray(result.content)) ||
+        (message.method === "initialize" && !SUPPORTED_PROTOCOL_VERSIONS.includes(String(result.protocolVersion)))) {
         return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
       }
       payload = { jsonrpc: "2.0", id: message.id, result };
@@ -987,7 +998,11 @@ export async function handleHostedRequest(
       route,
     );
   }
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+  const contentType = request.headers.get("content-type")?.toLowerCase();
+  const isJson = route.authMode === "owner-federated"
+    ? contentType?.split(";", 1)[0]?.trim() === "application/json"
+    : contentType?.startsWith("application/json") === true;
+  if (!isJson) {
     return withProtocolHeaders(
       jsonRpcError(415, -32000, "Content-Type must be application/json."),
       request,

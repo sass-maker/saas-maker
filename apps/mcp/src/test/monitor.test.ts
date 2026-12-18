@@ -165,7 +165,9 @@ test("production monitor retains only redacted contract evidence", async () => {
     now: () => new Date("2026-08-12T00:00:00.000Z"),
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 79, failed: 0, skipped: 0, total: 79 });
+  assert.deepEqual(receipt.summary, { passed: 72, failed: 0, skipped: 7, total: 79 });
+  assert.equal(receipt.checks.filter(({ plugin, status, skipReason }) =>
+    plugin === "saas-maker" && status === "skipped" && skipReason === "prepared_endpoint_withheld").length, 7);
   assert.equal(receipt.checkedAt, "2026-08-12T00:00:00.000Z");
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("must-never-enter-receipt"), false);

@@ -8,6 +8,7 @@ interface Listing {
   id: string;
   logo: string;
   mcpUrl: string;
+  endpointWithheld?: true;
   oauthResource?: string;
   challengeSecret: string;
   starterPrompts: string[];
@@ -65,6 +66,7 @@ test("all ten listing packages are complete and independently verifiable", async
     assert.deepEqual(route.hosts, [url.hostname]);
     assert.equal(route.challengeSecret, listing.challengeSecret);
     assert.equal(route.oauthAudience, listing.oauthResource);
+    assert.equal(route.endpointWithheld, listing.endpointWithheld);
     if (route.audience === "personal") assert.ok(listing.reviewFixture?.trim());
   }
 });

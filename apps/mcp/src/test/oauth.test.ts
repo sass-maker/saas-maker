@@ -777,7 +777,7 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
     new Request(FLEET_OWNER_MCP_RESOURCE, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(message),
+      body: typeof message === "string" ? message : JSON.stringify(message),
     }),
     noPublicFetch, authorization, undefined, {
       writeProducts: [],
@@ -790,7 +790,8 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
     },
   );
   for (const request of [null, [], { method: "tools/list", id: 1 }, { ...list, id: null },
-    { ...list, id: undefined }, { ...notification, id: 1 }]) {
+    { ...list, id: undefined }, { ...list, id: 1.1 }, { ...notification, id: 1 },
+    '{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list"}']) {
     assert.equal((await invoke(request, Response.json(valid))).status, 400);
   }
   assert.equal(bindingCalls, 0);
@@ -802,9 +803,16 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
     [list, Response.json({ ...valid, id: "1" })],
     [list, Response.json({ ...valid, result: { tools: { exposed: privateDetail } } })],
     [list, Response.json({ ...valid, result: [] })],
+    [list, Response.json({ ...valid, result: { tools: [{ name: ["list_project_readiness"], inputSchema: { type: "object" } }] } })],
+    [list, Response.json({ ...valid, result: { tools: [{ name: "list_project_readiness", inputSchema: { type: "string" } }] } })],
     [list, Response.json({ ...valid, error: { code: -32603, message: privateDetail } })],
     [list, Response.json({ jsonrpc: "2.0", id: 1, error: { code: "bad", message: privateDetail } })],
     [list, new Response(privateDetail, { headers: { "Content-Type": "application/json" } })],
+    [list, new Response(JSON.stringify(valid), { headers: { "Content-Type": "text/html; profile=application/json" } })],
+    [{ ...list, method: "initialize" }, Response.json({ ...valid, result: { diagnostic: privateDetail } })],
+    [{ ...list, method: "tools/call", params: { name: "list_project_readiness" } },
+      Response.json({ ...valid, result: { diagnostic: privateDetail } })],
+    [{ ...list, method: "ping" }, Response.json({ ...valid, result: { diagnostic: privateDetail } })],
     [list, Response.json(valid, { status: 202 })],
     [notification, Response.json(valid)],
     [notification, new Response(privateDetail, { status: 202 })],
@@ -823,6 +831,20 @@ test("Fleet owner accepts only matching JSON-RPC responses and empty initializat
   const successful = await invoke(list, Response.json({ ...valid, private: privateDetail }));
   assert.equal(successful.status, 200);
   assert.deepEqual(await successful.json(), valid);
+  const stringId = "9007199254740993";
+  const charset = await invoke({ ...list, id: stringId }, new Response(JSON.stringify({ ...valid, id: stringId }), {
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  }));
+  assert.equal(charset.status, 200);
+  assert.equal(charset.headers.get("content-type"), "application/json");
+  assert.deepEqual(await charset.json(), { ...valid, id: stringId });
+  const initialized = await invoke({ ...list, method: "initialize" }, Response.json({
+    ...valid, result: {
+      protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "binding", version: "1" },
+    },
+  }));
+  assert.equal(initialized.status, 200);
+  assert.equal((await initialized.json() as { result: { serverInfo: { name: string } } }).result.serverInfo.name, "app-health-fleet-owner");
   const accepted = await invoke(notification, new Response(null, { status: 202 }));
   assert.equal(accepted.status, 202);
   assert.equal(await accepted.text(), "");
