@@ -7,9 +7,12 @@ import {
 } from "jose";
 
 import {
-  hostedRoute,
+  enabledFleetOwnerMcp,
+  fleetOwnerHostRequestAllowed,
+  requestHostedRoute,
   routeForActivation,
   oauthResource,
+  type FleetOwnerMcpEnv,
   type OpenAIChallengeSecret,
   type HostedRouteDefinition,
 } from "./hosted.js";
@@ -30,7 +33,7 @@ export interface OAuthGrantProps {
   scopes?: readonly string[];
 }
 
-export type HostedWorkerEnv = Env &
+export type HostedWorkerEnv = Env & FleetOwnerMcpEnv &
   Partial<Record<OpenAIChallengeSecret, string>> & {
     APP_HEALTH_INGEST_KEY?: string;
     APP_HEALTH_TECHDATA_INGEST_KEY?: string;
@@ -161,7 +164,7 @@ function validAuth0Claims(
   expectedOwnerId: string | undefined,
   expectedScope: string,
 ): payload is Auth0AccessClaims & { exp: number; iat: number; sub: string } {
-  const validSubject = route.authMode === "owner-token"
+  const validSubject = route.authMode === "owner-token" || route.authMode === "owner-federated"
     ? payload.sub === expectedOwnerId
     : typeof payload.sub === "string" && /^google-oauth2\|[A-Za-z0-9._-]{3,256}$/u.test(payload.sub);
   return typeof payload.sub === "string" &&
@@ -170,7 +173,19 @@ function validAuth0Claims(
     typeof payload.iat === "number" &&
     payload.exp > payload.iat &&
     payload.exp - payload.iat <= MAX_ACCESS_TOKEN_LIFETIME_SECONDS + CLOCK_TOLERANCE_SECONDS &&
-    (route.writeScope && !route.preserveLegacyReads ? delegatedScopes(payload) : grantedPermissions(payload)).has(expectedScope);
+    (route.authMode === "owner-federated" || (route.writeScope && !route.preserveLegacyReads)
+      ? delegatedScopes(payload) : grantedPermissions(payload)).has(expectedScope);
+}
+
+function validOwnerFederatedClaims(payload: Auth0AccessClaims, resource: string, issuer: string, expectedScope: string): boolean {
+  // Auth0 can include its userinfo audience when the client also requests
+  // OpenID Connect. No other API audience is permitted on this owner route.
+  const audiences = typeof payload.aud === "string" ? [payload.aud] : payload.aud;
+  const allowedScopes = new Set([expectedScope, "openid", "profile", "email", "offline_access"]);
+  return [...delegatedScopes(payload)].every((scope) => allowedScopes.has(scope)) &&
+    Array.isArray(audiences) && audiences.includes(resource) &&
+    audiences.every((audience) => audience === resource || audience === new URL("userinfo", issuer).href) &&
+    typeof payload.iat === "number" && payload.iat <= Math.floor(Date.now() / 1000) + CLOCK_TOLERANCE_SECONDS;
 }
 
 export async function verifyAuth0AccessToken(
@@ -190,8 +205,11 @@ export async function verifyAuth0AccessToken(
     issuer,
     requiredClaims: ["iss", "aud", "sub", "exp", "iat"],
   });
-  const expectedOwnerId = route.authMode === "owner-token" ? ownerUserId(env) : undefined;
-  if (!validAuth0Claims(payload, route, expectedOwnerId, route.scope)) {
+  const expectedOwnerId = route.authMode === "owner-token" || route.authMode === "owner-federated"
+    ? ownerUserId(env) : undefined;
+  if (!validAuth0Claims(payload, route, expectedOwnerId, route.scope) ||
+    (route.authMode === "owner-federated" &&
+      (new URL(request.url).href !== resource || !validOwnerFederatedClaims(payload, resource, issuer, route.scope)))) {
     throw new joseErrors.JWTClaimValidationFailed("required Auth0 claims are invalid", payload, "sub");
   }
   const delegated = delegatedScopes(payload);
@@ -250,9 +268,11 @@ export async function authorizeOAuthRequest(
   }
 }
 
-function protectedMetadataRoute(pathname: string, hostname: string): HostedRouteDefinition | undefined {
-  if (!pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PREFIX}/`)) return undefined;
-  const route = hostedRoute(pathname.slice(PROTECTED_RESOURCE_METADATA_PREFIX.length), hostname);
+function protectedMetadataRoute(requestUrl: URL, fleetOwnerEnabled: boolean): HostedRouteDefinition | undefined {
+  if (!requestUrl.pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PREFIX}/`)) return undefined;
+  const target = new URL(requestUrl);
+  target.pathname = requestUrl.pathname.slice(PROTECTED_RESOURCE_METADATA_PREFIX.length);
+  const route = requestHostedRoute(target, fleetOwnerEnabled);
   return route?.audience === "personal" ? route : undefined;
 }
 
@@ -261,9 +281,10 @@ function protectedResourceMetadata(
   registered: HostedRouteDefinition,
   issuer: string,
   writeProducts: readonly string[],
+  fleetOwnerEnabled: boolean,
 ): Response {
   const requestUrl = new URL(request.url);
-  const routePath = protectedMetadataRoute(requestUrl.pathname, requestUrl.hostname);
+  const routePath = protectedMetadataRoute(requestUrl, fleetOwnerEnabled);
   const route = routeForActivation(registered, writeProducts);
   if (routePath !== registered || route.audience !== "personal" || !route.scope) {
     return Response.json({ error: "not_found" }, { status: 404, headers: noStoreHeaders() });
@@ -371,12 +392,17 @@ async function proxyAuthorizationServerMetadata(
 
 export async function handleOAuthMetadataRequest(
   request: Request,
-  env: Pick<HostedWorkerEnv, "AUTH0_ISSUER"> & { MCP_ENABLED_WRITE_PRODUCTS?: string },
+  env: Pick<HostedWorkerEnv, "AUTH0_ISSUER"> & FleetOwnerMcpEnv & { MCP_ENABLED_WRITE_PRODUCTS?: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response | undefined> {
-  const pathname = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const pathname = url.pathname;
   if (pathname !== AUTHORIZATION_SERVER_METADATA_PATH && !pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PREFIX}/`)) {
     return undefined;
+  }
+  const fleetOwnerEnabled = Boolean(enabledFleetOwnerMcp(env));
+  if (!fleetOwnerHostRequestAllowed(url, fleetOwnerEnabled)) {
+    return Response.json({ error: "not_found" }, { status: 404, headers: noStoreHeaders() });
   }
   if (request.method !== "GET") {
     return Response.json(
@@ -396,7 +422,7 @@ export async function handleOAuthMetadataRequest(
   if (pathname === AUTHORIZATION_SERVER_METADATA_PATH) {
     return proxyAuthorizationServerMetadata(issuer, fetchImpl);
   }
-  const route = protectedMetadataRoute(pathname, new URL(request.url).hostname);
+  const route = protectedMetadataRoute(url, fleetOwnerEnabled);
   if (!route) return Response.json({ error: "not_found" }, { status: 404, headers: noStoreHeaders() });
-  return protectedResourceMetadata(request, route, issuer, env.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()) ?? []);
+  return protectedResourceMetadata(request, route, issuer, env.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()) ?? [], fleetOwnerEnabled);
 }

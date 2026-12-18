@@ -8,7 +8,7 @@ interface HostedRouteBase {
   hosts: readonly string[];
   challengeSecret?: OpenAIChallengeSecret;
   publicMonitor?: boolean;
-  authMode?: "federated" | "owner-token";
+  authMode?: "federated" | "owner-token" | "owner-federated";
   oauthAudience?: string;
   scope?: string;
   writeScope?: string;
@@ -16,6 +16,7 @@ interface HostedRouteBase {
   toolScopes?: Readonly<Record<string, readonly string[]>>;
   tokenSecret?: PrivateTokenSecret;
   productionStatus?: "prepared";
+  endpointWithheld?: true;
 }
 
 export type PrivateTokenSecret = "SETLINE_MCP_TOKEN";
@@ -47,6 +48,72 @@ export interface NativeHostedRouteDefinition extends HostedRouteBase {
 export type HostedRouteDefinition =
   | AdapterHostedRouteDefinition
   | NativeHostedRouteDefinition;
+
+// Owner-only connection. Kept outside the public route directory and monitor
+// roster until an explicit private binding and runtime enablement exist.
+export const FLEET_OWNER_MCP_RESOURCE = "https://mcp.sassmaker.com/fleet-owner/mcp";
+export const FLEET_OWNER_MCP_SCOPE = "fleet-owner.read";
+const FLEET_OWNER_MCP_URL = new URL(FLEET_OWNER_MCP_RESOURCE);
+const FLEET_OWNER_METADATA_URLS = [
+  new URL("/.well-known/oauth-authorization-server", FLEET_OWNER_MCP_URL).href,
+  new URL(`/.well-known/oauth-protected-resource${FLEET_OWNER_MCP_URL.pathname}`, FLEET_OWNER_MCP_URL).href,
+];
+
+export interface FleetOwnerMcpBinding {
+  handle(request: Request): Promise<Response>;
+}
+
+export interface FleetOwnerMcpEnv {
+  MCP_ENABLED_FLEET_OWNER_READ?: string;
+  FLEET_OWNER_MCP?: FleetOwnerMcpBinding;
+}
+
+const FLEET_OWNER_MCP_ROUTE: NativeHostedRouteDefinition = Object.freeze({
+  id: "fleet-owner",
+  kind: "native",
+  audience: "personal",
+  hosts: ["mcp.sassmaker.com"],
+  authMode: "owner-federated",
+  oauthAudience: FLEET_OWNER_MCP_RESOURCE,
+  scope: FLEET_OWNER_MCP_SCOPE,
+  productionStatus: "prepared",
+  serverName: "app-health-fleet-owner",
+  // This is the fixed Request URL for the named private binding; never fetch it
+  // over the public network.
+  upstreamUrl: FLEET_OWNER_MCP_RESOURCE,
+  allowedTools: Object.freeze([
+    "list_project_readiness",
+    "get_project_readiness",
+    "list_project_collections",
+    "list_domain_outcomes",
+  ]),
+});
+
+export function enabledFleetOwnerMcp(env: FleetOwnerMcpEnv): FleetOwnerMcpBinding | undefined {
+  return env.MCP_ENABLED_FLEET_OWNER_READ === "1" && typeof env.FLEET_OWNER_MCP?.handle === "function"
+    ? env.FLEET_OWNER_MCP
+    : undefined;
+}
+
+// This previously unprovisioned custom domain hosts the private owner
+// connection only. Keep the prepared SaaS Maker route and unrelated public
+// documents unavailable there when the custom domain is attached.
+export function fleetOwnerHostRequestAllowed(url: URL, fleetOwnerEnabled: boolean): boolean {
+  if (url.hostname !== FLEET_OWNER_MCP_URL.hostname) return true;
+  return fleetOwnerEnabled && (
+    url.href === FLEET_OWNER_MCP_RESOURCE || FLEET_OWNER_METADATA_URLS.includes(url.href)
+  );
+}
+
+export function requestHostedRoute(url: URL, fleetOwnerEnabled = false): HostedRouteDefinition | undefined {
+  if (fleetOwnerEnabled && url.href === FLEET_OWNER_MCP_RESOURCE) return FLEET_OWNER_MCP_ROUTE;
+  if (url.hostname === FLEET_OWNER_MCP_URL.hostname) return undefined;
+  return hostedRoute(url.pathname, url.hostname);
+}
+
+export function forwardsOAuthToken(route: HostedRouteDefinition): boolean {
+  return route.authMode === "federated" || route.authMode === "owner-federated";
+}
 
 const researchPapers = APP_DEFINITIONS["research-papers"];
 
@@ -323,6 +390,7 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     hosts: ["mcp.sassmaker.com"],
     challengeSecret: "OPENAI_CHALLENGE_SAAS_MAKER",
     productionStatus: "prepared",
+    endpointWithheld: true,
     app: APP_DEFINITIONS["saas-maker"],
   },
   "/drank/mcp": {

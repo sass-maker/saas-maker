@@ -9,7 +9,7 @@ import {
   type JWTVerifyGetKey,
 } from "jose";
 
-import { PRIVATE_HOSTED_SCOPES, hostedRoute } from "../hosted.js";
+import { FLEET_OWNER_MCP_RESOURCE, FLEET_OWNER_MCP_SCOPE, PRIVATE_HOSTED_SCOPES, hostedRoute, requestHostedRoute } from "../hosted.js";
 import {
   auth0Issuer,
   authorizeOAuthRequest,
@@ -18,6 +18,7 @@ import {
   verifyAuth0AccessToken,
 } from "../oauth.js";
 import worker from "../worker-entry.js";
+import { handleHostedRequest } from "../worker.js";
 
 const issuer = "https://fleet-test.us.auth0.com/";
 const ownerId = "google-oauth2|owner123456";
@@ -30,7 +31,7 @@ const env = {
 };
 
 interface TokenOverrides {
-  audience?: string;
+  audience?: string | string[];
   expiresAt?: number;
   issuedAt?: number;
   issuer?: string;
@@ -41,6 +42,7 @@ interface TokenOverrides {
 
 async function signingFixture(): Promise<{
   getKey: JWTVerifyGetKey;
+  publicJwk: Awaited<ReturnType<typeof exportJWK>>;
   token: (overrides?: TokenOverrides) => Promise<string>;
 }> {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
@@ -50,6 +52,7 @@ async function signingFixture(): Promise<{
   const getKey = createLocalJWKSet({ keys: [publicJwk] });
   return {
     getKey,
+    publicJwk,
     async token(overrides = {}) {
       const now = Math.floor(Date.now() / 1000);
       const issuedAt = overrides.issuedAt ?? now;
@@ -137,6 +140,50 @@ test("the deferred Setline route remains owner-only", async () => {
       fixture.getKey,
     ),
   );
+});
+
+test("Fleet owner grant requires the exact owner, resource and delegated read consent", async () => {
+  const fixture = await signingFixture();
+  const request = new Request(FLEET_OWNER_MCP_RESOURCE);
+  const route = requestHostedRoute(new URL(request.url), true)!;
+  const now = Math.floor(Date.now() / 1000);
+  const valid: TokenOverrides = {
+    audience: FLEET_OWNER_MCP_RESOURCE,
+    scope: FLEET_OWNER_MCP_SCOPE,
+    permissions: [FLEET_OWNER_MCP_SCOPE],
+  };
+  for (const audience of [
+    FLEET_OWNER_MCP_RESOURCE,
+    [FLEET_OWNER_MCP_RESOURCE, `${issuer}userinfo`],
+  ]) {
+    const grant = await verifyAuth0AccessToken(await fixture.token({ ...valid, audience, scope: `${FLEET_OWNER_MCP_SCOPE} openid profile email offline_access` }), request, route, env, fixture.getKey);
+    assert.deepEqual(grant, {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    });
+  }
+  for (const overrides of [
+    { subject: "google-oauth2|other-owner" },
+    { subject: "auth0|other" },
+    { audience: resource },
+    { audience: [FLEET_OWNER_MCP_RESOURCE, resource] },
+    { issuer: "https://wrong.us.auth0.com/" },
+    { scope: undefined }, // A permissions claim is not delegated user consent.
+    { scope: "calorie.read" },
+    { scope: "fleet-owner.write" },
+    { scope: "fleet-owner.read fleet-owner.write" },
+    { scope: "fleet-owner.read calorie.read" },
+    { issuedAt: now + 180 },
+    { issuedAt: now - 300, expiresAt: now - 120 },
+    { expiresAt: now + 7_200 },
+  ] satisfies TokenOverrides[]) {
+    await assert.rejects(verifyAuth0AccessToken(
+      await fixture.token({ ...valid, ...overrides }), request, route, env, fixture.getKey,
+    ));
+  }
+  const validToken = await fixture.token(valid);
+  await assert.rejects(verifyAuth0AccessToken(validToken, new Request(`${FLEET_OWNER_MCP_RESOURCE}?alternate=1`), route, env, fixture.getKey));
+  const forged = await signingFixture();
+  await assert.rejects(verifyAuth0AccessToken(await forged.token(valid), request, route, env, fixture.getKey));
 });
 
 test("Anchor grants preserve verified read/write permissions without widening read-only tokens", async () => {
@@ -232,6 +279,613 @@ test("retired Reader has no protected resource metadata on its former hostname",
     env,
   );
   assert.equal(response?.status, 404);
+});
+
+test("Fleet owner MCP stays private until explicitly enabled with a bound service", async () => {
+  const fixture = await signingFixture();
+  const fleetIssuer = "https://fleet-owner-binding-test.us.auth0.com/";
+  const valid: TokenOverrides = {
+    issuer: fleetIssuer,
+    audience: FLEET_OWNER_MCP_RESOURCE,
+    scope: FLEET_OWNER_MCP_SCOPE,
+    permissions: [FLEET_OWNER_MCP_SCOPE],
+  };
+  const token = await fixture.token(valid);
+  const toolNames = [
+    "list_project_readiness", "get_project_readiness", "list_project_collections", "list_domain_outcomes",
+  ];
+  let bindingCalls = 0;
+  let jwksCalls = 0;
+  const binding = {
+    async handle(request: Request): Promise<Response> {
+      bindingCalls++;
+      assert.equal(request.url, FLEET_OWNER_MCP_RESOURCE);
+      assert.equal(request.method, "POST");
+      assert.equal(request.redirect, "manual");
+      assert.equal(request.headers.get("authorization"), `Bearer ${token}`);
+      assert.equal(request.headers.get("cf-access-jwt-assertion"), null);
+      assert.equal(request.headers.get("x-owner"), null);
+      assert.equal(request.headers.get("mcp-protocol-version"), "2025-11-25");
+      const message = await request.json() as { id?: number; method: string; params?: { name?: string; arguments?: { project_id?: string } } };
+      if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+      if (message.method === "tools/list") return Response.json({
+        jsonrpc: "2.0", id: message.id,
+        result: {
+          tools: [...toolNames, "delete_readiness"].map((name) => ({
+            name, inputSchema: { type: "object" }, annotations: { readOnlyHint: true },
+          })),
+        },
+      }, { headers: { "Set-Cookie": "private-fixture=1", "X-Private": "internal-metadata" } });
+      if (message.method === "tools/call") {
+        if (message.params?.arguments?.project_id === "unavailable") {
+          return Response.json({ error: "private-upstream-detail" }, { status: 503 });
+        }
+        if (message.params?.arguments?.project_id === "oversized") {
+          return new Response("x".repeat(1_000_001), { headers: { "Content-Type": "application/json" } });
+        }
+        return Response.json({
+          jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "owner-only-summary" }] },
+        });
+      }
+      return Response.json({ jsonrpc: "2.0", id: message.id, result: {} });
+    },
+  };
+  const base = { ...env, AUTH0_ISSUER: fleetIssuer };
+  const active = { ...base, MCP_ENABLED_FLEET_OWNER_READ: "1", FLEET_OWNER_MCP: binding } as HostedWorkerEnv;
+  const metadata = "https://mcp.sassmaker.com/.well-known/oauth-protected-resource/fleet-owner/mcp";
+  const packet = (method: string, params: unknown = {}, id?: number) => ({
+    jsonrpc: "2.0", method, params, ...(id === undefined ? {} : { id }),
+  });
+  const request = (
+    accessToken: string | undefined,
+    body: unknown,
+    url = FLEET_OWNER_MCP_RESOURCE,
+  ) => new Request(url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "mcp-protocol-version": "2025-11-25",
+      "cf-access-jwt-assertion": "spoofed",
+      "x-owner": "spoofed",
+      ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}),
+    },
+    body: JSON.stringify(body),
+  });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const href = input instanceof Request ? input.url : String(input);
+    assert.equal(href, `${fleetIssuer}.well-known/jwks.json`, "Unexpected public upstream fetch");
+    jwksCalls++;
+    return Response.json({ keys: [fixture.publicJwk] });
+  }) as typeof fetch;
+  try {
+    for (const disabled of [
+      base,
+      { ...base, FLEET_OWNER_MCP: binding },
+      { ...base, MCP_ENABLED_FLEET_OWNER_READ: "1" },
+      { ...base, MCP_ENABLED_FLEET_OWNER_READ: "true", FLEET_OWNER_MCP: binding },
+    ]) {
+      assert.equal((await worker.fetch(request(token, packet("tools/list", {}, 1)), disabled as HostedWorkerEnv)).status, 404);
+      assert.equal((await worker.fetch(new Request(metadata), disabled as HostedWorkerEnv)).status, 404);
+    }
+    for (const url of [
+      FLEET_OWNER_MCP_RESOURCE.replace("mcp.sassmaker.com", "mcp.example"),
+      FLEET_OWNER_MCP_RESOURCE.replace("mcp.sassmaker.com", "mcp.sassmaker.com:8443"),
+      FLEET_OWNER_MCP_RESOURCE + "?access=write",
+    ]) {
+      assert.equal((await worker.fetch(request(token, packet("tools/list", {}, 1), url), active)).status, 404);
+    }
+    assert.equal(jwksCalls, 0);
+    assert.equal(bindingCalls, 0);
+
+    const challenge = await worker.fetch(request(undefined, packet("tools/list", {}, 1)), active);
+    assert.equal(challenge.status, 401);
+    assert.match(challenge.headers.get("www-authenticate") ?? "", /fleet-owner\.read/u);
+    assert.ok((challenge.headers.get("www-authenticate") ?? "").includes(metadata));
+    const metadataResponse = await worker.fetch(new Request(metadata), active);
+    assert.equal(metadataResponse.status, 200);
+    assert.deepEqual(await metadataResponse.json(), {
+      resource: FLEET_OWNER_MCP_RESOURCE,
+      authorization_servers: [fleetIssuer],
+      bearer_methods_supported: ["header"],
+      scopes_supported: [FLEET_OWNER_MCP_SCOPE],
+      resource_name: "fleet-owner read-only MCP",
+    });
+
+    for (const overrides of [
+      { subject: "google-oauth2|other-user" },
+      { audience: resource },
+      { scope: undefined },
+      { scope: "fleet-owner.write" },
+      { scope: "fleet-owner.read fleet-owner.write" },
+      { scope: "fleet-owner.read calorie.read" },
+    ] satisfies TokenOverrides[]) {
+      const denied = await worker.fetch(request(await fixture.token({ ...valid, ...overrides }), packet("tools/list", {}, 1)), active);
+      assert.equal(denied.status, 401);
+      assert.doesNotMatch(await denied.text(), /owner-only-summary|delete_readiness/u);
+    }
+    assert.equal(bindingCalls, 0);
+    const listed = await worker.fetch(request(token, packet("tools/list", {}, 1)), active);
+    assert.equal(listed.status, 200);
+    assert.equal(listed.headers.get("cache-control"), "no-store");
+    assert.match(listed.headers.get("server-timing") ?? "", /upstream;dur=/u);
+    assert.equal(listed.headers.get("set-cookie"), null);
+    assert.equal(listed.headers.get("x-private"), null);
+    const result = await listed.json() as { result: { tools: Array<{ name: string; securitySchemes: unknown }> } };
+    assert.deepEqual(result.result.tools.map(({ name }) => name), toolNames);
+    for (const tool of result.result.tools) assert.deepEqual(tool.securitySchemes, [{ type: "oauth2", scopes: [FLEET_OWNER_MCP_SCOPE] }]);
+    assert.equal(bindingCalls, 1);
+    const denied = await worker.fetch(request(token, packet("tools/call", { name: "delete_readiness" }, 2)), active);
+    assert.equal(denied.status, 200);
+    assert.match(await denied.text(), /Tool is not available/u);
+    const methodDenied = await worker.fetch(request(token, packet("resources/list", {}, 3)), active);
+    assert.match(await methodDenied.text(), /Method is not available/u);
+    assert.equal(bindingCalls, 1);
+    const called = await worker.fetch(request(token, packet("tools/call", { name: "get_project_readiness", arguments: { project_id: "example" } }, 4)), active);
+    assert.match(await called.text(), /owner-only-summary/u);
+    assert.equal(bindingCalls, 2);
+    const notified = await worker.fetch(request(token, packet("notifications/initialized")), active);
+    assert.equal(notified.status, 202);
+    assert.equal(await notified.text(), "");
+    assert.equal(bindingCalls, 3);
+    const unavailable = await worker.fetch(request(token, packet("tools/call", {
+      name: "get_project_readiness", arguments: { project_id: "unavailable" },
+    }, 5)), active);
+    assert.equal(unavailable.status, 503);
+    assert.doesNotMatch(await unavailable.text(), /private-upstream-detail/u);
+    const oversized = await worker.fetch(request(token, packet("tools/call", {
+      name: "get_project_readiness", arguments: { project_id: "oversized" },
+    }, 6)), active);
+    assert.equal(oversized.status, 502);
+    assert.match(await oversized.text(), /exceeded the size limit/u);
+    assert.equal(bindingCalls, 5);
+    assert.equal(jwksCalls, 1);
+    const publicLanding = await worker.fetch(new Request("https://mcp.sassmaker.com/"), active);
+    assert.equal(publicLanding.status, 404);
+    assert.doesNotMatch(await publicLanding.text(), /fleet-owner\/mcp|owner-only-summary/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Fleet owner custom domain exposes only the gated canonical MCP and exact OAuth metadata", async () => {
+  const origin = "https://mcp.sassmaker.com";
+  const publicRoute = "/saas-maker/mcp";
+  const authorizationMetadata = "/.well-known/oauth-authorization-server";
+  const protectedMetadata = "/.well-known/oauth-protected-resource/fleet-owner/mcp";
+  let bindingCalls = 0;
+  let metadataCalls = 0;
+  const binding = { async handle() { bindingCalls++; return Response.json({}); } };
+  const base = {
+    ...env, MCP_ENABLED_WRITE_PRODUCTS: "", SETLINE_MCP_TOKEN: "",
+    OPENAI_CHALLENGE_SAAS_MAKER: "synthetic-prepared-challenge",
+  };
+  const active = {
+    ...base, MCP_ENABLED_FLEET_OWNER_READ: "1", FLEET_OWNER_MCP: binding,
+  } as HostedWorkerEnv;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    assert.equal(input instanceof Request ? input.url : String(input), `${issuer}.well-known/oauth-authorization-server`);
+    metadataCalls++;
+    return Response.json(authorizationServerMetadata());
+  }) as typeof fetch;
+  try {
+    const deniedPaths = [
+      "/", "/health", "/robots.txt", "/sitemap.xml", "/og-image.png",
+      "/.well-known/openai-apps-challenge", publicRoute, "/calorie/mcp", "/anchor/mcp", "/techdata/mcp",
+      "/.well-known/oauth-protected-resource/calorie/mcp",
+      "/.well-known/oauth-protected-resource/saas-maker/mcp",
+      "/fleet-owner/mcp/", "/fleet-owner/mcp?access=write",
+      `${protectedMetadata}?scope=calorie.read`, `${authorizationMetadata}?test=1`,
+    ];
+    for (const config of [base, active]) {
+      for (const path of deniedPaths) {
+        for (const method of ["GET", "POST", "OPTIONS"]) {
+          const result = await worker.fetch(new Request(`${origin}${path}`, { method }), config as HostedWorkerEnv);
+          assert.equal(result.status, 404, `${method} ${path}`);
+          assert.equal(result.headers.get("cache-control"), "no-store");
+          assert.doesNotMatch(await result.text(), /synthetic-prepared-challenge/u);
+        }
+      }
+    }
+    assert.equal(requestHostedRoute(new URL(`${origin}${publicRoute}`), true), undefined);
+    assert.equal(requestHostedRoute(new URL(`https://mcp.example${publicRoute}`), true)?.id, "saas-maker");
+    assert.equal((await handleHostedRequest(new Request(`${origin}${publicRoute}`))).status, 404);
+    assert.equal((await handleOAuthMetadataRequest(new Request(`${origin}${authorizationMetadata}`), base))?.status, 404);
+    assert.equal((await worker.fetch(new Request(`${origin}${authorizationMetadata}`), base as HostedWorkerEnv)).status, 404);
+    assert.equal(metadataCalls, 0);
+    const metadataResponse = await worker.fetch(new Request(`${origin}${authorizationMetadata}`), active);
+    assert.equal(metadataResponse.status, 200);
+    assert.equal((await metadataResponse.json() as { issuer: string }).issuer, issuer);
+    assert.equal(metadataCalls, 1);
+    assert.equal(bindingCalls, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Fleet owner body reads cancel on deadline or incoming abort before any private RPC can start", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const disconnect of [false, true]) {
+    const incoming = new AbortController();
+    let reading!: () => void;
+    const readStarted = new Promise<void>((resolve) => { reading = resolve; });
+    let cancelled = false;
+    let bodyController!: ReadableStreamDefaultController<Uint8Array>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { bodyController = controller; },
+      pull() { reading(); },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 });
+    const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+      signal: incoming.signal,
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    let bindingCalls = 0;
+    const pending = handleHostedRequest(request, async () => {
+      assert.fail("The private binding route must not use public fetch");
+    }, {
+      grant: {
+        subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+      },
+      upstreamToken: "header.payload.signature",
+    }, undefined, {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle() {
+          bindingCalls++;
+          return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+        },
+      },
+    });
+
+    await Promise.race([readStarted, pending.then(() => assert.fail("Request ended before reading the body"))]);
+    if (disconnect) incoming.abort(new Error("synthetic client disconnect"));
+    else t.mock.timers.tick(10_000);
+    const response = await pending;
+    assert.equal(response.status, 500);
+    assert.equal(cancelled, true);
+    assert.equal(bindingCalls, 0);
+    assert.throws(() => bodyController.enqueue(new TextEncoder().encode(JSON.stringify({
+      jsonrpc: "2.0", id: 1, method: "tools/list", params: {},
+    }))));
+    await Promise.resolve();
+    assert.equal(bindingCalls, 0);
+  }
+});
+
+test("Fleet owner failures after private dispatch consistently return retryable unavailability", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const mode of ["binding-stall", "body-stall", "body-error"]) {
+    let atBoundary!: () => void;
+    const boundary = new Promise<void>((resolve) => { atBoundary = resolve; });
+    let cancelled = false;
+    let bindingCalls = 0;
+    let upstreamSignal: AbortSignal | undefined;
+    const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const pending = handleHostedRequest(request, async () => {
+      assert.fail("Unexpected public fetch");
+    }, {
+      grant: {
+        subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+      },
+      upstreamToken: "header.payload.signature",
+    }, undefined, {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle(upstreamRequest) {
+          bindingCalls++;
+          upstreamSignal = upstreamRequest.signal;
+          if (mode === "binding-stall") {
+            atBoundary();
+            return new Promise<Response>(() => undefined);
+          }
+          return new Response(new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (mode === "body-error") controller.error(new Error("private-stream-error"));
+              else atBoundary();
+            },
+            cancel() { cancelled = true; },
+          }, { highWaterMark: 0 }), { headers: { "Content-Type": "application/json" } });
+        },
+      },
+    });
+    if (mode !== "body-error") {
+      await Promise.race([boundary, pending.then(() => assert.fail("Request ended before private dispatch was pending"))]);
+      t.mock.timers.tick(10_000);
+    }
+    const response = await pending;
+    assert.equal(response.status, 503, mode);
+    assert.equal(response.headers.get("Retry-After"), "300", mode);
+    assert.doesNotMatch(await response.text(), /private-stream-error/u);
+    assert.equal(bindingCalls, 1, mode);
+    if (mode !== "body-error") assert.equal(upstreamSignal?.aborted, true, mode);
+    if (mode === "body-stall") assert.equal(cancelled, true);
+  }
+});
+
+test("declared oversized Fleet owner bodies cancel both streams without delaying the error", async () => {
+  let cancelledRequest = false;
+  let cancelledResponse = false;
+  let bindingCalls = 0;
+  const tooLarge = new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json", "content-length": "256001" },
+    body: new ReadableStream<Uint8Array>({
+      cancel() { cancelledRequest = true; throw new Error("synthetic cancel failure"); },
+    }, { highWaterMark: 0 }),
+    duplex: "half",
+  } as RequestInit & { duplex: "half" });
+  const authorization = {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  };
+  const activation = {
+    writeProducts: [],
+    fleetOwnerMcp: {
+      async handle() {
+        bindingCalls++;
+        return new Response(new ReadableStream<Uint8Array>({
+          cancel() { cancelledResponse = true; throw new Error("synthetic cancel failure"); },
+        }, { highWaterMark: 0 }), {
+          headers: { "Content-Type": "application/json", "Content-Length": "1000001" },
+        });
+      },
+    },
+  };
+  const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+  const rejectedRequest = await handleHostedRequest(tooLarge, noPublicFetch, authorization, undefined, activation);
+  assert.equal(rejectedRequest.status, 413);
+  assert.equal(cancelledRequest, true);
+  assert.equal(bindingCalls, 0);
+  const request = new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  const rejectedResponse = await handleHostedRequest(request, noPublicFetch, authorization, undefined, activation);
+  assert.equal(rejectedResponse.status, 502);
+  assert.equal(cancelledResponse, true);
+  assert.equal(bindingCalls, 1);
+});
+
+test("streamed overflow and private-service failure preserve their status if cancellation rejects or stalls", { timeout: 2_000 }, async () => {
+  for (const stalls of [false, true]) {
+    let cancelledRequests = 0;
+    let cancelledResponses = 0;
+    let cancelledFailures = 0;
+    let bindingCalls = 0;
+    const cancel = (mark: () => void): Promise<void> => {
+      mark();
+      return stalls ? new Promise<void>(() => undefined) : Promise.reject(new Error("synthetic cancel failure"));
+    };
+    const stream = (size: number, mark: () => void) => new ReadableStream<Uint8Array>({
+      pull(controller) { controller.enqueue(new Uint8Array(size)); },
+      cancel() { return cancel(mark); },
+    }, { highWaterMark: 0 });
+    const authorization = {
+      grant: {
+        subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+      },
+      upstreamToken: "header.payload.signature",
+    };
+    const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+    const request = () => new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+    });
+    const activation = {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle() {
+          bindingCalls++;
+          return bindingCalls === 1
+            ? new Response(stream(1_000_001, () => cancelledResponses++), {
+                headers: { "Content-Type": "application/json" },
+              })
+            : new Response(stream(10, () => cancelledFailures++), { status: 503 });
+        },
+      },
+    };
+    const oversized = new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: stream(256_001, () => cancelledRequests++),
+      duplex: "half",
+    } as RequestInit & { duplex: "half" });
+    const rejectedRequest = await handleHostedRequest(oversized, noPublicFetch, authorization, undefined, activation);
+    assert.equal(rejectedRequest.status, 413);
+    assert.equal(cancelledRequests, 1);
+    assert.equal(bindingCalls, 0);
+    const rejectedResponse = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+    assert.equal(rejectedResponse.status, 502);
+    assert.equal(cancelledResponses, 1);
+    const unavailable = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get("Retry-After"), "300");
+    assert.equal(cancelledFailures, 1);
+    assert.equal(bindingCalls, 2);
+  }
+});
+
+test("Fleet owner response transformations obey the final byte cap and binding rejection retains retry guidance", async () => {
+  const authorization = {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  };
+  const request = () => new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  const payload = {
+    jsonrpc: "2.0", id: 1, result: {
+      tools: [{ name: "list_project_readiness", description: "", inputSchema: { type: "object" } }],
+    },
+  };
+  payload.result.tools[0]!.description = "x".repeat(999_999 - new TextEncoder().encode(JSON.stringify(payload)).byteLength);
+  const body = JSON.stringify(payload);
+  assert.equal(new TextEncoder().encode(body).byteLength, 999_999);
+  let bindingCalls = 0;
+  const activation = {
+    writeProducts: [],
+    fleetOwnerMcp: {
+      async handle() {
+        bindingCalls++;
+        if (bindingCalls === 2) throw new Error("private-binding-detail");
+        return new Response(body, { headers: { "Content-Type": "application/json" } });
+      },
+    },
+  };
+  const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+  const expanded = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+  assert.equal(expanded.status, 502);
+  assert.match(await expanded.text(), /exceeded the size limit/u);
+  const rejectedBinding = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+  assert.equal(rejectedBinding.status, 503);
+  assert.equal(rejectedBinding.headers.get("Retry-After"), "300");
+  assert.doesNotMatch(await rejectedBinding.text(), /private-binding-detail/u);
+  assert.equal(bindingCalls, 2);
+});
+
+test("Fleet owner accepts only matching JSON-RPC responses and empty initialization acknowledgements", async () => {
+  const authorization = {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  };
+  const list = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+  const notification = { jsonrpc: "2.0", method: "notifications/initialized" };
+  const valid = { jsonrpc: "2.0", id: 1, result: { tools: [] } };
+  const privateDetail = "private-upstream-detail";
+  const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+  let bindingCalls = 0;
+  const invoke = (
+    message: unknown, response: Response, headers: HeadersInit = { "content-type": "application/json" },
+  ) => handleHostedRequest(
+    new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers,
+      body: message instanceof Uint8Array ? Uint8Array.from(message).buffer
+        : typeof message === "string" ? message : JSON.stringify(message),
+    }),
+    noPublicFetch, authorization, undefined, {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle() {
+          bindingCalls++;
+          return response;
+        },
+      },
+    },
+  );
+  for (const request of [null, [], { method: "tools/list", id: 1 }, { ...list, id: null },
+    { ...list, id: undefined }, { ...list, id: 1.1 }, { ...notification, id: 1 },
+    '{"jsonrpc":"2.0","id":9007199254740993,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":1.0000000000000001,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":1e-400,"method":"tools/list"}',
+    '{"jsonrpc":"2.0","id":-0,"method":"tools/list"}']) {
+    assert.equal((await invoke(request, Response.json(valid))).status, 400);
+  }
+  const malformedUtf8 = (json: string) => {
+    const bytes = new TextEncoder().encode(json);
+    const marker = bytes.indexOf(0x7e);
+    assert.notEqual(marker, -1);
+    bytes[marker] = 0xff;
+    return bytes;
+  };
+  assert.equal((await invoke(malformedUtf8('{"jsonrpc":"2.0","id":"~","method":"tools/list"}'),
+    Response.json({ ...valid, id: "\uFFFD" }))).status, 400);
+  const conflictingContentType = new Headers({ "Content-Type": "application/json; charset=utf-8" });
+  conflictingContentType.append("Content-Type", "text/html");
+  for (const headers of [conflictingContentType, { "Content-Type": "application/json; charset" }]) {
+    assert.equal((await invoke(list, Response.json(valid), headers)).status, 415);
+  }
+  assert.equal(bindingCalls, 0);
+  for (const [message, response] of [
+    [list, Response.json({ error: privateDetail })],
+    [list, Response.json(null)],
+    [list, Response.json({ ...valid, jsonrpc: "1.0" })],
+    [list, Response.json({ ...valid, id: 2 })],
+    [list, Response.json({ ...valid, id: "1" })],
+    [list, new Response('{"jsonrpc":"2.0","id":1.0000000000000001,"result":{"tools":[]}}', { headers: { "Content-Type": "application/json" } })],
+    [{ ...list, id: 0 }, new Response('{"jsonrpc":"2.0","id":1e-400,"result":{"tools":[]}}', { headers: { "Content-Type": "application/json" } })],
+    [{ ...list, id: "\uFFFD" }, new Response(malformedUtf8('{"jsonrpc":"2.0","id":"~","result":{"tools":[]}}'), {
+      headers: { "Content-Type": "application/json" },
+    })],
+    [list, Response.json({ ...valid, result: { tools: { exposed: privateDetail } } })],
+    [list, Response.json({ ...valid, result: [] })],
+    [list, Response.json({ ...valid, result: { tools: [{ name: ["list_project_readiness"], inputSchema: { type: "object" } }] } })],
+    [list, Response.json({ ...valid, result: { tools: [{ name: "list_project_readiness", inputSchema: { type: "string" } }] } })],
+    [list, Response.json({ ...valid, error: { code: -32603, message: privateDetail } })],
+    [list, Response.json({ jsonrpc: "2.0", id: 1, error: { code: "bad", message: privateDetail } })],
+    [list, new Response('{"jsonrpc":"2.0","id":1,"error":{"code":-32601.0000000000001,"message":"private-upstream-detail"}}', {
+      headers: { "Content-Type": "application/json" },
+    })],
+    [list, new Response('{"jsonrpc":"2.0","id":1,"error":{"code":1e-400,"message":"private-upstream-detail"}}', {
+      headers: { "Content-Type": "application/json" },
+    })],
+    [list, new Response(privateDetail, { headers: { "Content-Type": "application/json" } })],
+    [list, new Response(JSON.stringify(valid), { headers: { "Content-Type": "text/html; profile=application/json" } })],
+    [list, new Response(JSON.stringify(valid), { headers: conflictingContentType })],
+    [list, new Response(JSON.stringify(valid), { headers: { "Content-Type": "application/json; charset" } })],
+    [{ ...list, method: "initialize" }, Response.json({ ...valid, result: { diagnostic: privateDetail } })],
+    [{ ...list, method: "tools/call", params: { name: "list_project_readiness" } },
+      Response.json({ ...valid, result: { diagnostic: privateDetail } })],
+    [{ ...list, method: "ping" }, Response.json({ ...valid, result: { diagnostic: privateDetail } })],
+    [list, Response.json(valid, { status: 202 })],
+    [notification, Response.json(valid)],
+    [notification, new Response(privateDetail, { status: 202 })],
+  ] as const) {
+    const result = await invoke(message, response);
+    assert.equal(result.status, 502);
+    assert.doesNotMatch(await result.text(), /private-upstream-detail/u);
+  }
+  const errorResponse = await invoke(list, Response.json({
+    jsonrpc: "2.0", id: 1, error: { code: -32602, message: privateDetail, data: privateDetail },
+  }));
+  assert.equal(errorResponse.status, 200);
+  assert.deepEqual(await errorResponse.json(), {
+    jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Fleet owner MCP request failed." },
+  });
+  const successful = await invoke(list, Response.json({ ...valid, private: privateDetail }));
+  assert.equal(successful.status, 200);
+  assert.deepEqual(await successful.json(), valid);
+  const stringId = "9007199254740993";
+  const charset = await invoke({ ...list, id: stringId }, new Response(JSON.stringify({ ...valid, id: stringId }), {
+    headers: { "Content-Type": "application/json; charset=utf-8" },
+  }), { "Content-Type": 'application/json; charset="UTF-8"' });
+  assert.equal(charset.status, 200);
+  assert.equal(charset.headers.get("content-type"), "application/json");
+  assert.deepEqual(await charset.json(), { ...valid, id: stringId });
+  const replacementId = await invoke({ ...list, id: "\uFFFD" }, Response.json({ ...valid, id: "\uFFFD" }));
+  assert.equal(replacementId.status, 200);
+  const nestedId = await invoke('{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"id":1e-400}}',
+    Response.json(valid));
+  assert.equal(nestedId.status, 200);
+  const initialized = await invoke({ ...list, method: "initialize" }, Response.json({
+    ...valid, result: {
+      protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo: { name: "binding", version: "1" },
+    },
+  }));
+  assert.equal(initialized.status, 200);
+  assert.equal((await initialized.json() as { result: { serverInfo: { name: string } } }).result.serverInfo.name, "app-health-fleet-owner");
+  const accepted = await invoke(notification, new Response(null, { status: 202 }));
+  assert.equal(accepted.status, 202);
+  assert.equal(await accepted.text(), "");
 });
 
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {

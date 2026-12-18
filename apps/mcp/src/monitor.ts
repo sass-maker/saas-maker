@@ -593,42 +593,46 @@ async function monitorRoute(
 ): Promise<ProductionMonitorCheck[]> {
   const { path, route, origin } = entry;
   const mcpUrl = `${origin}${path}`;
+  const check = (id: string, operation: () => Promise<MonitorEvidence>) => executeCheck(id, route.id, () => {
+    if (route.endpointWithheld) throw new MonitorSkip("prepared_endpoint_withheld");
+    return operation();
+  });
   const checks = [
-    executeCheck("health", route.id, () => healthCheck(fetchImpl, origin)),
-    executeCheck("host-isolation", route.id, () => isolationCheck(fetchImpl, origin, wrongPath)),
+    check("health", () => healthCheck(fetchImpl, origin)),
+    check("host-isolation", () => isolationCheck(fetchImpl, origin, wrongPath)),
   ];
   if (route.audience === "public") {
     const representative = REPRESENTATIVE_CALLS[route.id];
     if (!representative) throw new MonitorError("representative_call_missing");
     const pagination = PAGINATION_CALLS[route.id];
     checks.push(
-      executeCheck("initialize", route.id, () => initializeCheck(fetchImpl, mcpUrl)),
-      executeCheck("tools-readonly", route.id, () =>
+      check("initialize", () => initializeCheck(fetchImpl, mcpUrl)),
+      check("tools-readonly", () =>
         toolsCheck(fetchImpl, mcpUrl, route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])])),
-      executeCheck("representative-read", route.id, () => representativeCallCheck(fetchImpl, mcpUrl, representative)),
-      executeCheck("mutation-absence", route.id, () => mutationAbsenceCheck(fetchImpl, mcpUrl, route.id)),
+      check("representative-read", () => representativeCallCheck(fetchImpl, mcpUrl, representative)),
+      check("mutation-absence", () => mutationAbsenceCheck(fetchImpl, mcpUrl, route.id)),
     );
     if (pagination) {
       checks.push(
-        executeCheck("pagination", route.id, () => paginationCheck(fetchImpl, mcpUrl, pagination)),
+        check("pagination", () => paginationCheck(fetchImpl, mcpUrl, pagination)),
       );
     }
     if (route.id === "techdata") {
       for (const [checkId, call] of Object.entries(TECHDATA_COLLECTION_CALLS)) {
-        checks.push(executeCheck(checkId, route.id, () =>
+        checks.push(check(checkId, () =>
           representativeCallCheck(fetchImpl, mcpUrl, call, 1)));
       }
     }
   } else {
     checks.push(
-      executeCheck("oauth-challenge", route.id, () => oauthChallengeCheck(fetchImpl, origin, path, route)),
-      executeCheck("oauth-resource", route.id, () => protectedResourceCheck(fetchImpl, origin, path, route, issuer)),
-      executeCheck("oauth-server", route.id, () => authorizationServerCheck(fetchImpl, origin, issuer)),
+      check("oauth-challenge", () => oauthChallengeCheck(fetchImpl, origin, path, route)),
+      check("oauth-resource", () => protectedResourceCheck(fetchImpl, origin, path, route, issuer)),
+      check("oauth-server", () => authorizationServerCheck(fetchImpl, origin, issuer)),
     );
     // Anime List serves public catalog tools at the native MCP endpoint even
     // when its branded connector requires OAuth. Exercise the actual backend.
     if (route.id === "anime-list" && route.kind === "native") {
-      checks.push(executeCheck("native-public-read", route.id, () =>
+      checks.push(check("native-public-read", () =>
         representativeCallCheck(fetchImpl, route.upstreamUrl, {
           name: "search_anime",
           arguments: { pagesize: 1, offset: 0 },
@@ -637,7 +641,7 @@ async function monitorRoute(
     const pagination = PERSONAL_PAGINATION_CALLS[route.id];
     if (personalAuthorization && pagination) {
       checks.push(
-        executeCheck("authenticated-pagination", route.id, () =>
+        check("authenticated-pagination", () =>
           paginationCheck(fetchImpl, mcpUrl, pagination, personalAuthorization)),
       );
     }

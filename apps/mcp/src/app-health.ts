@@ -4,7 +4,7 @@ import {
   type AppHealthClientOptions,
 } from "@saas-maker/app-health";
 
-import { HOSTED_ROUTES, hostedRoute, openAiChallengeSecret } from "./hosted.js";
+import { enabledFleetOwnerMcp, openAiChallengeSecret, requestHostedRoute } from "./hosted.js";
 import type { TechDataUsageEvent } from "./techdata-usage.js";
 import type { HostedWorkerEnv } from "./oauth.js";
 
@@ -65,7 +65,7 @@ function boundedDuration(ms: number): number {
   return Math.min(600_000, Math.max(0, Math.round(ms)));
 }
 
-export function appHealthRoute(request: Request): string | undefined {
+export function appHealthRoute(request: Request, fleetOwnerEnabled = false): string | undefined {
   const url = new URL(request.url);
   if (url.pathname === "/health") return "/health";
   if (url.pathname === AUTHORIZATION_SERVER_METADATA_PATH) {
@@ -75,12 +75,14 @@ export function appHealthRoute(request: Request): string | undefined {
     return OPENAI_CHALLENGE_PATH;
   }
 
-  const directRoute = hostedRoute(url.pathname, url.hostname);
+  const directRoute = requestHostedRoute(url, fleetOwnerEnabled);
   if (directRoute) return url.pathname;
 
   if (!url.pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PREFIX}/`)) return undefined;
   const hostedPath = url.pathname.slice(PROTECTED_RESOURCE_METADATA_PREFIX.length);
-  const protectedRoute = hostedRoute(hostedPath, url.hostname);
+  const protectedUrl = new URL(url);
+  protectedUrl.pathname = hostedPath;
+  const protectedRoute = requestHostedRoute(protectedUrl, fleetOwnerEnabled);
   if (protectedRoute?.audience !== "personal") return undefined;
   return `${PROTECTED_RESOURCE_METADATA_PREFIX}${hostedPath}`;
 }
@@ -118,10 +120,11 @@ export async function monitorAppHealthRequest(
   const cold = firstRequest ? 1 : 0;
   firstRequest = false;
   const stages: RequestStageTiming = {};
-  const route = appHealthRoute(request);
+  const fleetOwnerEnabled = Boolean(enabledFleetOwnerMcp(env));
+  const route = appHealthRoute(request, fleetOwnerEnabled);
   if (!route) return handle(stages);
   const url = new URL(request.url);
-  const mcpRoute = Object.hasOwn(HOSTED_ROUTES, url.pathname) ? hostedRoute(url.pathname, url.hostname) : undefined;
+  const mcpRoute = requestHostedRoute(url, fleetOwnerEnabled);
   const isMcp = Boolean(mcpRoute);
 
   const started = performance.now();

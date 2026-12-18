@@ -2,13 +2,17 @@ import { landingRows, publicCopy, handlePublicDocument, publicRobots, publicSite
 import { discoveryLinkHeader } from "./agent-surfaces/handler.mjs";
 import { renderStudioFooterHtml } from "@saas-maker/ui/footer-html";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { CallToolResultSchema, EmptyResultSchema, InitializeResultSchema, ListToolsResultSchema, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/sdk/types.js";
 
 import {
   HOSTED_ROUTES,
-  hostedRoute,
+  fleetOwnerHostRequestAllowed,
+  requestHostedRoute,
+  forwardsOAuthToken,
   routeForActivation,
   initialOAuthScope,
   oauthResource,
+  type FleetOwnerMcpBinding,
   type HostedRouteDefinition,
 } from "./hosted.js";
 import type { HostedWorkerEnv, OAuthGrantProps } from "./oauth.js";
@@ -26,6 +30,32 @@ const LOCAL_ORIGIN = /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/;
 
 class RequestTooLargeError extends Error {}
 class ResponseTooLargeError extends Error {}
+
+function fleetOwnerJsonMediaType(contentType: string | null): boolean {
+  return contentType !== null &&
+    /^[ \t]*application\/json(?:[ \t]*;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|"utf-8"))?[ \t]*$/iu.test(contentType);
+}
+
+function parseFleetOwnerJson(bytes: ArrayBuffer): { payload: unknown; exactNumericId: boolean; exactNumericErrorCode: boolean } {
+  const inexactIds = new WeakSet<object>();
+  const inexactCodes = new WeakSet<object>();
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const payload: unknown = JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source?: string }) {
+    // Check the original numeric token before JS rounding loses wire identity.
+    // MCP clients may use opaque string IDs, or canonical safe integer IDs.
+    if ((key === "id" || key === "code") && typeof value === "number" &&
+      (!Number.isSafeInteger(value) || context?.source !== String(value))) {
+      (key === "id" ? inexactIds : inexactCodes).add(this);
+    }
+    return value;
+  });
+  const error = payload && typeof payload === "object" ? (payload as Record<string, unknown>).error : null;
+  return {
+    payload,
+    exactNumericId: !payload || typeof payload !== "object" || !inexactIds.has(payload),
+    exactNumericErrorCode: !error || typeof error !== "object" || !inexactCodes.has(error),
+  };
+}
 
 interface HostedRequestAuthorization {
   grant: OAuthGrantProps;
@@ -95,9 +125,18 @@ function preflight(request: Request): Response {
   return new Response(null, { status: 204, headers });
 }
 
-async function boundedRequest(request: Request): Promise<Request> {
+function cancelReaderOnAbort(reader: ReadableStreamDefaultReader<Uint8Array>, signal?: AbortSignal): () => void {
+  const cancel = () => { void reader.cancel(signal?.reason).catch(() => undefined); };
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
+  return () => signal?.removeEventListener("abort", cancel);
+}
+
+async function boundedRequest(request: Request, signal?: AbortSignal): Promise<Request> {
+  signal?.throwIfAborted();
   const declared = Number(request.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_MCP_REQUEST_BYTES) {
+    void request.body?.cancel().catch(() => undefined);
     throw new RequestTooLargeError();
   }
   if (!request.body) return request;
@@ -105,15 +144,22 @@ async function boundedRequest(request: Request): Promise<Request> {
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > MAX_MCP_REQUEST_BYTES) {
-      await reader.cancel();
-      throw new RequestTooLargeError();
+  const detach = cancelReaderOnAbort(reader, signal);
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_MCP_REQUEST_BYTES) {
+        void reader.cancel().catch(() => undefined);
+        throw new RequestTooLargeError();
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    detach();
   }
 
   const body = new Uint8Array(total);
@@ -130,24 +176,36 @@ async function boundedRequest(request: Request): Promise<Request> {
   });
 }
 
-async function boundedResponse(response: Response): Promise<Response> {
+async function boundedResponse(response: Response, signal?: AbortSignal): Promise<Response> {
+  if (signal?.aborted) {
+    void response.body?.cancel(signal.reason).catch(() => undefined);
+    signal.throwIfAborted();
+  }
   const declared = Number(response.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > MAX_MCP_RESPONSE_BYTES) {
+    void response.body?.cancel().catch(() => undefined);
     throw new ResponseTooLargeError();
   }
   const reader = response.body?.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   if (reader) {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > MAX_MCP_RESPONSE_BYTES) {
-        await reader.cancel();
-        throw new ResponseTooLargeError();
+    const detach = cancelReaderOnAbort(reader, signal);
+    try {
+      for (;;) {
+        signal?.throwIfAborted();
+        const { done, value } = await reader.read();
+        signal?.throwIfAborted();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_MCP_RESPONSE_BYTES) {
+          void reader.cancel().catch(() => undefined);
+          throw new ResponseTooLargeError();
+        }
+        chunks.push(value);
       }
-      chunks.push(value);
+    } finally {
+      detach();
     }
   }
   const bytes = new Uint8Array(total);
@@ -203,7 +261,7 @@ function landingRowHtml(row: LandingRow, index: number): string {
         <span class="row-num" aria-hidden="true"><i class="dot ${row.status}"></i>${number}</span>
         <div class="row-name"><h3>${escapeHtml(row.name)}</h3><p>${escapeHtml(row.description)}</p></div>
         <div class="row-meta">
-          <code class="endpoint">${escapeHtml(row.endpoint)}</code>
+          <code class="endpoint">${escapeHtml(row.endpoint ?? "Withheld pending separate qualification")}</code>
           <span class="pills"><span class="badge ${row.audience}">${access}</span><span class="status ${row.status}">${statusLabel}</span></span>
         </div>
       </li>`;
@@ -225,6 +283,7 @@ function landingResponse(url: URL, browserTracker?: BrowserTracker): Response {
   const publicCards = publicRows.map((row) => landingRowHtml(row, ordered.indexOf(row))).join("\n");
   const personalCards = personalRows.map((row) => landingRowHtml(row, ordered.indexOf(row))).join("\n");
   const liveCount = rows.filter((row) => row.status === "live").length;
+  const livePublicCount = publicRows.filter((row) => row.status === "live" && row.endpoint).length;
   const diagramApps = rows
     .filter((row) => row.status === "live")
     .map((row) => `<li class="${row.audience}"><i class="dot live"></i>${escapeHtml(row.name)}</li>`)
@@ -434,7 +493,7 @@ studio-footer nav[aria-label="Footer"]>div{grid-column:1/-1}studio-footer nav[ar
           <a class="textlink" href="#how">How to connect one</a>
         </div>
         <ul class="tally" aria-label="Endpoint summary">
-          <li><b>${rows.length}</b> endpoints</li>
+          <li><b>${rows.length}</b> directory entries</li>
           <li><b>${liveCount}</b> live</li>
           <li><b>${publicRows.length}</b> public</li>
           <li><b>${personalRows.length}</b> owner sign-in</li>
@@ -490,18 +549,18 @@ studio-footer nav[aria-label="Footer"]>div{grid-column:1/-1}studio-footer nav[ar
       <div class="dir-head">
         <div>
           <p class="eyebrow">The directory</p>
-          <h2 id="directory-title">${rows.length} endpoints. <em>One</em> read-only boundary.</h2>
+          <h2 id="directory-title">${rows.length} directory entries. <em>One</em> read-only boundary.</h2>
         </div>
         <p>Every route is fixed in code: one product, one hostname, one approved read contract. <span class="amber">Prepared</span> routes exist in code but are not live yet.</p>
       </div>
       <div class="group">
-        <div class="group-head"><h3>Public · no account</h3><p>${publicRows.length} endpoints anyone can add</p></div>
+        <div class="group-head"><h3>Public · no account</h3><p>${livePublicCount} live endpoints anyone can add</p></div>
         <ul class="rows" id="connections">
 ${publicCards}
         </ul>
       </div>
       <div class="group">
-        <div class="group-head"><h3>Owner sign-in · personal connectors</h3><p>${personalRows.length} endpoints for the owner's own accounts</p></div>
+        <div class="group-head"><h3>Owner sign-in · personal connectors</h3><p>${personalRows.length} personal connection entries</p></div>
         <ul class="rows">
 ${personalCards}
         </ul>
@@ -568,6 +627,18 @@ function securitySchemes(route: HostedRouteDefinition, toolName?: string): reado
     : [{ type: "noauth" }];
 }
 
+function rewriteNativeJson(payload: unknown, response: Response, route: HostedRouteDefinition): Response {
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  if (route.authMode === "owner-federated") {
+    headers.set("Content-Type", "application/json");
+    const body = new TextEncoder().encode(JSON.stringify(payload));
+    if (body.byteLength > MAX_MCP_RESPONSE_BYTES) throw new ResponseTooLargeError();
+    return new Response(body, { status: response.status, headers });
+  }
+  return Response.json(payload, { status: response.status, headers });
+}
+
 async function advertiseSecuritySchemes(
   response: Response,
   route: HostedRouteDefinition,
@@ -595,9 +666,7 @@ async function advertiseSecuritySchemes(
     meta.securitySchemes = schemes;
     definition._meta = meta;
   }
-  const headers = new Headers(response.headers);
-  headers.delete("Content-Length");
-  return Response.json(payload, { status: response.status, headers });
+  return rewriteNativeJson(payload, response, route);
 }
 
 function exactResource(request: Request): string {
@@ -631,7 +700,7 @@ function oauthChallenge(request: Request, route: HostedRouteDefinition): Respons
 
 function validUpstreamToken(route: HostedRouteDefinition, value: string | undefined): boolean {
   if (!value) return false;
-  if (route.authMode === "federated") {
+  if (forwardsOAuthToken(route)) {
     return value.length <= MAX_FEDERATED_TOKEN_BYTES &&
       /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/u.test(value);
   }
@@ -663,20 +732,45 @@ async function handleAdapter(
   return advertiseSecuritySchemes(await transport.handleRequest(safeRequest), route);
 }
 
+interface FleetOwnerDeadlineContext {
+  signal: AbortSignal;
+  markDispatched(): void;
+}
+
 async function handleNative(
   request: Request,
   route: Extract<HostedRouteDefinition, { kind: "native" }>,
   fetchImpl: typeof fetch,
   token?: string,
   grant?: OAuthGrantProps,
+  fleetOwnerMcp?: FleetOwnerMcpBinding,
+  ownerContext?: FleetOwnerDeadlineContext,
 ): Promise<Response> {
-  const safeRequest = await boundedRequest(request);
+  const ownerDeadline = ownerContext?.signal;
+  const safeRequest = await boundedRequest(request, ownerDeadline);
   const body = await safeRequest.arrayBuffer();
-  let message: { id?: number | string; method?: string; params?: { name?: string; _meta?: Record<string, unknown> } };
+  ownerDeadline?.throwIfAborted();
+  const owner = route.authMode === "owner-federated";
+  let exactNumericId = true;
+  let message: { jsonrpc?: string; id?: number | string; method?: string; params?: { name?: string; _meta?: Record<string, unknown> } };
   try {
-    message = JSON.parse(new TextDecoder().decode(body)) as typeof message;
+    if (owner) {
+      const parsed = parseFleetOwnerJson(body);
+      message = parsed.payload as typeof message;
+      exactNumericId = parsed.exactNumericId;
+    } else {
+      message = JSON.parse(new TextDecoder().decode(body)) as typeof message;
+    }
   } catch {
     return jsonRpcError(400, -32700, "Invalid JSON-RPC payload.");
+  }
+  const ownerNotification = owner && message?.method === "notifications/initialized";
+  if (owner && (
+    !message || typeof message !== "object" || Array.isArray(message) || message.jsonrpc !== "2.0" ||
+    typeof message.method !== "string" || !exactNumericId ||
+    (ownerNotification ? message.id !== undefined : typeof message.id !== "string" && !Number.isSafeInteger(message.id))
+  )) {
+    return jsonRpcError(400, -32600, "Invalid JSON-RPC request.");
   }
   const allowlist = route.toolScopes ? new Set(Object.keys(route.toolScopes))
     : route.allowedTools ? new Set(route.allowedTools) : undefined;
@@ -737,18 +831,50 @@ async function handleNative(
     const value = request.headers.get(name);
     if (value && value.length <= 256) headers.set(name, value);
   }
-  const response = await fetchImpl(route.upstreamUrl, {
+  const upstreamInit: RequestInit = {
     method: "POST",
     headers,
     body,
     redirect: "manual",
-    signal: AbortSignal.timeout(NATIVE_TIMEOUT_MS),
-  });
+    signal: ownerDeadline ?? AbortSignal.timeout(NATIVE_TIMEOUT_MS),
+  };
+  // The Fleet owner endpoint has no public upstream. Even an authorized
+  // request must fail closed if its named service binding is unavailable.
+  let response: Response;
+  if (owner) {
+    if (!fleetOwnerMcp || !ownerContext) return productUnavailable();
+    const upstreamRequest = new Request(route.upstreamUrl, upstreamInit);
+    ownerContext.markDispatched();
+    response = await fleetOwnerMcp.handle(upstreamRequest);
+    if (!(response instanceof Response)) return productUnavailable();
+    if (ownerDeadline?.aborted) {
+      void response.body?.cancel(ownerDeadline.reason).catch(() => undefined);
+      ownerDeadline.throwIfAborted();
+    }
+    if (response.status !== 200 && response.status !== 202) {
+      void response.body?.cancel().catch(() => undefined);
+      return productUnavailable();
+    }
+    if (response.status !== (ownerNotification ? 202 : 200)) {
+      void response.body?.cancel().catch(() => undefined);
+      return jsonRpcError(502, -32603, "Upstream MCP response status is invalid.", undefined, message.id ?? null);
+    }
+  } else {
+    response = await fetchImpl(route.upstreamUrl, upstreamInit);
+  }
   if (response.status >= 300 && response.status < 400) {
-    await response.body?.cancel();
+    void response.body?.cancel().catch(() => undefined);
     return jsonRpcError(502, -32603, "Upstream MCP redirects are not allowed.");
   }
-  let bounded = await boundedResponse(response);
+  let bounded = await boundedResponse(response, ownerDeadline);
+  if (owner) {
+    const headers = new Headers();
+    for (const name of ["Content-Type", "Mcp-Protocol-Version"]) {
+      const value = bounded.headers.get(name);
+      if (value && value.length <= 256) headers.set(name, value);
+    }
+    bounded = new Response(bounded.body, { status: bounded.status, headers });
+  }
   if (allowlist && message.method === "notifications/initialized" && bounded.status === 202) {
     const acknowledgement = await bounded.arrayBuffer();
     if (message.id === undefined && acknowledgement.byteLength === 0) {
@@ -756,16 +882,61 @@ async function handleNative(
     }
     return jsonRpcError(502, -32603, "Upstream MCP notification acknowledgement is invalid.");
   }
-  const responseIsJson = bounded.headers.get("content-type")?.toLowerCase().includes("application/json") === true;
+  const contentType = bounded.headers.get("content-type");
+  const responseIsJson = owner
+    ? fleetOwnerJsonMediaType(contentType)
+    : contentType?.toLowerCase().includes("application/json") === true;
   if (allowlist && !responseIsJson) {
-    await bounded.body?.cancel();
+    void bounded.body?.cancel().catch(() => undefined);
     return jsonRpcError(502, -32603, "Upstream MCP response cannot be safely filtered.");
   }
   if (responseIsJson) {
-    const payload = await bounded.clone().json() as Record<string, unknown>;
+    let payload: Record<string, unknown>;
+    let exactNumericResponseId = true;
+    let exactNumericErrorCode = true;
+    if (owner) {
+      try {
+        const parsed = parseFleetOwnerJson(await bounded.arrayBuffer());
+        payload = parsed.payload as Record<string, unknown>;
+        exactNumericResponseId = parsed.exactNumericId;
+        exactNumericErrorCode = parsed.exactNumericErrorCode;
+      } catch {
+        return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+      }
+    } else {
+      payload = await bounded.clone().json() as Record<string, unknown>;
+    }
+    if (owner && (
+      !payload || typeof payload !== "object" || Array.isArray(payload) ||
+      payload.jsonrpc !== "2.0" || !exactNumericResponseId || payload.id !== message.id ||
+      Object.hasOwn(payload, "result") === Object.hasOwn(payload, "error")
+    )) {
+      return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+    }
     const result = payload.result && typeof payload.result === "object" && !Array.isArray(payload.result)
       ? payload.result as Record<string, unknown>
       : undefined;
+    if (owner) {
+      if (Object.hasOwn(payload, "error")) {
+        const error = payload.error as { code?: unknown; message?: unknown } | null;
+        if (!error || typeof error !== "object" || Array.isArray(error) ||
+          typeof error.code !== "number" || !Number.isSafeInteger(error.code) || !exactNumericErrorCode ||
+          typeof error.message !== "string") {
+          return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+        }
+        return jsonRpcError(200, error.code, "Fleet owner MCP request failed.", undefined, message.id ?? null);
+      }
+      const schema = message.method === "initialize" ? InitializeResultSchema
+        : message.method === "tools/list" ? ListToolsResultSchema
+        : message.method === "tools/call" ? CallToolResultSchema
+        : EmptyResultSchema;
+      if (!result || !schema.safeParse(result).success ||
+        (message.method === "tools/call" && !Array.isArray(result.content)) ||
+        (message.method === "initialize" && !SUPPORTED_PROTOCOL_VERSIONS.includes(String(result.protocolVersion)))) {
+        return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+      }
+      payload = { jsonrpc: "2.0", id: message.id, result };
+    }
     if (result && message.method === "initialize") {
       const serverInfo = result.serverInfo && typeof result.serverInfo === "object" && !Array.isArray(result.serverInfo)
         ? result.serverInfo as Record<string, unknown>
@@ -788,11 +959,46 @@ async function handleNative(
       }
       result.tools = visibleTools;
     }
-    const responseHeaders = new Headers(bounded.headers);
-    responseHeaders.delete("Content-Length");
-    bounded = Response.json(payload, { status: bounded.status, headers: responseHeaders });
+    bounded = rewriteNativeJson(payload, bounded, route);
   }
   return advertiseSecuritySchemes(bounded, route);
+}
+
+async function fleetOwnerDeadline(
+  incoming: AbortSignal,
+  operation: (context: FleetOwnerDeadlineContext) => Promise<Response>,
+): Promise<Response> {
+  const controller = new AbortController();
+  const signal = AbortSignal.any([incoming, controller.signal]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let interrupt: (() => void) | undefined;
+  let dispatched = false;
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      interrupt = () => reject(signal.reason);
+      if (signal.aborted) interrupt();
+      else signal.addEventListener("abort", interrupt, { once: true });
+      timer = setTimeout(() => controller.abort(new Error("Fleet owner MCP deadline exceeded.")), NATIVE_TIMEOUT_MS);
+    });
+    return await Promise.race([
+      operation({
+        signal,
+        markDispatched() {
+          signal.throwIfAborted();
+          dispatched = true;
+        },
+      }),
+      cancelled,
+    ]);
+  } catch (error) {
+    if (dispatched && !(error instanceof RequestTooLargeError) && !(error instanceof ResponseTooLargeError)) {
+      return productUnavailable();
+    }
+    throw error;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (interrupt) signal.removeEventListener("abort", interrupt);
+  }
 }
 
 export async function handleHostedRequest(
@@ -800,10 +1006,13 @@ export async function handleHostedRequest(
   fetchImpl: typeof fetch = fetch,
   authorization?: HostedRequestAuthorization,
   browserTracker?: BrowserTracker,
-  activation?: { writeProducts: readonly string[]; techdataFoodSource?: boolean },
+  activation?: { writeProducts: readonly string[]; techdataFoodSource?: boolean; fleetOwnerMcp?: FleetOwnerMcpBinding },
   onAdapterToolSuccess?: (toolName: string) => void,
 ): Promise<Response> {
   const url = new URL(request.url);
+  if (!fleetOwnerHostRequestAllowed(url, Boolean(activation?.fleetOwnerMcp))) {
+    return withProtocolHeaders(jsonRpcError(404, -32001, "Unknown MCP route."), request);
+  }
   const footerAsset = footerAssetResponse(request);
   if (footerAsset) return footerAsset;
   const publicDocument = await handlePublicDocument(request);
@@ -821,7 +1030,7 @@ export async function handleHostedRequest(
     return request.method === "HEAD" ? new Response(null, { headers: response.headers }) : response;
   }
 
-  const registered = hostedRoute(url.pathname, url.hostname);
+  const registered = requestHostedRoute(url, Boolean(activation?.fleetOwnerMcp));
   if (!registered) return withProtocolHeaders(jsonRpcError(404, -32001, "Unknown MCP route."), request);
   const route = routeForActivation(registered, activation?.writeProducts ?? []);
   if (request.headers.has("origin") && !allowedOrigin(request)) {
@@ -835,7 +1044,11 @@ export async function handleHostedRequest(
       route,
     );
   }
-  if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+  const contentType = request.headers.get("content-type");
+  const isJson = route.authMode === "owner-federated"
+    ? fleetOwnerJsonMediaType(contentType)
+    : contentType?.toLowerCase().startsWith("application/json") === true;
+  if (!isJson) {
     return withProtocolHeaders(
       jsonRpcError(415, -32000, "Content-Type must be application/json."),
       request,
@@ -862,9 +1075,15 @@ export async function handleHostedRequest(
 
   try {
     const token = route.audience === "personal" ? authorization!.upstreamToken! : undefined;
-    const response = route.kind === "native"
-      ? await handleNative(request, route, fetchImpl, token, authorization?.grant)
-      : await handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
+    let response: Response;
+    if (route.kind === "native" && route.authMode === "owner-federated") {
+      response = await fleetOwnerDeadline(request.signal, (context) =>
+        handleNative(request, route, fetchImpl, token, authorization?.grant, activation?.fleetOwnerMcp, context));
+    } else if (route.kind === "native") {
+      response = await handleNative(request, route, fetchImpl, token, authorization?.grant);
+    } else {
+      response = await handleAdapter(request, route, fetchImpl, token, onAdapterToolSuccess, activation?.techdataFoodSource);
+    }
     return withProtocolHeaders(response, request, route);
   } catch (error) {
     if (error instanceof RequestTooLargeError) {

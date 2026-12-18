@@ -89,7 +89,7 @@ resolve and are not registered in `wrangler.jsonc`.
 | Product | Planned MCP URL | ChatGPT auth | Upstream boundary |
 | --- | --- | --- | --- |
 | Anime List | `https://catalog-anime-mcp.significanthobbies.com/anime-list-public/mcp` | None | Prepared anonymous proxy exposing only six public catalog/discovery tools |
-| SaaS Maker | `https://mcp.sassmaker.com/saas-maker/mcp` | None | Privacy-checked public `/mcp-catalog.json` portfolio projection |
+| SaaS Maker | Withheld pending separate qualification | None | Privacy-checked public `/mcp-catalog.json` portfolio projection; existing first-party `https://sassmaker.com/mcp` remains available |
 | Drank | `https://domains-mcp.sassmaker.com/drank/mcp` | None | Live rating for one validated public hostname |
 | Setline | `https://setline-mcp.significanthobbies.com/setline/mcp` | Owner token | Owner-only Setline projection |
 | Personal Apps | `https://personal-apps-mcp.significanthobbies.com/personal-apps/mcp` | OAuth, `personal-apps.read` | Prepared native personal-platform proxy |
@@ -331,8 +331,10 @@ records, upstream failures, or credentials.
 pnpm eval:submission:public -- --output public-submission-evals.json
 ```
 
-With all eight anonymous listings active, this protocol suite proves 64 public
-server cases. It deliberately reports
+The default command evaluates 32 public server cases across four eligible
+live listings. Programmatic evaluation with prepared routes included covers
+48 cases across six eligible listings. Both exclude the withheld SaaS Maker
+gateway endpoint. The suite deliberately reports
 `private_authenticated_evaluations` and `chatgpt_model_behavior` as manual
 gates: OAuth plugins still require owner and non-owner browser sign-in, and each
 listing must be exercised in ChatGPT before submission.
@@ -358,9 +360,11 @@ listing must be exercised in ChatGPT before submission.
 4. Verify product-scoped OAuth discovery, consent, refresh/revocation, product
    account isolation, and anonymous production probes without retaining private
    bodies. Re-run the activation verifier against each branded private origin.
-5. Create one OpenAI Universal MCP draft per listing package. Private routes use
+5. Create one OpenAI Universal MCP draft per qualified listing package. Private routes use
    OAuth; public routes use no authentication. Put each portal-generated domain
-   token in only its matching `OPENAI_CHALLENGE_*` Worker secret.
+   token in only its matching `OPENAI_CHALLENGE_*` Worker secret. Skip records
+   marked `endpointWithheld`, including the prepared SaaS Maker gateway listing,
+   until a separate endpoint is authorized and qualified.
 6. Enable CodeVetter repositories in its own UI and register only those
    generated configs in Codex.
 

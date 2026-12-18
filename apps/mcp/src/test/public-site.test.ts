@@ -18,9 +18,16 @@ test("public directory Markdown shares every visible endpoint, audience and avai
   assert.ok(html.includes('name="ai-summary"'));
   for (const row of landingRows()) {
     assert.ok(markdown.includes(row.name), row.name);
-    assert.ok(markdown.includes(row.endpoint), row.endpoint);
-    assert.ok(html.includes(row.endpoint), row.endpoint);
+    const endpoint = row.endpoint ?? "Withheld pending separate qualification";
+    assert.ok(markdown.includes(endpoint), endpoint);
+    assert.ok(html.includes(endpoint), endpoint);
   }
+  assert.equal(landingRows().find(({ path }) => path === "/saas-maker/mcp")?.endpoint, null);
+  assert.doesNotMatch(markdown, /https:\/\/mcp\.sassmaker\.com\/saas-maker\/mcp/u);
+  assert.doesNotMatch(html, /https:\/\/mcp\.sassmaker\.com\/saas-maker\/mcp/u);
+  const livePublicCount = landingRows().filter((row) => row.audience === "public" && row.status === "live" && row.endpoint).length;
+  assert.ok(html.includes(`${livePublicCount} live endpoints anyone can add`));
+  assert.ok(markdown.includes(`${landingRows().length} directory entries`));
   for (const path of ["/api/md/", "/"]) {
     const rendered = await request(path, { headers: { Accept: "text/markdown", Cookie: "PRIVATE_FIXTURE", Authorization: "PRIVATE_FIXTURE" } });
     assert.equal(await rendered.text(), markdown);

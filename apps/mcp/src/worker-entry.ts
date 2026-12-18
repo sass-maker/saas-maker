@@ -1,6 +1,6 @@
 import { monitorAppHealthRequest, type RequestStageTiming } from "./app-health.js";
 import { FLEET_QA_HEADER, techDataEventForTool } from "./techdata-usage.js";
-import { hostedRoute, openAiChallengeSecret } from "./hosted.js";
+import { enabledFleetOwnerMcp, fleetOwnerHostRequestAllowed, forwardsOAuthToken, openAiChallengeSecret, requestHostedRoute } from "./hosted.js";
 import {
   authorizeOAuthRequest,
   handleOAuthMetadataRequest,
@@ -54,8 +54,20 @@ async function handleRequest(request: Request, env: HostedWorkerEnv, stages: Req
   if (metadata) return metadata;
 
   const url = new URL(request.url);
-  const route = hostedRoute(url.pathname, url.hostname);
+  const ownerBinding = enabledFleetOwnerMcp(env);
+  const route = requestHostedRoute(url, Boolean(ownerBinding));
+  const fleetOwnerMcp = ownerBinding ? {
+    async handle(upstreamRequest: Request): Promise<Response> {
+      const started = performance.now();
+      try {
+        return await ownerBinding.handle(upstreamRequest);
+      } finally {
+        stages.upstream_ms = (stages.upstream_ms ?? 0) + Math.max(0, performance.now() - started);
+      }
+    },
+  } : undefined;
   const activation = {
+    ...(fleetOwnerMcp ? { fleetOwnerMcp } : {}),
     techdataFoodSource: env.TECHDATA_FOOD_SOURCE === "techdata",
     writeProducts: env.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()).filter(Boolean) ?? [],
   };
@@ -95,7 +107,7 @@ async function handleRequest(request: Request, env: HostedWorkerEnv, stages: Req
 
   return handleHostedRequest(request, upstreamFetch, {
     grant: authorization.grant,
-    upstreamToken: route.authMode === "federated"
+    upstreamToken: forwardsOAuthToken(route)
       ? authorization.accessToken
       : productToken(env, route),
   }, undefined, activation);
@@ -107,6 +119,9 @@ export default {
     env: HostedWorkerEnv,
     ctx?: Pick<ExecutionContext, "waitUntil">,
   ): Promise<Response> {
+    if (!fleetOwnerHostRequestAllowed(new URL(request.url), Boolean(enabledFleetOwnerMcp(env)))) {
+      return new Response("Not Found", { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
     return monitorAppHealthRequest(request, env, ctx, (stages) => handleRequest(request, env, stages));
   },
 } satisfies ExportedHandler<HostedWorkerEnv>;
