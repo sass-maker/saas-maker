@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 
 import {
   HOSTED_ROUTES,
+  fleetOwnerHostRequestAllowed,
   requestHostedRoute,
   forwardsOAuthToken,
   routeForActivation,
@@ -720,11 +721,20 @@ async function handleNative(
   const safeRequest = await boundedRequest(request, ownerDeadline);
   const body = await safeRequest.arrayBuffer();
   ownerDeadline?.throwIfAborted();
-  let message: { id?: number | string; method?: string; params?: { name?: string; _meta?: Record<string, unknown> } };
+  let message: { jsonrpc?: string; id?: number | string; method?: string; params?: { name?: string; _meta?: Record<string, unknown> } };
   try {
     message = JSON.parse(new TextDecoder().decode(body)) as typeof message;
   } catch {
     return jsonRpcError(400, -32700, "Invalid JSON-RPC payload.");
+  }
+  const owner = route.authMode === "owner-federated";
+  const ownerNotification = owner && message?.method === "notifications/initialized";
+  if (owner && (
+    !message || typeof message !== "object" || Array.isArray(message) || message.jsonrpc !== "2.0" ||
+    typeof message.method !== "string" ||
+    (ownerNotification ? message.id !== undefined : typeof message.id !== "string" && !Number.isFinite(message.id))
+  )) {
+    return jsonRpcError(400, -32600, "Invalid JSON-RPC request.");
   }
   const allowlist = route.toolScopes ? new Set(Object.keys(route.toolScopes))
     : route.allowedTools ? new Set(route.allowedTools) : undefined;
@@ -795,7 +805,7 @@ async function handleNative(
   // The Fleet owner endpoint has no public upstream. Even an authorized
   // request must fail closed if its named service binding is unavailable.
   let response: Response;
-  if (route.authMode === "owner-federated") {
+  if (owner) {
     if (!fleetOwnerMcp || !ownerContext) return productUnavailable();
     const upstreamRequest = new Request(route.upstreamUrl, upstreamInit);
     ownerContext.markDispatched();
@@ -809,6 +819,10 @@ async function handleNative(
       void response.body?.cancel().catch(() => undefined);
       return productUnavailable();
     }
+    if (response.status !== (ownerNotification ? 202 : 200)) {
+      void response.body?.cancel().catch(() => undefined);
+      return jsonRpcError(502, -32603, "Upstream MCP response status is invalid.", undefined, message.id ?? null);
+    }
   } else {
     response = await fetchImpl(route.upstreamUrl, upstreamInit);
   }
@@ -817,7 +831,7 @@ async function handleNative(
     return jsonRpcError(502, -32603, "Upstream MCP redirects are not allowed.");
   }
   let bounded = await boundedResponse(response, ownerDeadline);
-  if (route.authMode === "owner-federated") {
+  if (owner) {
     const headers = new Headers();
     for (const name of ["Content-Type", "Mcp-Protocol-Version"]) {
       const value = bounded.headers.get(name);
@@ -838,10 +852,34 @@ async function handleNative(
     return jsonRpcError(502, -32603, "Upstream MCP response cannot be safely filtered.");
   }
   if (responseIsJson) {
-    const payload = await bounded.clone().json() as Record<string, unknown>;
+    let payload = await bounded.clone().json().catch((error: unknown) => {
+      if (!owner) throw error;
+      return null;
+    }) as Record<string, unknown>;
+    if (owner && (
+      !payload || typeof payload !== "object" || Array.isArray(payload) ||
+      payload.jsonrpc !== "2.0" || payload.id !== message.id ||
+      Object.hasOwn(payload, "result") === Object.hasOwn(payload, "error")
+    )) {
+      return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+    }
     const result = payload.result && typeof payload.result === "object" && !Array.isArray(payload.result)
       ? payload.result as Record<string, unknown>
       : undefined;
+    if (owner) {
+      if (Object.hasOwn(payload, "error")) {
+        const error = payload.error as { code?: unknown; message?: unknown } | null;
+        if (!error || typeof error !== "object" || Array.isArray(error) ||
+          typeof error.code !== "number" || !Number.isSafeInteger(error.code) || typeof error.message !== "string") {
+          return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+        }
+        return jsonRpcError(200, error.code, "Fleet owner MCP request failed.", undefined, message.id ?? null);
+      }
+      if (!result || (message.method === "tools/list" && !Array.isArray(result.tools))) {
+        return jsonRpcError(502, -32603, "Upstream MCP response is invalid.", undefined, message.id ?? null);
+      }
+      payload = { jsonrpc: "2.0", id: message.id, result };
+    }
     if (result && message.method === "initialize") {
       const serverInfo = result.serverInfo && typeof result.serverInfo === "object" && !Array.isArray(result.serverInfo)
         ? result.serverInfo as Record<string, unknown>
@@ -915,6 +953,9 @@ export async function handleHostedRequest(
   onAdapterToolSuccess?: (toolName: string) => void,
 ): Promise<Response> {
   const url = new URL(request.url);
+  if (!fleetOwnerHostRequestAllowed(url, Boolean(activation?.fleetOwnerMcp))) {
+    return withProtocolHeaders(jsonRpcError(404, -32001, "Unknown MCP route."), request);
+  }
   const footerAsset = footerAssetResponse(request);
   if (footerAsset) return footerAsset;
   const publicDocument = await handlePublicDocument(request);

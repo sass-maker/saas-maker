@@ -8,6 +8,7 @@ import {
 
 import {
   enabledFleetOwnerMcp,
+  fleetOwnerHostRequestAllowed,
   requestHostedRoute,
   routeForActivation,
   oauthResource,
@@ -394,9 +395,14 @@ export async function handleOAuthMetadataRequest(
   env: Pick<HostedWorkerEnv, "AUTH0_ISSUER"> & FleetOwnerMcpEnv & { MCP_ENABLED_WRITE_PRODUCTS?: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<Response | undefined> {
-  const pathname = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const pathname = url.pathname;
   if (pathname !== AUTHORIZATION_SERVER_METADATA_PATH && !pathname.startsWith(`${PROTECTED_RESOURCE_METADATA_PREFIX}/`)) {
     return undefined;
+  }
+  const fleetOwnerEnabled = Boolean(enabledFleetOwnerMcp(env));
+  if (!fleetOwnerHostRequestAllowed(url, fleetOwnerEnabled)) {
+    return Response.json({ error: "not_found" }, { status: 404, headers: noStoreHeaders() });
   }
   if (request.method !== "GET") {
     return Response.json(
@@ -416,8 +422,7 @@ export async function handleOAuthMetadataRequest(
   if (pathname === AUTHORIZATION_SERVER_METADATA_PATH) {
     return proxyAuthorizationServerMetadata(issuer, fetchImpl);
   }
-  const fleetOwnerEnabled = Boolean(enabledFleetOwnerMcp(env));
-  const route = protectedMetadataRoute(new URL(request.url), fleetOwnerEnabled);
+  const route = protectedMetadataRoute(url, fleetOwnerEnabled);
   if (!route) return Response.json({ error: "not_found" }, { status: 404, headers: noStoreHeaders() });
   return protectedResourceMetadata(request, route, issuer, env.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()) ?? [], fleetOwnerEnabled);
 }

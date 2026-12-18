@@ -441,7 +441,64 @@ test("Fleet owner MCP stays private until explicitly enabled with a bound servic
     assert.equal(bindingCalls, 5);
     assert.equal(jwksCalls, 1);
     const publicLanding = await worker.fetch(new Request("https://mcp.sassmaker.com/"), active);
+    assert.equal(publicLanding.status, 404);
     assert.doesNotMatch(await publicLanding.text(), /fleet-owner\/mcp|owner-only-summary/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("Fleet owner custom domain exposes only the gated canonical MCP and exact OAuth metadata", async () => {
+  const origin = "https://mcp.sassmaker.com";
+  const publicRoute = "/saas-maker/mcp";
+  const authorizationMetadata = "/.well-known/oauth-authorization-server";
+  const protectedMetadata = "/.well-known/oauth-protected-resource/fleet-owner/mcp";
+  let bindingCalls = 0;
+  let metadataCalls = 0;
+  const binding = { async handle() { bindingCalls++; return Response.json({}); } };
+  const base = {
+    ...env, MCP_ENABLED_WRITE_PRODUCTS: "", SETLINE_MCP_TOKEN: "",
+    OPENAI_CHALLENGE_SAAS_MAKER: "synthetic-prepared-challenge",
+  };
+  const active = {
+    ...base, MCP_ENABLED_FLEET_OWNER_READ: "1", FLEET_OWNER_MCP: binding,
+  } as HostedWorkerEnv;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    assert.equal(input instanceof Request ? input.url : String(input), `${issuer}.well-known/oauth-authorization-server`);
+    metadataCalls++;
+    return Response.json(authorizationServerMetadata());
+  }) as typeof fetch;
+  try {
+    const deniedPaths = [
+      "/", "/health", "/robots.txt", "/sitemap.xml", "/og-image.png",
+      "/.well-known/openai-apps-challenge", publicRoute, "/calorie/mcp", "/anchor/mcp", "/techdata/mcp",
+      "/.well-known/oauth-protected-resource/calorie/mcp",
+      "/.well-known/oauth-protected-resource/saas-maker/mcp",
+      "/fleet-owner/mcp/", "/fleet-owner/mcp?access=write",
+      `${protectedMetadata}?scope=calorie.read`, `${authorizationMetadata}?test=1`,
+    ];
+    for (const config of [base, active]) {
+      for (const path of deniedPaths) {
+        for (const method of ["GET", "POST", "OPTIONS"]) {
+          const result = await worker.fetch(new Request(`${origin}${path}`, { method }), config as HostedWorkerEnv);
+          assert.equal(result.status, 404, `${method} ${path}`);
+          assert.equal(result.headers.get("cache-control"), "no-store");
+          assert.doesNotMatch(await result.text(), /synthetic-prepared-challenge/u);
+        }
+      }
+    }
+    assert.equal(requestHostedRoute(new URL(`${origin}${publicRoute}`), true), undefined);
+    assert.equal(requestHostedRoute(new URL(`https://mcp.example${publicRoute}`), true)?.id, "saas-maker");
+    assert.equal((await handleHostedRequest(new Request(`${origin}${publicRoute}`))).status, 404);
+    assert.equal((await handleOAuthMetadataRequest(new Request(`${origin}${authorizationMetadata}`), base))?.status, 404);
+    assert.equal((await worker.fetch(new Request(`${origin}${authorizationMetadata}`), base as HostedWorkerEnv)).status, 404);
+    assert.equal(metadataCalls, 0);
+    const metadataResponse = await worker.fetch(new Request(`${origin}${authorizationMetadata}`), active);
+    assert.equal(metadataResponse.status, 200);
+    assert.equal((await metadataResponse.json() as { issuer: string }).issuer, issuer);
+    assert.equal(metadataCalls, 1);
+    assert.equal(bindingCalls, 0);
   } finally {
     globalThis.fetch = originalFetch;
   }
@@ -701,6 +758,74 @@ test("Fleet owner response transformations obey the final byte cap and binding r
   assert.equal(rejectedBinding.headers.get("Retry-After"), "300");
   assert.doesNotMatch(await rejectedBinding.text(), /private-binding-detail/u);
   assert.equal(bindingCalls, 2);
+});
+
+test("Fleet owner accepts only matching JSON-RPC responses and empty initialization acknowledgements", async () => {
+  const authorization = {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  };
+  const list = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+  const notification = { jsonrpc: "2.0", method: "notifications/initialized" };
+  const valid = { jsonrpc: "2.0", id: 1, result: { tools: [] } };
+  const privateDetail = "private-upstream-detail";
+  const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+  let bindingCalls = 0;
+  const invoke = (message: unknown, response: Response) => handleHostedRequest(
+    new Request(FLEET_OWNER_MCP_RESOURCE, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(message),
+    }),
+    noPublicFetch, authorization, undefined, {
+      writeProducts: [],
+      fleetOwnerMcp: {
+        async handle() {
+          bindingCalls++;
+          return response;
+        },
+      },
+    },
+  );
+  for (const request of [null, [], { method: "tools/list", id: 1 }, { ...list, id: null },
+    { ...list, id: undefined }, { ...notification, id: 1 }]) {
+    assert.equal((await invoke(request, Response.json(valid))).status, 400);
+  }
+  assert.equal(bindingCalls, 0);
+  for (const [message, response] of [
+    [list, Response.json({ error: privateDetail })],
+    [list, Response.json(null)],
+    [list, Response.json({ ...valid, jsonrpc: "1.0" })],
+    [list, Response.json({ ...valid, id: 2 })],
+    [list, Response.json({ ...valid, id: "1" })],
+    [list, Response.json({ ...valid, result: { tools: { exposed: privateDetail } } })],
+    [list, Response.json({ ...valid, result: [] })],
+    [list, Response.json({ ...valid, error: { code: -32603, message: privateDetail } })],
+    [list, Response.json({ jsonrpc: "2.0", id: 1, error: { code: "bad", message: privateDetail } })],
+    [list, new Response(privateDetail, { headers: { "Content-Type": "application/json" } })],
+    [list, Response.json(valid, { status: 202 })],
+    [notification, Response.json(valid)],
+    [notification, new Response(privateDetail, { status: 202 })],
+  ] as const) {
+    const result = await invoke(message, response);
+    assert.equal(result.status, 502);
+    assert.doesNotMatch(await result.text(), /private-upstream-detail/u);
+  }
+  const errorResponse = await invoke(list, Response.json({
+    jsonrpc: "2.0", id: 1, error: { code: -32602, message: privateDetail, data: privateDetail },
+  }));
+  assert.equal(errorResponse.status, 200);
+  assert.deepEqual(await errorResponse.json(), {
+    jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Fleet owner MCP request failed." },
+  });
+  const successful = await invoke(list, Response.json({ ...valid, private: privateDetail }));
+  assert.equal(successful.status, 200);
+  assert.deepEqual(await successful.json(), valid);
+  const accepted = await invoke(notification, new Response(null, { status: 202 }));
+  assert.equal(accepted.status, 202);
+  assert.equal(await accepted.text(), "");
 });
 
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {

@@ -1,6 +1,6 @@
 import { monitorAppHealthRequest, type RequestStageTiming } from "./app-health.js";
 import { FLEET_QA_HEADER, techDataEventForTool } from "./techdata-usage.js";
-import { enabledFleetOwnerMcp, forwardsOAuthToken, openAiChallengeSecret, requestHostedRoute } from "./hosted.js";
+import { enabledFleetOwnerMcp, fleetOwnerHostRequestAllowed, forwardsOAuthToken, openAiChallengeSecret, requestHostedRoute } from "./hosted.js";
 import {
   authorizeOAuthRequest,
   handleOAuthMetadataRequest,
@@ -119,6 +119,9 @@ export default {
     env: HostedWorkerEnv,
     ctx?: Pick<ExecutionContext, "waitUntil">,
   ): Promise<Response> {
+    if (!fleetOwnerHostRequestAllowed(new URL(request.url), Boolean(enabledFleetOwnerMcp(env)))) {
+      return new Response("Not Found", { status: 404, headers: { "Cache-Control": "no-store" } });
+    }
     return monitorAppHealthRequest(request, env, ctx, (stages) => handleRequest(request, env, stages));
   },
 } satisfies ExportedHandler<HostedWorkerEnv>;

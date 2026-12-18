@@ -52,6 +52,11 @@ export type HostedRouteDefinition =
 // roster until an explicit private binding and runtime enablement exist.
 export const FLEET_OWNER_MCP_RESOURCE = "https://mcp.sassmaker.com/fleet-owner/mcp";
 export const FLEET_OWNER_MCP_SCOPE = "fleet-owner.read";
+const FLEET_OWNER_MCP_URL = new URL(FLEET_OWNER_MCP_RESOURCE);
+const FLEET_OWNER_METADATA_URLS = [
+  new URL("/.well-known/oauth-authorization-server", FLEET_OWNER_MCP_URL).href,
+  new URL(`/.well-known/oauth-protected-resource${FLEET_OWNER_MCP_URL.pathname}`, FLEET_OWNER_MCP_URL).href,
+];
 
 export interface FleetOwnerMcpBinding {
   handle(request: Request): Promise<Response>;
@@ -89,8 +94,19 @@ export function enabledFleetOwnerMcp(env: FleetOwnerMcpEnv): FleetOwnerMcpBindin
     : undefined;
 }
 
+// This previously unprovisioned custom domain hosts the private owner
+// connection only. Keep the prepared SaaS Maker route and unrelated public
+// documents unavailable there when the custom domain is attached.
+export function fleetOwnerHostRequestAllowed(url: URL, fleetOwnerEnabled: boolean): boolean {
+  if (url.hostname !== FLEET_OWNER_MCP_URL.hostname) return true;
+  return fleetOwnerEnabled && (
+    url.href === FLEET_OWNER_MCP_RESOURCE || FLEET_OWNER_METADATA_URLS.includes(url.href)
+  );
+}
+
 export function requestHostedRoute(url: URL, fleetOwnerEnabled = false): HostedRouteDefinition | undefined {
   if (fleetOwnerEnabled && url.href === FLEET_OWNER_MCP_RESOURCE) return FLEET_OWNER_MCP_ROUTE;
+  if (url.hostname === FLEET_OWNER_MCP_URL.hostname) return undefined;
   return hostedRoute(url.pathname, url.hostname);
 }
 
