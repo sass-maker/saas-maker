@@ -598,6 +598,17 @@ function securitySchemes(route: HostedRouteDefinition, toolName?: string): reado
     : [{ type: "noauth" }];
 }
 
+function rewriteNativeJson(payload: unknown, response: Response, route: HostedRouteDefinition): Response {
+  const headers = new Headers(response.headers);
+  headers.delete("Content-Length");
+  if (route.authMode === "owner-federated") {
+    const body = new TextEncoder().encode(JSON.stringify(payload));
+    if (body.byteLength > MAX_MCP_RESPONSE_BYTES) throw new ResponseTooLargeError();
+    return new Response(body, { status: response.status, headers });
+  }
+  return Response.json(payload, { status: response.status, headers });
+}
+
 async function advertiseSecuritySchemes(
   response: Response,
   route: HostedRouteDefinition,
@@ -625,9 +636,7 @@ async function advertiseSecuritySchemes(
     meta.securitySchemes = schemes;
     definition._meta = meta;
   }
-  const headers = new Headers(response.headers);
-  headers.delete("Content-Length");
-  return Response.json(payload, { status: response.status, headers });
+  return rewriteNativeJson(payload, response, route);
 }
 
 function exactResource(request: Request): string {
@@ -783,7 +792,13 @@ async function handleNative(
   if (route.authMode === "owner-federated") {
     if (!fleetOwnerMcp) return productUnavailable();
     ownerDeadline?.throwIfAborted();
-    response = await fleetOwnerMcp.handle(new Request(route.upstreamUrl, upstreamInit));
+    try {
+      response = await fleetOwnerMcp.handle(new Request(route.upstreamUrl, upstreamInit));
+    } catch {
+      ownerDeadline?.throwIfAborted();
+      return productUnavailable();
+    }
+    if (!(response instanceof Response)) return productUnavailable();
     if (ownerDeadline?.aborted) {
       void response.body?.cancel(ownerDeadline.reason).catch(() => undefined);
       ownerDeadline.throwIfAborted();
@@ -847,9 +862,7 @@ async function handleNative(
       }
       result.tools = visibleTools;
     }
-    const responseHeaders = new Headers(bounded.headers);
-    responseHeaders.delete("Content-Length");
-    bounded = Response.json(payload, { status: bounded.status, headers: responseHeaders });
+    bounded = rewriteNativeJson(payload, bounded, route);
   }
   return advertiseSecuritySchemes(bounded, route);
 }

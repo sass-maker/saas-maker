@@ -604,6 +604,48 @@ test("streamed overflow and private-service failure preserve their status if can
   }
 });
 
+test("Fleet owner response transformations obey the final byte cap and binding rejection retains retry guidance", async () => {
+  const authorization = {
+    grant: {
+      subject: ownerId, product: "fleet-owner", resource: FLEET_OWNER_MCP_RESOURCE, scope: FLEET_OWNER_MCP_SCOPE,
+    },
+    upstreamToken: "header.payload.signature",
+  };
+  const request = () => new Request(FLEET_OWNER_MCP_RESOURCE, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  const payload = {
+    jsonrpc: "2.0", id: 1, result: {
+      tools: [{ name: "list_project_readiness", description: "", inputSchema: { type: "object" } }],
+    },
+  };
+  payload.result.tools[0]!.description = "x".repeat(999_999 - new TextEncoder().encode(JSON.stringify(payload)).byteLength);
+  const body = JSON.stringify(payload);
+  assert.equal(new TextEncoder().encode(body).byteLength, 999_999);
+  let bindingCalls = 0;
+  const activation = {
+    writeProducts: [],
+    fleetOwnerMcp: {
+      async handle() {
+        bindingCalls++;
+        if (bindingCalls === 2) throw new Error("private-binding-detail");
+        return new Response(body, { headers: { "Content-Type": "application/json" } });
+      },
+    },
+  };
+  const noPublicFetch: typeof fetch = async () => { assert.fail("Unexpected public fetch"); };
+  const expanded = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+  assert.equal(expanded.status, 502);
+  assert.match(await expanded.text(), /exceeded the size limit/u);
+  const rejectedBinding = await handleHostedRequest(request(), noPublicFetch, authorization, undefined, activation);
+  assert.equal(rejectedBinding.status, 503);
+  assert.equal(rejectedBinding.headers.get("Retry-After"), "300");
+  assert.doesNotMatch(await rejectedBinding.text(), /private-binding-detail/u);
+  assert.equal(bindingCalls, 2);
+});
+
 test("authorization-server proxy fails closed unless Auth0 advertises MCP compatibility", async () => {
   let requested = "";
   let requestedRedirect: RequestRedirect | undefined;
