@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,20 +35,20 @@ if (tool === 'git') {
   const calls = readFileSync(process.env.MCP_DEPLOY_CAPTURE, 'utf8').trim().split('\\n').map(JSON.parse);
   const count = calls.filter(call => call.tool === 'git' && call.args.join(' ') === key).length;
   if (key === 'branch --show-current') process.stdout.write(scenario === 'branch' ? 'feature' : scenario.startsWith('detached') ? '' : 'main');
-  else if (key === 'status --porcelain') process.stdout.write(scenario === 'dirty' ? ' M unrelated-root-file' : '');
-  else if (key === 'rev-parse --abbrev-ref --symbolic-full-name @{u}') process.stdout.write(scenario === 'wrong-upstream' ? 'origin/feature' : 'origin/main');
-  else if (key === 'rev-list --left-right --count origin/main...HEAD') process.stdout.write(scenario === 'unsynced' ? '1 0' : '0 0');
+  else if (key === 'status --porcelain --untracked-files=all') process.stdout.write(scenario === 'dirty' ? ' M unrelated-root-file' : '');
+  else if (key === 'rev-parse --symbolic-full-name @{u}') process.stdout.write(scenario === 'wrong-upstream' ? 'refs/remotes/origin/feature' : 'refs/remotes/origin/main');
+  else if (key === 'rev-list --left-right --count refs/remotes/origin/main...HEAD') process.stdout.write(scenario === 'unsynced' ? '1 0' : '0 0');
   else if (key === 'rev-parse --path-format=absolute --git-dir --git-common-dir') process.stdout.write(scenario === 'detached-primary' ? '/repo/.git\\n/repo/.git' : '/repo/.git/worktrees/linked\\n/repo/.git');
   else if (key === 'rev-parse HEAD') process.stdout.write(scenario === 'source-changed' && count > 1 ? 'b'.repeat(40) : '${sha}');
-  else if (key === 'rev-parse origin/main') process.stdout.write(scenario === 'detached-stale' || (scenario === 'detached-stale-after-ci' && count > 1) ? 'b'.repeat(40) : '${sha}');
-  else if (key === 'remote get-url origin') process.stdout.write('https://github.com/sass-maker/saas-maker.git');
-  else if (key !== 'fetch --quiet origin') process.exit(90);
+  else if (key === 'rev-parse refs/remotes/origin/main') process.stdout.write(scenario === 'detached-stale' || (scenario === 'detached-stale-after-ci' && count > 1) ? 'b'.repeat(40) : '${sha}');
+  else if (key === 'remote get-url origin') process.stdout.write(scenario === 'detached-matching-fork' ? 'https://github.com/fork/saas-maker.git' : 'https://github.com/sass-maker/saas-maker.git');
+  else if (key !== 'fetch --quiet origin +refs/heads/main:refs/remotes/origin/main') process.exit(90);
 } else if (tool === 'gh') {
   if (args[0] === 'auth') process.exit(scenario === 'unauthenticated' ? 1 : 0);
   if (args[0] === 'api') {
-    if (args[1] !== 'repos/sass-maker/saas-maker/actions/runs/12345678901') process.exit(92);
+    const repo = scenario === 'detached-matching-fork' ? 'fork/saas-maker' : 'sass-maker/saas-maker';
+    if (args[1] !== 'repos/' + repo + '/actions/runs/12345678901') process.exit(92);
     if (scenario === 'exact-missing') process.exit(1);
-    const repo = 'sass-maker/saas-maker';
     process.stdout.write(JSON.stringify({
       id: scenario === 'exact-wrong-id' ? 12345678902 : 12345678901,
       repository: {full_name: scenario === 'exact-wrong-repo' ? 'another/saas-maker' : repo},
@@ -169,11 +169,15 @@ test('deploy can verify a successful exact main MCP workflow run directly', asyn
 test('only a clean detached linked worktree at refreshed origin/main can use the exact-main receipt', async (t) => {
   const result = await attempt(t, 'detached-linked', exactRunArgs);
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.calls.some(call => call.tool === 'git' && call.args.join(' ') === 'rev-parse origin/main'));
-  for (const scenario of ['detached-primary', 'detached-stale', 'branch']) {
+  assert.ok(result.calls.some(call => call.tool === 'git' && call.args.join(' ') === 'rev-parse refs/remotes/origin/main'));
+  for (const scenario of ['detached-primary', 'detached-stale', 'branch','detached-matching-fork']) {
     const blocked = await attempt(t, scenario, exactRunArgs);
     assert.equal(blocked.status, 1, scenario);
     assert.equal(blocked.calls.some(call => call.tool === 'pnpm'), false);
+    if (scenario === 'detached-matching-fork') {
+      assert.match(blocked.stderr, /canonical Sass Maker GitHub repository/u);
+      assert.equal(blocked.calls.some(call => call.tool === 'gh'), false);
+    }
   }
   const missingReceipt = await attempt(t, 'detached-linked');
   assert.equal(missingReceipt.status, 1);
@@ -186,6 +190,73 @@ test('source or linked origin/main drift during provider qualification prevents 
     assert.equal(result.status, 1, scenario);
     assert.equal(result.calls.some(call => call.args[2] === 'deploy'), false);
   }
+});
+
+test('real Git restricted fetch and suppressed untracked status cannot bypass the guard', async t => {
+  const scratch = await mkdtemp(join(tmpdir(), 'mcp-deploy-real-git-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const local = join(scratch, 'author');
+  const remote = join(scratch, 'remote.git');
+  const clone = join(scratch, 'clone');
+  const linked = join(scratch, 'linked');
+  const bin = join(scratch, 'bin');
+  const gitEnv = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_COUNT: '0' };
+  const git = (cwd, ...args) => {
+    const result = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', ...args], { cwd, env: gitEnv, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git(scratch, 'init', '--bare', '--initial-branch=main', remote);
+  git(scratch, 'init', '--initial-branch=main', local);
+  await mkdir(join(local, 'apps/mcp/scripts'), { recursive: true });
+  await copyFile(deploy, join(local, 'apps/mcp/scripts/deploy.mjs'));
+  git(local, 'add', '.');
+  git(local, 'commit', '-m', 'fixture');
+  git(local, 'remote', 'add', 'origin', remote);
+  git(local, 'push', 'origin', 'main', 'main:other');
+  git(scratch, 'clone', '--no-local', remote, clone);
+  const old = git(clone, 'rev-parse', 'HEAD');
+  git(clone, 'worktree', 'add', '--detach', linked, old);
+  git(clone, 'config', 'remote.origin.fetch', '+refs/heads/other:refs/remotes/origin/other');
+  await writeFile(join(local, 'new-main.txt'), 'advance');
+  git(local, 'add', '.');
+  git(local, 'commit', '-m', 'advance main');
+  git(local, 'push', 'origin', 'main');
+  const current = git(local, 'rev-parse', 'HEAD');
+  git(clone, 'fetch', 'origin');
+  assert.equal(git(clone, 'rev-parse', 'refs/remotes/origin/main'), old, 'default restricted fetch leaves the old tracking ref');
+  const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+  assert.ok(realGit);
+  await mkdir(bin);
+  await writeFile(join(bin, 'git'), `#!${process.execPath}
+const args = process.argv.slice(2);
+if (args.join(' ') === 'remote get-url origin') {
+  process.stdout.write('https://github.com/sass-maker/saas-maker.git');
+} else {
+  process.exit(require('node:child_process').spawnSync(process.env.MCP_TEST_REAL_GIT, args, {stdio:'inherit'}).status ?? 1);
+}
+`, { mode: 0o755 });
+  for (const name of ['gh', 'pnpm']) {
+    await writeFile(join(bin, name), `#!${process.execPath}\nconsole.error('UNEXPECTED_PROVIDER_COMMAND');process.exit(99);`, { mode: 0o755 });
+  }
+  const verify = (checkout, ...args) => spawnSync(process.execPath, [join(checkout, 'apps/mcp/scripts/deploy.mjs'), ...args], {
+    cwd: checkout, encoding: 'utf8', env: { ...gitEnv, PATH: `${bin}${delimiter}${process.env.PATH}`, MCP_TEST_REAL_GIT: realGit },
+  });
+  const stale = verify(linked, ...exactRunArgs, '--fleet-owner-read', 'enable');
+  assert.equal(stale.status, 1, stale.stderr);
+  assert.match(stale.stderr, /exact refreshed origin\/main/u);
+  assert.doesNotMatch(stale.stderr, /UNEXPECTED_PROVIDER_COMMAND/u);
+  assert.equal(git(clone, 'rev-parse', 'refs/remotes/origin/main'), current, 'the guarded explicit fetch updates the tracking ref');
+
+  git(clone, 'config', 'status.showUntrackedFiles', 'no');
+  await mkdir(join(clone, 'apps/mcp/src'), { recursive: true });
+  await writeFile(join(clone, 'apps/mcp/src/hosted.js'), '// untracked fixture source\n');
+  assert.equal(git(clone, 'status', '--porcelain'), '');
+  assert.match(git(clone, 'status', '--porcelain', '--untracked-files=all'), /hosted\.js/u);
+  const dirty = verify(clone, ...exactRunArgs, '--fleet-owner-read', 'enable');
+  assert.equal(dirty.status, 1, dirty.stderr);
+  assert.match(dirty.stderr, /working tree is dirty/u);
+  assert.doesNotMatch(dirty.stderr, /UNEXPECTED_PROVIDER_COMMAND/u);
 });
 
 for (const scenario of [

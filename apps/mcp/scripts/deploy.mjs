@@ -21,15 +21,12 @@ function fail(message) {
   process.exit(1);
 }
 
-function githubSlug() {
+const releaseRepository = 'sass-maker/saas-maker';
+
+function verifyReleaseOrigin() {
   const url = run('git', ['remote', 'get-url', 'origin']);
-  if (url.startsWith('git@github.com:')) {
-    return url.slice('git@github.com:'.length).replace(/\.git$/, '');
-  }
-  if (url.startsWith('https://github.com/')) {
-    return url.slice('https://github.com/'.length).replace(/\.git$/, '');
-  }
-  fail(`origin remote is not a GitHub URL: ${url}`);
+  const slug = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+)$/u.exec(url)?.[1].replace(/\.git$/, '').toLowerCase();
+  if (slug !== releaseRepository) fail('origin must identify the canonical Sass Maker GitHub repository');
 }
 
 function verifyGitState(exactRunId) {
@@ -37,24 +34,24 @@ function verifyGitState(exactRunId) {
   if (branch !== 'main' && (branch || !exactRunId)) {
     fail(`current branch is ${branch || 'DETACHED'}, expected main or an exact linked main checkout with --ci-run-id`);
   }
-  if (run('git', ['status', '--porcelain'])) fail('working tree is dirty');
+  if (run('git', ['status', '--porcelain', '--untracked-files=all'])) fail('working tree is dirty');
 
-  run('git', ['fetch', '--quiet', 'origin']);
+  verifyReleaseOrigin();
+  run('git', ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
   if (!branch) {
     const [gitDir, commonDir] = run('git', ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).split('\n');
     if (!gitDir || !commonDir || gitDir === commonDir ||
-        run('git', ['rev-parse', 'HEAD']) !== run('git', ['rev-parse', 'origin/main'])) {
+        run('git', ['rev-parse', 'HEAD']) !== run('git', ['rev-parse', 'refs/remotes/origin/main'])) {
       fail('detached checkout is not a linked worktree at the exact refreshed origin/main');
     }
     return;
   }
   const upstream = run('git', [
     'rev-parse',
-    '--abbrev-ref',
     '--symbolic-full-name',
     '@{u}',
   ]);
-  if (upstream !== 'origin/main') fail('main must track origin/main');
+  if (upstream !== 'refs/remotes/origin/main') fail('main must track origin/main');
   const [behind, ahead] = run('git', [
     'rev-list',
     '--left-right',
@@ -62,7 +59,7 @@ function verifyGitState(exactRunId) {
     `${upstream}...HEAD`,
   ]).split(/\s+/).map(Number);
   if (behind !== 0 || ahead !== 0) {
-    fail(`branch is not synced with ${upstream}: ahead ${ahead}, behind ${behind}`);
+    fail(`branch is not synced with origin/main: ahead ${ahead}, behind ${behind}`);
   }
 }
 
@@ -225,9 +222,8 @@ try {
 }
 
 const sha = run('git', ['rev-parse', 'HEAD']);
-const slug = githubSlug();
-if (runId) verifyExactRun(slug, sha, runId);
-else verifyCi(slug, sha);
+if (runId) verifyExactRun(releaseRepository, sha, runId);
+else verifyCi(releaseRepository, sha);
 const active = activeGatewayState();
 const source = foodSource ?? active.foodSource;
 const config = baseConfig();
