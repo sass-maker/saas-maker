@@ -334,7 +334,8 @@ async function initializeCheck(
   const payload = await json(response, "initialize");
   const result = asRecord(payload.result, "initialize_result_invalid");
   const serverInfo = asRecord(result.serverInfo, "initialize_server_invalid");
-  if (result.protocolVersion !== PROTOCOL_VERSION || typeof serverInfo.name !== "string") {
+  if (result.protocolVersion !== PROTOCOL_VERSION || typeof serverInfo.name !== "string" ||
+      !serverInfo.name.length || serverInfo.name.length > 120) {
     throw new MonitorError("initialize_contract_invalid");
   }
   if (expectedServerName && serverInfo.name !== expectedServerName) {
@@ -719,7 +720,13 @@ async function directRpcResult(response: Response, id: number): Promise<Record<s
   if (response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
     const body = await boundedText(response);
     // Stateless Streamable HTTP returns one SSE message for the request.
-    const frames = body.replace(/\r\n/g, "\n").split("\n\n")
+    const fragments = body.replace(/\r\n?/g, "\n").split("\n\n");
+    // EventSource dispatches only after a blank line. An unterminated data
+    // event at EOF is discarded, even if its JSON-RPC body is valid.
+    if (fragments.pop()?.split("\n").some(line => line.startsWith("data:"))) {
+      throw new MonitorError("direct_rpc_sse_invalid");
+    }
+    const frames = fragments
       .map((frame) => frame.split("\n").filter((line) => line.startsWith("data:"))
         .map((line) => line.slice(5).trimStart()).join("\n"))
       .filter(Boolean);
@@ -747,7 +754,8 @@ async function directInitializeCheck(
   const server = asRecord(result.serverInfo, "initialize_server_invalid");
   const capabilities = asRecord(result.capabilities, "initialize_contract_invalid");
   asRecord(capabilities.tools, "initialize_contract_invalid");
-  if (result.protocolVersion !== protocolVersion || server.name !== serverName) {
+  if (result.protocolVersion !== protocolVersion || server.name !== serverName ||
+      typeof server.version !== "string" || !server.version.length) {
     throw new MonitorError("initialize_contract_invalid");
   }
   return { httpStatus: response.status, protocolVersion, serverName };
@@ -789,7 +797,9 @@ async function highSignalDirectRead(fetchImpl: typeof fetch): Promise<MonitorEvi
     arguments: { samples: 0 },
   });
   const result = await directRpcResult(response, 3);
-  if (!CallToolResultSchema.safeParse(result).success) throw new MonitorError("direct_rpc_result_invalid");
+  if (!Array.isArray(result.content) || !CallToolResultSchema.safeParse(result).success) {
+    throw new MonitorError("direct_rpc_result_invalid");
+  }
   if (result.isError === true) throw new MonitorError("tool_call_failed");
   const content = asRecord(result.structuredContent, "tool_call_content_invalid");
   const data = asRecord(content.data, "tool_call_content_invalid");
@@ -797,7 +807,16 @@ async function highSignalDirectRead(fetchImpl: typeof fetch): Promise<MonitorEvi
       !Array.isArray(data.sources) || !data.sources.length) {
     throw new MonitorError("tool_call_contract_invalid");
   }
-  return { httpStatus: response.status, toolName: "get_source_coverage", sourceCount: data.sources.length };
+  const sourceIds = data.sources.map(value => {
+    const source = asRecord(value, "tool_call_contract_invalid");
+    if (typeof source.id !== "string" || !source.id.length || source.id.length > 120 ||
+        typeof source.runStatus !== "string" || !["success_with_data", "success_empty", "failed", "parked", "manual", "on_demand", "unknown"].includes(source.runStatus)) {
+      throw new MonitorError("tool_call_contract_invalid");
+    }
+    return source.id;
+  });
+  if (new Set(sourceIds).size !== sourceIds.length) throw new MonitorError("tool_call_contract_invalid");
+  return { httpStatus: response.status, toolName: "get_source_coverage", sourceCount: sourceIds.length };
 }
 
 // Require an unambiguous Bearer challenge. Parse complete auth parameters so

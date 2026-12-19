@@ -675,7 +675,7 @@ const directProductionFetch: typeof fetch = async (input, init) => {
   } : {
     content: [{ type: "text", text: "Coverage available" }],
     structuredContent: { schemaVersion: "2", tool: "get_source_coverage",
-      data: { sources: [{ detail: "must-not-publish" }] } },
+      data: { sources: [{ id: "hackernews", runStatus: "success_with_data", detail: "must-not-publish" }] } },
   };
   if (message.method === "initialize") assert.equal(message.params.protocolVersion, negotiated);
   if (highSignal && message.method === "tools/call") {
@@ -777,5 +777,30 @@ test("direct native MCP schemas reject partial catalogs and invalid tool results
     ["high-signal-native", "direct-representative-read", "direct_rpc_result_invalid"],
     ["high-signal-native", "direct-tools-read", "tool_catalog_parity_invalid"],
     ["rolepatch", "direct-tools-catalog", "direct_rpc_result_invalid"],
+  ]);
+});
+
+test("direct native stream checks discard an unterminated event and reject invalid coverage records", async () => {
+  const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    if (req.url !== "https://api.highsignal.app/mcp") return directProductionFetch(req);
+    const message = await req.clone().json() as { id: number; method: string };
+    if (message.method === "initialize") {
+      return new Response('event: message\ndata: ' + JSON.stringify({ jsonrpc: "2.0", id: message.id,
+        result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "high-signal", version: "1" } } }),
+        { headers: { "content-type": "text/event-stream" } });
+    }
+    if (message.method === "tools/call") {
+      return responseJson({ jsonrpc: "2.0", id: message.id, result: {
+        content: [{ type: "text", text: "bad data" }],
+        structuredContent: { schemaVersion: "2", tool: "get_source_coverage", data: { sources: [null] } },
+      } });
+    }
+    return directProductionFetch(req);
+  } });
+  assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id, errorCode }) =>
+    [plugin, id, errorCode]), [
+    ["high-signal-native", "direct-initialize", "direct_rpc_sse_invalid"],
+    ["high-signal-native", "direct-representative-read", "tool_call_contract_invalid"],
   ]);
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPublication, publishMonitor } from "./publish-monitor.mjs";
+import { buildPublication, parseMonitorReceipt, publishMonitor } from "./publish-monitor.mjs";
 
 const env = {
   GITHUB_RUN_ID: "123456",
@@ -83,4 +83,21 @@ test("only the exact successful receiver acknowledgement qualifies publication",
   assert.deepEqual(await publishMonitor(receipt, { env, fetchImpl: async () =>
     ++calls === 1 ? Response.json({ value: "synthetic.jwt.assertion" }) : Response.json({ accepted: true, state: "unchanged" }),
   }), receipt.summary);
+});
+
+test("discarded diagnostic evidence cannot consume the publication budget", async () => {
+  const large = { ...receipt, checks: receipt.checks.map(check => ({
+    ...check, evidence: { serverDetail: "x".repeat(70_000) },
+  })) };
+  const parsed = parseMonitorReceipt(Buffer.from(JSON.stringify(large)));
+  let requests = 0;
+  await publishMonitor(parsed, { env, fetchImpl: async (_input, init) => {
+    if (++requests === 1) return Response.json({ value: "synthetic.jwt.assertion" });
+    const publication = JSON.parse(init.body);
+    assert.deepEqual(publication.checks, buildPublication(receipt, env).checks);
+    assert.ok(Buffer.byteLength(init.body) < 64 * 1024);
+    return Response.json({ accepted: true, state: "accepted" });
+  } });
+  assert.equal(requests, 2);
+  assert.throws(() => parseMonitorReceipt(Buffer.alloc(1024 * 1024 + 1)), /too large/);
 });

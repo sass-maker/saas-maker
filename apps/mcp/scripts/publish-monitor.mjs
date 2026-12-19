@@ -4,12 +4,20 @@ import { pathToFileURL } from "node:url";
 const endpoint = "https://app-health-fleet.sassmaker.com/_internal/fleet-collectors/mcp-health/observations";
 const audience = endpoint + "#POST";
 const batchLimit = 64 * 1024;
+// The public diagnostic artifact includes discarded protocol evidence. Keep
+// its input ceiling independent of the much smaller redacted wire payload.
+const rawReceiptLimit = 1024 * 1024;
 const identifier = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const reason = /^[a-z][a-z0-9_]{0,79}$/;
 const runId = /^[1-9][0-9]{0,19}$/;
 const attempt = /^[1-9][0-9]{0,5}$/;
 const revision = /^[a-f0-9]{40}$/;
 const record = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+export function parseMonitorReceipt(content) {
+  if (!Buffer.isBuffer(content) || content.byteLength > rawReceiptLimit) throw new Error("Monitor receipt is too large");
+  return JSON.parse(content);
+}
 
 export function buildPublication(receipt, env) {
   if (!record(receipt) || receipt.schemaVersion !== 1 ||
@@ -105,8 +113,7 @@ export async function publishMonitor(receipt, { env = process.env, fetchImpl = f
 async function main() {
   if (process.argv.length !== 3) throw new Error("Monitor receipt path required");
   const content = await readFile(process.argv[2]);
-  if (content.byteLength > batchLimit) throw new Error("Monitor receipt is too large");
-  const summary = await publishMonitor(JSON.parse(content));
+  const summary = await publishMonitor(parseMonitorReceipt(content));
   console.log("Published MCP monitor check counts:", summary);
 }
 
