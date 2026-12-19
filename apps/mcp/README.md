@@ -285,11 +285,19 @@ discovery, tool catalog, a one-result read, and pagination at
 item counts, scopes, resource identifiers, and timestamps. It never retains
 bearers or source record bodies.
 
+The daily suite also checks the existing Anchor, App Health owner and core,
+RolePatch, Fleet Mail, and High Signal native endpoints independently of the
+branded gateway routes. Private checks exercise anonymous access denial and
+OAuth discovery where supported. The Fleet owner route is an expected active
+production connection, so losing it records failed boundary checks. RolePatch additionally negotiates its supported
+protocol and lists its catalog; this does not exercise owner data or writes.
+High Signal's public native MCP additionally exercises its read-only catalog
+and a bounded coverage read, with sample records disabled.
+
 Manual authenticated acceptance can pass short-lived bearer headers through
 `runProductionMonitor({ personalAuthorizations })`. When supplied,
 Calorie and Anime List each receive the same three-page pagination check; the
-headers and source records are never copied into the receipt. The manual
-workflow remains credential-free.
+headers and source records are never copied into the receipt. The monitor never requires owner credentials.
 
 The three-page pagination probe needs at least three full pages of live data.
 When a public dataset is genuinely smaller than that, the check records
@@ -300,7 +308,14 @@ unstable total, invalid continuation state, overlapping pages, or a page that
 ignores the `limit` argument all still fail.
 
 GitHub Actions runs the same suite daily at 03:17 UTC and on manual dispatch.
-The redacted receipt is retained for 30 days even when a check fails:
+The redacted receipt is retained for 30 days even when a check fails.
+When the repository variable `FLEET_MCP_HEALTH_PUBLICATION` is enabled, the
+same workflow submits only check identities, statuses, safe codes, summary,
+source revision and run identity to App Health's production collector. The
+publication-only job uses a method-and-path-bound GitHub OIDC assertion and the restricted
+`fleet-production-mcp-health` environment. Publication requires an explicit
+receiver acknowledgement, and retains check failures. The workflow has no
+long-lived publication credentials.
 
 ```bash
 pnpm monitor:production -- --output production-monitor-receipt.json

@@ -21,6 +21,8 @@ jobs:
         working-directory: apps/mcp
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
           version: 10.33.2
@@ -38,3 +40,26 @@ jobs:
           path: apps/mcp/production-monitor-receipt.json
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    needs: monitor
+    if: ${{ always() && !cancelled() && github.repository == 'sass-maker/saas-maker' && github.ref == 'refs/heads/main' && vars.FLEET_MCP_HEALTH_PUBLICATION == 'enabled' && (needs.monitor.result == 'success' || needs.monitor.result == 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: fleet-production-mcp-health
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-monitor-receipt
+          path: ${{ runner.temp }}
+      - name: Publish redacted MCP observations to App Health
+        run: node apps/mcp/scripts/publish-monitor.mjs "$RUNNER_TEMP/production-monitor-receipt.json"

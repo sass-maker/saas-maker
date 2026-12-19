@@ -14,7 +14,7 @@ function outputPath(argv: string[]): string | undefined {
 
 try {
   const path = outputPath(process.argv.slice(2));
-  const receipt = await runProductionMonitor({ writeProducts: configuredWriteProducts() });
+  const receipt = await runProductionMonitor({ writeProducts: configuredWriteProducts(), includeDirect: true });
   const serialized = `${JSON.stringify(receipt, null, 2)}\n`;
   if (path) await writeFile(path, serialized, { encoding: "utf8", mode: 0o600 });
   process.stdout.write(serialized);
