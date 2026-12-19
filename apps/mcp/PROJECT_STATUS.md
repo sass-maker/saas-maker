@@ -1,5 +1,17 @@
 # SaaS Maker MCP Connections
 
+## Anchor private iCloud MCP read stage (2026-12-19)
+
+The shared private iCloud companion framework provisions Anchor with its own
+Worker, encrypted Apple session store and native SwiftData CloudKit projection.
+This source activates Anchor's private iCloud read and account-pairing tools.
+The companion must pass production health and unauthorized-call checks before
+the gateway is released. Reconnect the existing MCP with the same Google
+identity and confirm the Apple Account used by Anchor. A private-zone read
+qualifies the connection. Native tag mutations remain gated by the separately
+consented `anchor.icloud.write` scope, the companion write setting and the
+`anchor-icloud` gateway flag. See [the framework setup](private-icloud/README.md).
+
 ## Calorie iCloud MCP (2026-12-19)
 
 The Calorie Worker is live at tag 94f5d20ec4e629a7117d5d2517839742cd7f2dba with migration 0009 applied and the production CloudKit API secret binding. The gateway read stage is live at tag 0724d54d7dc3c96489a4dd91c66b00de889fec35. A real connected ChatGPT read reached the private iCloud endpoint and correctly returned reconnect_required before Apple pairing. The existing ChatGPT plugin refreshed its tool catalog. Auth0 defines both delegated scopes and its third-party user grant permits both.
