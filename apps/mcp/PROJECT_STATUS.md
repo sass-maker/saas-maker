@@ -2,19 +2,9 @@
 
 ## Calorie iCloud MCP (2026-12-19)
 
-Prepared the existing branded Calorie connection for direct private iCloud
-account access with delegated `calorie.read` / `calorie.write` scopes and
-product-side Apple account pairing. The disabled route retains its four legacy
-read tools. After the companion Calorie Worker and CloudKit API authorization qualify,
-`calorie-icloud-read` switches the existing connection to the read-only
-iCloud endpoint for signed-in qualification. Then activate `calorie` through
-the existing write-products binding and refresh the connected client. The listing reflects the read stage, and the monitor and activation verifier use the expected
-checked-in configuration, including its recorded write-products list. The
-read-stage release branch stays unmerged until the companion Worker is live
-and the CloudKit token and D1 migration are verified. Record that evidence
-before the gateway merge. Removing both Calorie activation values, restoring
-the legacy Calorie listing, and redeploying restores the legacy reads. A read-only account can use the
-Calorie browser disconnect page linked by the connection-status tool.
+The Calorie Worker is live at tag 94f5d20ec4e629a7117d5d2517839742cd7f2dba with migration 0009 applied and the production CloudKit API secret binding. The gateway read stage is live at tag 0724d54d7dc3c96489a4dd91c66b00de889fec35. A real connected ChatGPT read reached the private iCloud endpoint and correctly returned reconnect_required before Apple pairing. The existing ChatGPT plugin refreshed its tool catalog. Auth0 defines both delegated scopes and its third-party user grant permits both.
+
+This activation enables the 14-tool catalog when deployed. The owner completed Google and Apple pairing after the Worker redirect fix. A live private-journal or private Sync-zone readiness read must precede deployment. If the private database has no Sync zone yet, the first confirmed record creation initializes the same zone as Calorie on iPhone. Users must reconnect and grant calorie.write before any journal mutations can run. Native records that have yet to sync remain device-local until the next iCloud sync. The read stage remains available by removing the calorie activation value and restoring its read-stage listing. Removing both Calorie activation values and restoring the legacy listing restores the four legacy reads. The connection status includes a browser account-verification and revocation link.
 
 ## Anchor account MCP activation (2026-11-08)
 
