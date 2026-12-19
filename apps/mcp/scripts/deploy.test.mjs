@@ -211,7 +211,7 @@ test('explicit CI and Food source checks both run before switching', async (t) =
   for (const args of [[...exactRunArgs, '--food-source', 'techdata'], ['--food-source', 'techdata', ...exactRunArgs]]) {
     const ok = await attempt(t, 'exact-success', args);
     assert.equal(ok.status, 0, ok.stderr);
-    assert.deepEqual(ok.calls.at(-3).args, ['run', 'verify:food-source', 'candidate']);
+    assert.deepEqual(ok.calls.filter(call => call.tool === 'pnpm').at(-3).args, ['run', 'verify:food-source', 'candidate']);
     assert.equal(ok.calls.at(-1).args.at(-1), 'TECHDATA_FOOD_SOURCE:techdata');
     const blocked = await attempt(t, 'exact-fork', args);
     assert.equal(blocked.status, 1);
