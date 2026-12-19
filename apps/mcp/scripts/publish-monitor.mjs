@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { redactLocalQualification } from "./local-qualification.mjs";
 
 const endpoint = "https://app-health-fleet.sassmaker.com/_internal/fleet-collectors/mcp-health/observations";
 const audience = endpoint + "#POST";
@@ -55,7 +56,7 @@ export function buildPublication(receipt, env) {
       receipt.ok !== (summary.failed === 0)) {
     throw new Error("Inconsistent monitor summary");
   }
-  return {
+  const publication = {
     schemaVersion: 1,
     checkedAt: receipt.checkedAt,
     checks,
@@ -64,6 +65,10 @@ export function buildPublication(receipt, env) {
     runAttempt: Number(env.GITHUB_RUN_ATTEMPT),
     sourceRevision: env.GITHUB_SHA,
   };
+  if (env.FLEET_MCP_LOCAL_QUALIFICATION === "enabled" && receipt.localQualification !== undefined) {
+    publication.localQualification = redactLocalQualification(receipt.localQualification);
+  }
+  return publication;
 }
 
 export async function publishMonitor(receipt, { env = process.env, fetchImpl = fetch } = {}) {
