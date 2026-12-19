@@ -1,21 +1,24 @@
 # SaaS Maker MCP Connections
 
-## Anchor private iCloud MCP write qualification (2026-12-19)
+## Anchor private iCloud MCP write qualification (2026-12-20)
 
-The shared private iCloud companion framework provisions Anchor with its own
+The shared private iCloud companion framework connects Anchor through its own
 Worker, encrypted Apple session store and native SwiftData CloudKit projection.
-This source activates Anchor's private iCloud read and account-pairing tools.
-The companion must pass production health and unauthorized-call checks before
-the gateway is released. Reconnect the existing MCP with the same Google
-identity and confirm the Apple Account used by Anchor. A private-zone read
-qualifies the connection. Native tag mutations remain gated by the separately
-consented `anchor.icloud.write` scope, the companion write setting and the
-`anchor-icloud` gateway flag. This source enables the write scope at the gateway
-and the account-restricted qualification mode at the companion. Only the
-configured test subject can discover or invoke candidate writes, still requiring
-explicit delegated consent. Release the companion first and confirm its read and
-native write qualification before moving beyond this restricted mode. See
-[the framework setup](private-icloud/README.md).
+Production qualification verified private reads across all six supported record
+types against the native Mac store. An authorized ChatGPT saved-tag creation
+imported into the Mac with the same native UUID; a rename in the native Anchor
+UI exported to iCloud and returned the updated version through the MCP.
+ChatGPT archive, restore and final archive each advanced the CloudKit version;
+the native Mac store confirmed the final archived state of the same UUID.
+
+This source enables general saved-tag mutations at the companion after
+qualification. Every mutation still requires the
+separately consented `anchor.icloud.write` scope, product-specific runtime
+activation, explicit operation confirmation and a verified Apple session for
+the same OAuth subject. Only saved-tag create, rename, recolor, archive and
+restore are enabled as native data writes. Native timer and planner mutations
+remain separate. The operator can restore account-restricted qualification by
+redeploying the preceding companion version. See [the framework setup](private-icloud/README.md).
 
 ## Calorie iCloud MCP (2026-12-19)
 

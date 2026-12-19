@@ -166,9 +166,9 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   const legacy = await sign("anchor.read anchor.write");
   const full = await sign("anchor.read anchor.icloud.write");
   const worker = createPrivateICloudWorker(product, anchorTools);
-  const rpc = (method: string, name?: string, token?: string) => worker.fetch(new Request(product.origin + "/mcp", {
+  const rpc = (method: string, name?: string, token?: string, args = name === "disconnect_icloud" ? { confirm: true } : {}) => worker.fetch(new Request(product.origin + "/mcp", {
     method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: name === "disconnect_icloud" ? { confirm: true } : {} } }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: args } }),
   }), workerEnv);
   assert.equal((await rpc("tools/list")).status, 401);
   const readTools = await (await rpc("tools/list", undefined, full)).text();
@@ -186,6 +186,12 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /"connected":false/u);
   workerEnv.ICLOUD_WRITES_ENABLED = "1";
   assert.match(await (await rpc("tools/list", undefined, legacy)).text(), /anchor_create_tag/u);
+  assert.match(await (await rpc("tools/list", undefined, otherFull)).text(), /anchor_create_tag/u);
+  const otherLegacy = await sign("anchor.read anchor.write", otherSubject);
+  const tag = { id: tagId, name: "Fixture", confirm: true };
+  assert.match(await (await rpc("tools/call", "anchor_create_tag", otherLegacy, tag)).text(), /insufficient_scope/u);
+  assert.match(await (await rpc("tools/call", "anchor_create_tag", otherFull, { ...tag, confirm: false })).text(), /invalid_input/u);
+  assert.match(await (await rpc("tools/call", "anchor_create_tag", otherFull, tag)).text(), /reconnect_required/u);
   assert.match(await (await rpc("tools/call", "disconnect_icloud", legacy)).text(), /insufficient_scope/u);
   assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /"connected":false/u);
 
