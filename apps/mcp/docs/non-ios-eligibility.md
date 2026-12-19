@@ -9,7 +9,7 @@ appropriate for the intended audience. Marketing pages alone do not qualify.
 
 | Product | Audience | Data source | Decision |
 |---|---|---|---|
-| Calorie | Personal | Federated private iCloud with `calorie.read` | Apple-account paired journal reads; writes require separate activation and consent. Medical advice and dosage guidance are excluded. |
+| Calorie | Personal | Federated private iCloud with `calorie.read` and `calorie.write` | Apple-account paired journal reads and individually confirmed writes with separate consent. Medical advice and dosage guidance are excluded. |
 | My Anime List | Personal | Native MCP with `anime-list.read` | Hosted and user-scoped for watchlists |
 | Anime List | Public | Anonymous native catalog MCP | Prepared with six catalog/discovery tools; no personal data |
 | Starboard | Public | Anonymous public catalog APIs | Hosted; private repositories and owner state excluded |
