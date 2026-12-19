@@ -33,6 +33,11 @@ jobs:
           cache-dependency-path: apps/mcp/pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm monitor:production -- --output production-monitor-receipt.json
+      - name: Collect local MCP CI qualification
+        if: ${{ always() && !cancelled() && vars.FLEET_MCP_LOCAL_QUALIFICATION == 'enabled' }}
+        env:
+          FLEET_MCP_LOCAL_QUALIFICATION: ${{ vars.FLEET_MCP_LOCAL_QUALIFICATION }}
+        run: node scripts/collect-local-qualification.mjs production-monitor-receipt.json
       - if: ${{ always() }}
         uses: actions/upload-artifact@v4
         with:
@@ -62,4 +67,6 @@ jobs:
           name: production-monitor-receipt
           path: ${{ runner.temp }}
       - name: Publish redacted MCP observations to App Health
+        env:
+          FLEET_MCP_LOCAL_QUALIFICATION: ${{ vars.FLEET_MCP_LOCAL_QUALIFICATION }}
         run: node apps/mcp/scripts/publish-monitor.mjs "$RUNNER_TEMP/production-monitor-receipt.json"
