@@ -86,9 +86,12 @@ def verify(binary):
             process.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
             process.stdin.flush()
             tools = request("tools/list", {})["tools"]
-            assert len(tools) == 8 and all(tool["annotations"]["readOnlyHint"] for tool in tools)
+            assert len(tools) == 11 and all(tool["annotations"]["readOnlyHint"] for tool in tools)
             capabilities = call("daddy_capabilities")
             assert capabilities["readOnly"] and len(capabilities["engines"]) == 4
+            assert not capabilities["browserHistory"] and not capabilities["deviceUsage"]
+            for name in ("activity_overview", "browser_history", "device_usage"):
+                call(name, expected_error=True)
             snapshot = call("performance_snapshot")
             assert snapshot["processes"] and all("pid" not in row and "name" not in row for row in snapshot["processes"])
             token = snapshot["processes"][0]["processToken"]
