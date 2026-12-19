@@ -66,6 +66,7 @@ const productionFetch: typeof fetch = async (input, init) => {
       jsonrpc: "2.0",
       id: message.id,
       result: {
+        content: [{ type: "text", text: "test result" }],
         structuredContent: {
           schemaVersion: "1",
           ok: true,
@@ -108,6 +109,7 @@ const productionFetch: typeof fetch = async (input, init) => {
       result: {
         tools: (route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])]).map((name) => ({
           name,
+          inputSchema: { type: "object" },
           annotations: { readOnlyHint: true, destructiveHint: false },
           securitySchemes: [{ type: "noauth" }],
         })),
@@ -145,6 +147,7 @@ const productionFetch: typeof fetch = async (input, init) => {
     jsonrpc: "2.0",
     id: message.id,
     result: {
+      content: [{ type: "text", text: "test result" }],
       structuredContent: {
         schemaVersion: "1",
         ok: true,
@@ -245,6 +248,7 @@ test("production monitor requires exact public tool-catalog parity", async () =>
           id: message.id,
           result: {
             tools: [{
+              inputSchema: { type: "object" },
               name: "search_repositories",
               annotations: { readOnlyHint: true, destructiveHint: false },
               securitySchemes: [{ type: "noauth" }],
@@ -286,6 +290,7 @@ function smallDatasetFetch(total: number): typeof fetch {
           jsonrpc: "2.0",
           id: message.id,
           result: {
+            content: [{ type: "text", text: "test result" }],
             structuredContent: {
               schemaVersion: "1",
               ok: true,
@@ -328,7 +333,9 @@ function oddFoodDatasetFetch(total: number): typeof fetch {
         return responseJson({
           jsonrpc: "2.0",
           id: message.id,
-          result: { structuredContent: {
+          result: {
+            content: [{ type: "text", text: "test result" }],
+            structuredContent: {
             schemaVersion: "1", ok: true, tool: "search_food_products", items, total,
             nextOffset, hasMore: nextOffset !== null, truncated: nextOffset !== null,
           } },
@@ -361,7 +368,9 @@ test("TechData collection checks fail independently on an empty upstream result"
         return responseJson({
           jsonrpc: "2.0",
           id: message.id,
-          result: { structuredContent: {
+          result: {
+            content: [{ type: "text", text: "test result" }],
+            structuredContent: {
             schemaVersion: "1", ok: true, tool: "search_podcast_episodes", items: [], total: 0,
           } },
         });
@@ -458,6 +467,7 @@ test("a large dataset that ignores the limit argument still fails", async () => 
           jsonrpc: "2.0",
           id: message.id,
           result: {
+            content: [{ type: "text", text: "test result" }],
             structuredContent: {
               schemaVersion: "1",
               ok: true,
@@ -502,6 +512,7 @@ test("production monitor rejects pagination totals that change between pages", a
           jsonrpc: "2.0",
           id: message.id,
           result: {
+            content: [{ type: "text", text: "test result" }],
             structuredContent: {
               schemaVersion: "1",
               ok: true,
@@ -622,6 +633,19 @@ const directOAuthFixtures = [
     scopes: ["resume", "profile:read", "profile:write", "answers:sensitive", "applications:read", "applications:write",
       "materials:read", "materials:write", "resume:generate", "offline_access"], challengeScopes: ["resume", "offline_access"] },
 ];
+const rolePatchDirectTools = [
+  "rolepatch_resume_profiles", "rolepatch_resolve_job", "rolepatch_tailor_resume",
+  "rolepatch_render_resume_pdf", "rolepatch_check_keywords", "rolepatch_applications_list",
+  "rolepatch_applications_get", "rolepatch_applications_create", "rolepatch_applications_update",
+  "rolepatch_applications_delete", "rolepatch_applications_bulk_upsert", "rolepatch_application_events_list",
+  "rolepatch_application_events_add", "rolepatch_materials_list", "rolepatch_materials_get",
+  "rolepatch_materials_upsert", "rolepatch_materials_delete", "rolepatch_profiles_list",
+  "rolepatch_profiles_get", "rolepatch_profiles_create", "rolepatch_profiles_update",
+  "rolepatch_profiles_archive", "rolepatch_career_records_list", "rolepatch_career_records_get",
+  "rolepatch_career_records_upsert", "rolepatch_career_records_bulk_upsert", "rolepatch_career_records_delete",
+  "rolepatch_generate_resume", "rolepatch_resume_versions_list", "rolepatch_resume_versions_get",
+  "rolepatch_resume_versions_save", "rolepatch_resume_versions_update", "rolepatch_resume_versions_archive",
+];
 const highSignalDirectTools = [
   "get_daily_brief", "list_news", "get_news", "get_signal", "get_daily_dump",
   "get_source_coverage", "search_signals", "browse_source", "get_track_record", "get_entity",
@@ -670,7 +694,7 @@ const directProductionFetch: typeof fetch = async (input, init) => {
     capabilities: { tools: {} },
     serverInfo: { name: rolePatch ? "rolepatch-resume" : "high-signal", version: "1" },
   } : message.method === "tools/list" ? {
-    tools: rolePatch ? ["rolepatch_resume_profiles", "rolepatch_save_profile"].map(name => ({ name, inputSchema: { type: "object" } })) :
+    tools: rolePatch ? rolePatchDirectTools.map(name => ({ name, inputSchema: { type: "object" } })) :
       highSignalDirectTools.map(name => ({ name, inputSchema: { type: "object" }, annotations: { readOnlyHint: true, destructiveHint: false } })),
   } : {
     content: [{ type: "text", text: "Coverage available" }],
@@ -874,4 +898,52 @@ test("an expected active Fleet owner route disappearing remains an explicit prod
   assert.equal(receipt.summary.total, 77);
   assert.deepEqual(receipt.checks.filter(check => check.plugin === "fleet-owner").map(check => check.status),
     ["failed", "failed", "failed"]);
+});
+
+test("shared MCP probes require matching response IDs, strict envelopes and valid method results", async () => {
+  const receipt = await runProductionMonitor({ fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (req.method !== "POST" || (url.hostname !== "starboard-mcp.codevetter.com" && req.url !== saasMakerFirstPartyUrl)) {
+      return productionFetch(req);
+    }
+    const message = await req.clone().json() as { id: number; method: string };
+    const response = await productionFetch(req);
+    const payload = await response.json() as { id: number; result: Record<string, unknown> };
+    if (req.url === saasMakerFirstPartyUrl && message.method === "initialize") {
+      const { capabilities, ...malformed } = payload.result;
+      return responseJson({ ...payload, result: malformed });
+    }
+    if (url.hostname === "starboard-mcp.codevetter.com") {
+      if (message.method === "initialize") return responseJson({ ...payload, id: 999 });
+      if (message.method === "tools/list") return responseJson({ ...payload, method: "tools/list" });
+      if ([3, 4, 7].includes(message.id)) return responseJson({ ...payload, id: 999 });
+    }
+    return responseJson(payload);
+  } });
+  assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id, errorCode }) =>
+    [plugin, id, errorCode]), [
+    ["saas-maker", "first-party-initialize", "initialize_contract_invalid"],
+    ["starboard", "initialize", "initialize_result_invalid"],
+    ["starboard", "mutation-absence", "mutation_probe_result_invalid"],
+    ["starboard", "pagination", "pagination_result_invalid"],
+    ["starboard", "representative-read", "tool_call_result_invalid"],
+    ["starboard", "tools-readonly", "tools_result_invalid"],
+  ]);
+});
+
+test("RolePatch requires its exact public catalog without requiring account authorization", async () => {
+  for (const names of [rolePatchDirectTools.slice(0, -1), [...rolePatchDirectTools.slice(0, -1), "unexpected_tool"]]) {
+    const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+      const req = new Request(input, init);
+      if (req.url === "https://rolepatch.com/api/mcp") {
+        const message = await req.clone().json() as { id: number; method: string };
+        if (message.method === "tools/list") return responseJson({ jsonrpc: "2.0", id: message.id,
+          result: { tools: names.map(name => ({ name, inputSchema: { type: "object" } })) } });
+      }
+      return directProductionFetch(req);
+    } });
+    assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id, errorCode }) =>
+      [plugin, id, errorCode]), [["rolepatch", "direct-tools-catalog", "tool_catalog_parity_invalid"]]);
+  }
 });

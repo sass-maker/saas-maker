@@ -320,6 +320,13 @@ async function healthCheck(fetchImpl: typeof fetch, origin: string): Promise<Mon
   return { httpStatus: response.status, service: String(body.service) };
 }
 
+function rpcResult(payload: Record<string, unknown>, id: number, errorCode: string): Record<string, unknown> {
+  if (payload.id !== id || !JSONRPCResultResponseSchema.safeParse(payload).success) {
+    throw new MonitorError(errorCode);
+  }
+  return asRecord(payload.result, errorCode);
+}
+
 async function initializeCheck(
   fetchImpl: typeof fetch,
   mcpUrl: string,
@@ -332,7 +339,8 @@ async function initializeCheck(
   });
   if (response.status !== 200 || !noStore(response)) throw new MonitorError("initialize_status_invalid");
   const payload = await json(response, "initialize");
-  const result = asRecord(payload.result, "initialize_result_invalid");
+  const result = rpcResult(payload, 1, "initialize_result_invalid");
+  if (!InitializeResultSchema.safeParse(result).success) throw new MonitorError("initialize_contract_invalid");
   const serverInfo = asRecord(result.serverInfo, "initialize_server_invalid");
   if (result.protocolVersion !== PROTOCOL_VERSION || typeof serverInfo.name !== "string" ||
       !serverInfo.name.length || serverInfo.name.length > 120) {
@@ -352,7 +360,8 @@ async function toolsCheck(
   const response = await mcpPost(fetchImpl, mcpUrl, 2, "tools/list", {});
   if (response.status !== 200) throw new MonitorError("tools_status_invalid");
   const payload = await json(response, "tools");
-  const result = asRecord(payload.result, "tools_result_invalid");
+  const result = rpcResult(payload, 2, "tools_result_invalid");
+  if (!ListToolsResultSchema.safeParse(result).success) throw new MonitorError("tools_result_invalid");
   if (result.nextCursor !== undefined) throw new MonitorError("tool_catalog_parity_invalid");
   if (!Array.isArray(result.tools) || result.tools.length === 0) throw new MonitorError("tools_empty");
   const names: string[] = [];
@@ -389,8 +398,9 @@ async function representativeCallCheck(
   });
   if (response.status !== 200) throw new MonitorError("tool_call_status_invalid");
   const payload = await json(response, "tool_call");
-  const result = asRecord(payload.result, "tool_call_result_invalid");
+  const result = rpcResult(payload, 3, "tool_call_result_invalid");
   if (result.isError === true) throw new MonitorError("tool_call_failed");
+  if (!Array.isArray(result.content) || !CallToolResultSchema.safeParse(result).success) throw new MonitorError("tool_call_result_invalid");
   const content = asRecord(result.structuredContent, "tool_call_content_invalid");
   if (content.schemaVersion !== "1" || content.ok !== true || content.tool !== call.name) {
     throw new MonitorError("tool_call_contract_invalid");
@@ -429,8 +439,9 @@ async function paginationCheck(
     );
     if (response.status !== 200) throw new MonitorError("pagination_status_invalid");
     const payload = await json(response, "pagination");
-    const result = asRecord(payload.result, "pagination_result_invalid");
+    const result = rpcResult(payload, id, "pagination_result_invalid");
     if (result.isError === true) throw new MonitorError("pagination_call_failed");
+    if (!Array.isArray(result.content) || !CallToolResultSchema.safeParse(result).success) throw new MonitorError("pagination_result_invalid");
     return structuredPage(asRecord(result.structuredContent, "pagination_content_invalid"));
   };
 
@@ -500,7 +511,8 @@ async function mutationAbsenceCheck(
   const response = await mcpPost(fetchImpl, mcpUrl, 4, "tools/call", { name, arguments: {} });
   if (response.status !== 200) throw new MonitorError("mutation_probe_status_invalid");
   const payload = await json(response, "mutation_probe");
-  const result = asRecord(payload.result, "mutation_probe_result_invalid");
+  const result = rpcResult(payload, 4, "mutation_probe_result_invalid");
+  if (!Array.isArray(result.content) || !CallToolResultSchema.safeParse(result).success) throw new MonitorError("mutation_probe_result_invalid");
   if (result.isError !== true) throw new MonitorError("mutation_probe_accepted");
   return { httpStatus: response.status, rejected: true };
 }
@@ -683,6 +695,21 @@ const HIGH_SIGNAL_TOOLS = [
   "get_daily_brief", "list_news", "get_news", "get_signal", "get_daily_dump",
   "get_source_coverage", "search_signals", "browse_source", "get_track_record", "get_entity",
 ];
+// RolePatch composes resume, tracker, career and career-resume MCP tools.
+// The catalog is public, even though private operations need account consent.
+const ROLEPATCH_TOOLS = [
+  "rolepatch_resume_profiles", "rolepatch_resolve_job", "rolepatch_tailor_resume",
+  "rolepatch_render_resume_pdf", "rolepatch_check_keywords", "rolepatch_applications_list",
+  "rolepatch_applications_get", "rolepatch_applications_create", "rolepatch_applications_update",
+  "rolepatch_applications_delete", "rolepatch_applications_bulk_upsert", "rolepatch_application_events_list",
+  "rolepatch_application_events_add", "rolepatch_materials_list", "rolepatch_materials_get",
+  "rolepatch_materials_upsert", "rolepatch_materials_delete", "rolepatch_profiles_list",
+  "rolepatch_profiles_get", "rolepatch_profiles_create", "rolepatch_profiles_update",
+  "rolepatch_profiles_archive", "rolepatch_career_records_list", "rolepatch_career_records_get",
+  "rolepatch_career_records_upsert", "rolepatch_career_records_bulk_upsert", "rolepatch_career_records_delete",
+  "rolepatch_generate_resume", "rolepatch_resume_versions_list", "rolepatch_resume_versions_get",
+  "rolepatch_resume_versions_save", "rolepatch_resume_versions_update", "rolepatch_resume_versions_archive",
+];
 const ROLEPATCH_SCOPES = [
   "resume", "profile:read", "profile:write", "answers:sensitive",
   "applications:read", "applications:write", "materials:read", "materials:write",
@@ -747,10 +774,7 @@ async function directRpcResult(response: Response, id: number): Promise<Record<s
   } else {
     payload = await json(response, "direct_rpc");
   }
-  if (payload.id !== id || !JSONRPCResultResponseSchema.safeParse(payload).success) {
-    throw new MonitorError("direct_rpc_contract_invalid");
-  }
-  return asRecord(payload.result, "direct_rpc_result_invalid");
+  return rpcResult(payload, id, "direct_rpc_contract_invalid");
 }
 
 async function directInitializeCheck(
@@ -793,7 +817,7 @@ async function directToolsCheck(
     return tool.name;
   });
   if (new Set(names).size !== names.length || !expected.every((name) => names.includes(name)) ||
-      (readOnly && names.length !== expected.length)) {
+      names.length !== expected.length) {
     throw new MonitorError("tool_catalog_parity_invalid");
   }
   return { httpStatus: response.status, toolCount: names.length, readOnly };
@@ -945,7 +969,7 @@ function monitorDirectConnections(fetchImpl: typeof fetch, issuer: string): Prom
       return { httpStatus: response.status };
     }),
     executeCheck("direct-initialize", "rolepatch", () => directInitializeCheck(fetchImpl, ROLEPATCH_MCP, ROLEPATCH_PROTOCOL, "rolepatch-resume")),
-    executeCheck("direct-tools-catalog", "rolepatch", () => directToolsCheck(fetchImpl, ROLEPATCH_MCP, ROLEPATCH_PROTOCOL, ["rolepatch_resume_profiles"], false)),
+    executeCheck("direct-tools-catalog", "rolepatch", () => directToolsCheck(fetchImpl, ROLEPATCH_MCP, ROLEPATCH_PROTOCOL, ROLEPATCH_TOOLS, false)),
     executeCheck("direct-initialize", "high-signal-native", () => directInitializeCheck(fetchImpl, HIGH_SIGNAL_MCP, PROTOCOL_VERSION, "high-signal")),
     executeCheck("direct-tools-read", "high-signal-native", () => directToolsCheck(fetchImpl, HIGH_SIGNAL_MCP, PROTOCOL_VERSION, HIGH_SIGNAL_TOOLS, true)),
     executeCheck("direct-representative-read", "high-signal-native", () => highSignalDirectRead(fetchImpl)),
