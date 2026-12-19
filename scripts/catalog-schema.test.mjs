@@ -4,7 +4,11 @@ import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { saveCatalog } from './catalog-store.mjs';
-import { compatibilityCatalog, generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
+import {
+  compatibilityCatalog,
+  generatedOperationsCatalog,
+  structureCatalog,
+} from './catalog-schema.mjs';
 import { validateFeedbackApplicability } from './capture-policy-validation.mjs';
 
 test('feedback applicability is optional and accepts only the metric status enum', () => {
@@ -179,10 +183,11 @@ test('optional footer artwork survives both storage directions without defaults'
   }
 });
 
-
 test('generated operations identify their exact source without changing canonical data', () => {
   const source = structureCatalog({
-    projects: [{ id: 'tool', systems: { searchConsole: { surfaceUrl: 'https://example.com/a/' } } }],
+    projects: [
+      { id: 'tool', systems: { searchConsole: { surfaceUrl: 'https://example.com/a/' } } },
+    ],
   });
   const first = generatedOperationsCatalog(source);
   assert.match(first.catalogSourceSha256, /^[a-f0-9]{64}$/);

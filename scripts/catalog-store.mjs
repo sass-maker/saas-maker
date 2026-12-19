@@ -1,7 +1,11 @@
 import { readFile, realpath, rename } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { compatibilityCatalog, generatedOperationsCatalog, structureCatalog } from './catalog-schema.mjs';
+import {
+  compatibilityCatalog,
+  generatedOperationsCatalog,
+  structureCatalog,
+} from './catalog-schema.mjs';
 
 import { fileURLToPath } from 'node:url';
 import { catalogPaths } from './catalog-paths.mjs';

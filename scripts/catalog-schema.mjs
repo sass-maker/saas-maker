@@ -133,7 +133,6 @@ export function compatibilityCatalog(source) {
   return catalog;
 }
 
-
 export function generatedOperationsCatalog(source) {
   if (source.catalogSchemaVersion !== 2 || Object.hasOwn(source, 'catalogSourceSha256')) {
     throw new Error('Expected a structured catalog without generated metadata');
