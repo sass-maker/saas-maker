@@ -28,6 +28,7 @@ export interface ActivationVerificationOptions {
 export interface ActivationVerificationReceipt {
   ok: true;
   checkedAt: string;
+  expectedWriteProducts?: readonly string[];
   issuer: string;
   gatewayOrigin?: string;
   gatewayOrigins?: string[];
@@ -266,6 +267,7 @@ export async function verifyActivation(
   return {
     ok: true,
     checkedAt: new Date().toISOString(),
+    ...(options.writeProducts ? { expectedWriteProducts: options.writeProducts } : {}),
     issuer,
     ...(origin ? { gatewayOrigin: origin } : {}),
     ...(options.brandedOrigins ? { gatewayOrigins: [...new Set(targets.map((target) => target.origin))] } : {}),

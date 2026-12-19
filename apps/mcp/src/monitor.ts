@@ -77,6 +77,7 @@ export interface ProductionMonitorCheck {
 export interface ProductionMonitorReceipt {
   schemaVersion: 1;
   checkedAt: string;
+  expectedWriteProducts?: readonly string[];
   ok: boolean;
   checks: ProductionMonitorCheck[];
   summary: { passed: number; failed: number; skipped: number; total: number };
@@ -697,6 +698,7 @@ export async function runProductionMonitor(
   return {
     schemaVersion: 1,
     checkedAt: (options.now ?? (() => new Date()))().toISOString(),
+    ...(options.writeProducts ? { expectedWriteProducts: options.writeProducts } : {}),
     ok: failed === 0,
     checks,
     summary: { passed: checks.length - failed - skipped, failed, skipped, total: checks.length },

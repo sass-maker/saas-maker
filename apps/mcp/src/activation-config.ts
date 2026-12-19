@@ -1,8 +1,11 @@
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { unstable_readConfig } from "wrangler";
 
 export function configuredWriteProducts(): string[] {
-  const configuration = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")) as {
-    vars?: { MCP_ENABLED_WRITE_PRODUCTS?: string };
-  };
-  return configuration.vars?.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()).filter(Boolean) ?? [];
+  const configuration = unstable_readConfig(
+    { config: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)) },
+    { hideWarnings: true },
+  );
+  const value = configuration.vars.MCP_ENABLED_WRITE_PRODUCTS;
+  return typeof value === "string" ? value.split(",").map((id) => id.trim()).filter(Boolean) : [];
 }
