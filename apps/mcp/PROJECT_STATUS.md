@@ -12,8 +12,8 @@ the existing write-products binding and refresh the connected client. The listin
 checked-in configuration, including its recorded write-products list. The
 read-stage release branch stays unmerged until the companion Worker is live
 and the CloudKit token and D1 migration are verified. Record that evidence
-before the gateway merge. Removing both Calorie activation values and
-redeploying restores the legacy reads. A read-only account can use the
+before the gateway merge. Removing both Calorie activation values, restoring
+the legacy Calorie listing, and redeploying restores the legacy reads. A read-only account can use the
 Calorie browser disconnect page linked by the connection-status tool.
 
 ## Anchor account MCP activation (2026-11-08)
