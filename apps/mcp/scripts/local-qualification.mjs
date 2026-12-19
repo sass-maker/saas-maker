@@ -2,8 +2,8 @@
 // device. Only these reviewed workflow steps can qualify the local adapters.
 export const localTargets = [
   ["codevetter", "Codevetter/codevetter", "ci.yml", "Lint, test, and build", "Rust core, CLI, and MCP contracts"],
-  ["pace", "HeyPace/pace", "ci.yml", "Router policy regression checks", "Test Pace MCP catalogue over stdio"],
-  ["posttrainllm", "PostTrainLLM/posttrainllm", "ci.yml", "browser (tsc + astro build + unit tests)", "Verify local MCP stdio client"],
+  ["pace", "HeyPace/pace", "ci.yml", "Router policy regression checks", "Test Pace MCP catalogue over stdio", 1, true],
+  ["posttrainllm", "PostTrainLLM/posttrainllm", "ci.yml", "browser (tsc + astro build + unit tests)", "Verify local MCP stdio client", 1, true],
   ["fleet-social", "sass-maker/fleet-social", "ci.yml", "mashup-python", "Run uv run --extra mcp pytest -q"],
   ["free-ai", "sass-maker/saas-maker", "mcp-ci.yml", "check", "Run pnpm check"],
   ["knowledge-base", "sass-maker/knowledge-base", "ci.yml", "quality", "Run pnpm test:coverage", 2],
@@ -11,11 +11,12 @@ export const localTargets = [
   ["app-health", "sass-maker/app-health", "ci.yml", "Fleet owner workspace", "Run pnpm run test:backend:ci"],
   ["anchor", "Significant-Hobbies/anchor", "native-review.yml", "Isolated Mac and iPhone journeys", "Verify shared package"],
   ["meme-lab", "Significant-Hobbies/meme-lab", "ci.yml", "check", "Run pnpm test"],
-  ["nutrition-formula-engine", "Significant-Hobbies/nutrition-formula-engine", "ci.yml", "python-tests", "Run uv run --locked --python 3.12 --project mcp python -B -m unittest discover -s mcp -v"],
+  ["nutrition-formula-engine", "Significant-Hobbies/nutrition-formula-engine", "ci.yml", "python-tests", "Run uv run --locked --python 3.12 --project mcp python -B -m unittest discover -s mcp -v", 1, true],
   ["daddyrad", "sass-maker/saas-maker", "daddyrad-mcp-ci.yml", "local-mcp", "Run node apps/mcp/local/daddyrad/scripts/check.mjs"],
   ["techdata", "High-Signal-App/techdata", "ci.yml", "check", "Run pnpm run test"],
   ["domain-inbox", "sass-maker/fleet-mail", "ci.yml", "Verify Fleet Mail", "Run pnpm test"],
-].map(([projectId, repo, workflow, job, step, stepCount = 1]) => ({ projectId, repo, workflow, job, step, stepCount }));
+].map(([projectId, repo, workflow, job, step, stepCount = 1, failureQualifies = false]) =>
+  ({ projectId, repo, workflow, job, step, stepCount, failureQualifies }));
 
 const sha = /^[a-f0-9]{40}$/;
 const runIdPattern = /^[1-9][0-9]{0,19}$/;
@@ -39,7 +40,7 @@ async function githubJson(path, fetchImpl) {
 }
 
 async function collectTarget(target, checkedAt, readGithub, sourceRefs) {
-  const { projectId, repo, workflow, job, step, stepCount } = target;
+  const { projectId, repo, workflow, job, step, stepCount, failureQualifies } = target;
   const row = { projectId, repo, workflow, checkedAt, sourceRevision: null, runId: null, runRevision: null, status: "unverified", step: null };
   const base = "/repos/" + repo;
   if (!sourceRefs.has(repo)) sourceRefs.set(repo, readGithub(base + "/git/ref/heads/main"));
@@ -67,11 +68,14 @@ async function collectTarget(target, checkedAt, readGithub, sourceRefs) {
   const matches = jobs.jobs.filter(candidate => candidate?.name === job);
   if (matches.length !== 1 || matches[0].status !== "completed" || !Array.isArray(matches[0].steps)) return row;
   const steps = matches[0].steps.filter(candidate => candidate?.name === step);
-  if (steps.length !== stepCount || steps.some(candidate => candidate.status !== "completed")) return row;
-  if (steps.some(candidate => candidate.conclusion === "failure")) {
-    row.status = "failed";
-  } else if (steps.every(candidate => candidate.conclusion === "success")) {
+  if (steps.length !== stepCount || steps.some(candidate => candidate.status !== "completed" ||
+      !["success", "failure"].includes(candidate.conclusion))) return row;
+  if (steps.every(candidate => candidate.conclusion === "success")) {
     row.status = "passed";
+  } else if (failureQualifies) {
+    // An aggregate build/test failure may precede the MCP fixtures. Dedicated
+    // MCP steps alone can establish a failed source qualification.
+    row.status = "failed";
   } else {
     return row;
   }
@@ -110,7 +114,8 @@ export function redactLocalQualification(rows) {
     const exactRevision = row.sourceRevision !== null && row.sourceRevision === row.runRevision;
     const differentRevision = row.sourceRevision !== null && row.runRevision !== null && !exactRevision;
     if (["passed", "failed"].includes(row.status)) {
-      if (!exactRevision || row.step !== target.step) throw new Error("Invalid qualified MCP evidence");
+      if (!exactRevision || row.step !== target.step ||
+          (row.status === "failed" && !target.failureQualifies)) throw new Error("Invalid qualified MCP evidence");
     } else if (row.step !== null || (row.status === "stale") !== differentRevision) {
       throw new Error("Invalid unqualified MCP evidence");
     }

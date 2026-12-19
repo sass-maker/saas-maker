@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtemp, readFile, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { collectLocalQualification, localTargets, redactLocalQualification } from "./local-qualification.mjs";
 import { buildPublication } from "./publish-monitor.mjs";
+import { appendLocalQualification } from "./collect-local-qualification.mjs";
 
 const checkedAt = "2026-12-19T09:10:10.000Z";
 const head = "a".repeat(40);
 const olderHead = "b".repeat(40);
-const fakeGithub = ({ stale = [], fail = [], skipped = [], inaccessible = [], missingStep = [], badRun = [] } = {}) => {
+const fakeGithub = ({ stale = [], fail = [], skipped = [], inaccessible = [], missingStep = [], badRun = [], mixedKnowledgeBase = null } = {}) => {
   const requests = [];
   const runIds = new Map(localTargets.map((target, index) => [String(index + 1), target]));
   const fetchImpl = async (input, init) => {
@@ -39,8 +43,9 @@ const fakeGithub = ({ stale = [], fail = [], skipped = [], inaccessible = [], mi
     const conclusion = fail.includes(project) ? "failure" : skipped.includes(project) ? "skipped" : "success";
     return Response.json({ total_count: 1, jobs: [{
       name: target.job, status: "completed",
-      steps: Array.from({ length: target.stepCount }, () => ({
-        name: missingStep.includes(project) ? "An unrelated test" : target.step, status: "completed", conclusion,
+      steps: Array.from({ length: target.stepCount }, (_, index) => ({
+        name: missingStep.includes(project) ? "An unrelated test" : target.step, status: "completed",
+        conclusion: project === "knowledge-base" && mixedKnowledgeBase ? mixedKnowledgeBase[index] : conclusion,
       })),
     }] });
   };
@@ -83,6 +88,41 @@ test("unavailable GitHub metadata preserves all rows without asserting device st
   assert.ok(rows.every(row => row.status === "unverified" && row.sourceRevision === null && row.runId === null && row.step === null));
 });
 
+test("aggregate failures and incomplete mixed conclusions cannot prove a fixture failure", async () => {
+  const { fetchImpl } = fakeGithub({ fail: ["free-ai", "daddyrad", "rolepatch", "codevetter", "pace"] });
+  const rows = await collectLocalQualification({ fetchImpl, checkedAt });
+  for (const id of ["free-ai", "daddyrad", "rolepatch", "codevetter"]) {
+    const row = rows.find(row => row.projectId === id);
+    assert.equal(row.status, "unverified");
+    assert.equal(row.step, null);
+  }
+  assert.equal(rows.find(row => row.projectId === "pace").status, "failed");
+  for (const incomplete of ["skipped", "cancelled", null]) {
+    const mixed = fakeGithub({ mixedKnowledgeBase: ["failure", incomplete] });
+    const rows = await collectLocalQualification({ fetchImpl: mixed.fetchImpl, checkedAt });
+    const kb = rows.find(row => row.projectId === "knowledge-base");
+    assert.equal(kb.status, "unverified");
+    assert.equal(kb.step, null);
+  }
+});
+
+test("appending preserves the protected receipt mode and existing content", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "mcp-qualification-test-"));
+  const receiptPath = join(directory, "receipt.json");
+  try {
+    await writeFile(receiptPath, JSON.stringify({ checks: [{ evidence: "original" }] }), { mode: 0o600 });
+    const { fetchImpl } = fakeGithub();
+    assert.equal(await appendLocalQualification(receiptPath, { fetchImpl, checkedAt }), 14);
+    assert.equal((await stat(receiptPath)).mode & 0o777, 0o600);
+    const receipt = JSON.parse(await readFile(receiptPath, "utf8"));
+    assert.deepEqual(receipt.checks, [{ evidence: "original" }]);
+    assert.equal(receipt.localQualification.length, 14);
+  } finally {
+    await unlink(receiptPath);
+    await rmdir(directory);
+  }
+});
+
 test("flagged wire extension is redacted, complete, and fail-closed", async () => {
   const { fetchImpl } = fakeGithub();
   const rows = await collectLocalQualification({ fetchImpl, checkedAt });
@@ -106,6 +146,7 @@ test("flagged wire extension is redacted, complete, and fail-closed", async () =
     [{ ...rows[0], repo: "other/repo" }, ...rows.slice(1)],
     [{ ...rows[0], runRevision: olderHead }, ...rows.slice(1)],
     [{ ...rows[0], step: "Unknown step" }, ...rows.slice(1)],
+    [{ ...rows[0], status: "failed" }, ...rows.slice(1)],
     [{ ...rows[0], status: "stale" }, ...rows.slice(1)],
   ]) {
     assert.throws(() => buildPublication({ ...receipt, localQualification: invalid }, enabled), /MCP/);
