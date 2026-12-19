@@ -1,4 +1,4 @@
-import { PRIVATE_HOSTED_PATHS, hostedRoute, oauthResource } from "./hosted.js";
+import { PRIVATE_HOSTED_PATHS, hostedRoute, oauthResource, routeForActivation } from "./hosted.js";
 import { auth0Issuer, validAuthorizationServerMetadata } from "./oauth.js";
 
 const MAX_METADATA_BYTES = 65_536;
@@ -22,11 +22,13 @@ export interface ActivationVerificationOptions {
   gatewayOrigin?: string;
   brandedOrigins?: boolean;
   fetchImpl?: typeof fetch;
+  writeProducts?: readonly string[];
 }
 
 export interface ActivationVerificationReceipt {
   ok: true;
   checkedAt: string;
+  expectedWriteProducts?: readonly string[];
   issuer: string;
   gatewayOrigin?: string;
   gatewayOrigins?: string[];
@@ -232,10 +234,11 @@ export async function verifyActivation(
     checks.push({ id: "gateway_authorization_server_metadata", status: "passed" });
 
     for (const target of targets) {
-      const route = hostedRoute(
+      const registered = hostedRoute(
         target.path,
         options.brandedOrigins ? new URL(target.origin).hostname : undefined,
       );
+      const route = registered && options.writeProducts ? routeForActivation(registered, options.writeProducts) : registered;
       if (!route || route.audience !== "personal" || !route.scope) {
         throw new ActivationVerificationError("private_route_registry_invalid");
       }
@@ -264,6 +267,7 @@ export async function verifyActivation(
   return {
     ok: true,
     checkedAt: new Date().toISOString(),
+    ...(options.writeProducts ? { expectedWriteProducts: options.writeProducts } : {}),
     issuer,
     ...(origin ? { gatewayOrigin: origin } : {}),
     ...(options.brandedOrigins ? { gatewayOrigins: [...new Set(targets.map((target) => target.origin))] } : {}),

@@ -186,14 +186,33 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
   },
   "/calorie/mcp": {
     id: "calorie",
-    kind: "adapter",
+    kind: "native",
     audience: "personal",
     hosts: ["calorie-mcp.significanthobbies.com"],
     challengeSecret: "OPENAI_CHALLENGE_CALORIE",
     authMode: "federated",
     oauthAudience: "https://mcp.significanthobbies.com/calorie/mcp",
     scope: "calorie.read",
-    app: APP_DEFINITIONS.calorie,
+    writeScope: "calorie.write",
+    preserveLegacyReads: true,
+    serverName: "calorie-by-significant-hobbies",
+    upstreamUrl: "https://calorie.significanthobbies.com/api/icloud/mcp",
+    toolScopes: {
+      connect_icloud: ["calorie.read"],
+      get_icloud_connection: ["calorie.read"],
+      get_daily_nutrition: ["calorie.read"],
+      get_nutrition_history: ["calorie.read"],
+      search_saved_foods: ["calorie.read"],
+      list_goal_cycles: ["calorie.read"],
+      get_journal_record_schema: ["calorie.read"],
+      list_journal_records: ["calorie.read"],
+      get_journal_record: ["calorie.read"],
+      disconnect_icloud: ["calorie.read", "calorie.write"],
+      create_journal_record: ["calorie.read", "calorie.write"],
+      update_journal_record: ["calorie.read", "calorie.write"],
+      delete_journal_record: ["calorie.read", "calorie.write"],
+      log_saved_food: ["calorie.read", "calorie.write"],
+    },
   },
   "/setline/mcp": {
     id: "setline",
@@ -445,6 +464,21 @@ export function oauthResource(route: HostedRouteDefinition, fallback: string): s
 
 export function routeForActivation(route: HostedRouteDefinition, writeProducts: readonly string[]): HostedRouteDefinition {
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;
+  if (route.id === "calorie" && !writeProducts.includes("calorie-icloud-read")) {
+    // The previous connection remains available until the product's new private
+    // iCloud endpoint and Apple authorization have passed qualification.
+    return {
+      id: route.id,
+      kind: "adapter",
+      audience: route.audience,
+      hosts: route.hosts,
+      challengeSecret: "OPENAI_CHALLENGE_CALORIE",
+      authMode: "federated",
+      oauthAudience: "https://mcp.significanthobbies.com/calorie/mcp",
+      scope: "calorie.read",
+      app: APP_DEFINITIONS.calorie,
+    };
+  }
   const write = route.writeScope;
   const toolScopes = Object.fromEntries(Object.entries(route.toolScopes ?? {}).filter(([, scopes]) => !scopes.includes(write)));
   const { writeScope: _disabledWrite, ...readRoute } = route;

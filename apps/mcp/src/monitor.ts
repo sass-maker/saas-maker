@@ -1,6 +1,6 @@
 import { APP_DEFINITIONS } from "./apps.js";
 import { FLEET_QA_HEADER } from "./techdata-usage.js";
-import { HOSTED_ROUTES, hostedRoute, initialOAuthScope, oauthResource, type HostedRouteDefinition } from "./hosted.js";
+import { HOSTED_ROUTES, hostedRoute, initialOAuthScope, oauthResource, routeForActivation, type HostedRouteDefinition } from "./hosted.js";
 
 const SAAS_MAKER_FIRST_PARTY_MCP_URL = "https://sassmaker.com/mcp";
 const PROTOCOL_VERSION = "2025-11-25";
@@ -77,6 +77,7 @@ export interface ProductionMonitorCheck {
 export interface ProductionMonitorReceipt {
   schemaVersion: 1;
   checkedAt: string;
+  expectedWriteProducts?: readonly string[];
   ok: boolean;
   checks: ProductionMonitorCheck[];
   summary: { passed: number; failed: number; skipped: number; total: number };
@@ -88,6 +89,7 @@ export interface ProductionMonitorOptions {
   issuer?: string;
   now?: () => Date;
   personalAuthorizations?: Readonly<Record<string, string>>;
+  writeProducts?: readonly string[];
 }
 
 class MonitorError extends Error {
@@ -668,7 +670,9 @@ export async function runProductionMonitor(
 ): Promise<ProductionMonitorReceipt> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const issuer = options.issuer ?? PRODUCTION_AUTH0_ISSUER;
-  const entries = publishedRoutes(options.includePrepared);
+  const entries = publishedRoutes(options.includePrepared).map((entry) => ({
+    ...entry, route: options.writeProducts ? routeForActivation(entry.route, options.writeProducts) : entry.route,
+  }));
   const expectedRouteCount = options.includePrepared ? 11 : 8;
   if (entries.length !== expectedRouteCount) throw new MonitorError("published_route_count_invalid");
   const hostedChecks = entries.map((entry) => {
@@ -694,6 +698,7 @@ export async function runProductionMonitor(
   return {
     schemaVersion: 1,
     checkedAt: (options.now ?? (() => new Date()))().toISOString(),
+    ...(options.writeProducts ? { expectedWriteProducts: options.writeProducts } : {}),
     ok: failed === 0,
     checks,
     summary: { passed: checks.length - failed - skipped, failed, skipped, total: checks.length },

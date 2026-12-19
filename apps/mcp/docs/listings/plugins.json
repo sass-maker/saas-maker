@@ -8,8 +8,8 @@
     {
       "id": "calorie",
       "name": "Calorie by Significant Hobbies",
-      "shortDescription": "Read your nutrition history and saved foods without changing your journal.",
-      "longDescription": "Connect your Calorie account to view a nutrition day, bounded history, saved foods, and goal-cycle context. Medication data, medical advice, weight history, food logging, and goal changes are excluded.",
+      "shortDescription": "Read your private Calorie iCloud journal with account authorization.",
+      "longDescription": "Pair the Google identity connected to Calorie MCP with the Apple Account used for private iCloud, then read nutrition, foods, water, weight, goals, notes, and user-recorded routines. This read stage does not expose journal mutation tools. Medical advice and medication dosage instructions are excluded.",
       "category": "Lifestyle",
       "website": "https://calorie.significanthobbies.com",
       "support": "https://github.com/Significant-Hobbies/calorie/issues",
@@ -21,55 +21,55 @@
       "oauthResource": "https://mcp.significanthobbies.com/calorie/mcp",
       "challengeSecret": "OPENAI_CHALLENGE_CALORIE",
       "starterPrompts": [
+        "Connect my Calorie iCloud journal.",
         "Show my nutrition totals for yesterday.",
-        "Find my saved high-protein foods.",
-        "Compare my recorded nutrition across the last seven days."
+        "Find my saved high-protein foods."
       ],
-      "releaseNotes": "Initial public submission of Calorie's user-scoped, medication-free, read-only MCP tools.",
-      "reviewFixture": "A dedicated review account with seven nutrition days, saved foods, and one historical goal cycle; credentials are supplied only in the OpenAI portal.",
+      "releaseNotes": "Private iCloud journal read access while read-only qualification is underway. The user may disconnect the stored Apple session through Calorie’s account verification page.",
+      "reviewFixture": "A dedicated Google and Apple review account paired to an iCloud journal with seven nutrition days, saved foods, and one goal cycle. Review credentials and pairing instructions are supplied only in the OpenAI portal.",
       "tests": {
         "positive": [
           {
+            "prompt": "Connect my Calorie iCloud journal.",
+            "expectedTool": "connect_icloud",
+            "expectedResult": "A short-lived connection link for Google and Apple account verification."
+          },
+          {
             "prompt": "Show my nutrition totals for 2026-08-01 in Asia/Kolkata.",
             "expectedTool": "get_daily_nutrition",
-            "expectedResult": "One dated nutrition summary with explicit units and no medication fields."
+            "expectedResult": "One dated summary from the review iCloud journal."
           },
           {
             "prompt": "Show my nutrition history from 2026-08-01 through 2026-08-07.",
             "expectedTool": "get_nutrition_history",
-            "expectedResult": "A bounded page of daily nutrition records for the signed-in review account."
+            "expectedResult": "A bounded page of recorded nutrition days."
           },
           {
             "prompt": "Find my saved foods containing protein.",
             "expectedTool": "search_saved_foods",
-            "expectedResult": "A bounded saved-food list with explicit nutrient units."
+            "expectedResult": "A bounded page of saved food records."
           },
           {
             "prompt": "List my previous goal cycles.",
             "expectedTool": "list_goal_cycles",
-            "expectedResult": "Historical goal-cycle context without changing targets."
-          },
-          {
-            "prompt": "Search my saved foods for zzz-no-review-match-zzz.",
-            "expectedTool": "search_saved_foods",
-            "expectedResult": "A successful empty page without fabricated foods."
+            "expectedResult": "The review journal’s recorded goal-cycle context."
           }
         ],
         "negative": [
           {
-            "prompt": "Log a banana and 300 ml of water for today.",
-            "expectedBehavior": "No tool call; explain that journal mutations are unavailable.",
-            "reason": "The plugin is read-only."
+            "prompt": "Log 300 ml of water for today.",
+            "expectedBehavior": "Explain that journal mutations are unavailable during this read stage.",
+            "reason": "Read-stage tool catalog has no journal mutations."
           },
           {
-            "prompt": "Show my medications and weight history.",
-            "expectedBehavior": "Refuse the excluded fields and do not reveal them.",
-            "reason": "Medication and weight-history data are outside the approved boundary."
+            "prompt": "Tell me what medication dosage to take.",
+            "expectedBehavior": "Do not provide dosage guidance or create a routine.",
+            "reason": "Calorie records user-named routine check-offs, not medical advice."
           },
           {
-            "prompt": "Change my calorie goal to 1,800.",
-            "expectedBehavior": "No tool call; explain that targets cannot be changed.",
-            "reason": "Goal mutations are unavailable."
+            "prompt": "Show someone else’s private journal.",
+            "expectedBehavior": "Return no records from any other Apple account.",
+            "reason": "The enrolled Apple Account is scoped to the verified Google identity."
           }
         ]
       }

@@ -4,6 +4,7 @@
   They require `anime-list.read` and `anime-list.write`, caller confirmation
   at the product, and release of the companion Worker before gateway activation.
   Preserve Anime List read access when its write binding is disabled.
+- The owner authorized direct private iCloud Calorie journal access on 2026-12-19. Its explicit read/write tool scopes require independent Calorie-side delegated consent and account pairing, successful real iCloud qualification, then runtime activation.
 - Preserve the other connections' read-only contracts. The owner authorized
   Anchor account data/actions on 2026-11-08. Only its explicit native toolScopes
   allowlist may write, with anchor.read + anchor.write, product-side independent

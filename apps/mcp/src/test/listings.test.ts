@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { HOSTED_ROUTES } from "../hosted.js";
+import { HOSTED_ROUTES, routeForActivation } from "../hosted.js";
+import { configuredWriteProducts } from "../activation-config.js";
 
 interface Listing {
   id: string;
@@ -68,6 +69,11 @@ test("all ten listing packages are complete and independently verifiable", async
     assert.equal(route.oauthAudience, listing.oauthResource);
     assert.equal(route.endpointWithheld, listing.endpointWithheld);
     if (route.audience === "personal") assert.ok(listing.reviewFixture?.trim());
+    if (listing.id === "calorie") {
+      const enabled = routeForActivation(route, configuredWriteProducts());
+      const names = enabled.kind === "adapter" ? Object.keys(enabled.app.tools) : Object.keys(enabled.toolScopes ?? {});
+      for (const evaluation of listing.tests.positive) assert.ok(names.includes(evaluation.expectedTool!));
+    }
   }
 });
 

@@ -1,5 +1,21 @@
 # SaaS Maker MCP Connections
 
+## Calorie iCloud MCP (2026-12-19)
+
+Prepared the existing branded Calorie connection for direct private iCloud
+account access with delegated `calorie.read` / `calorie.write` scopes and
+product-side Apple account pairing. The disabled route retains its four legacy
+read tools. After the companion Calorie Worker and CloudKit API authorization qualify,
+`calorie-icloud-read` switches the existing connection to the read-only
+iCloud endpoint for signed-in qualification. Then activate `calorie` through
+the existing write-products binding and refresh the connected client. The listing reflects the read stage, and the monitor and activation verifier use the expected
+checked-in configuration, including its recorded write-products list. The
+read-stage release branch stays unmerged until the companion Worker is live
+and the CloudKit token and D1 migration are verified. Record that evidence
+before the gateway merge. Removing both Calorie activation values, restoring
+the legacy Calorie listing, and redeploying restores the legacy reads. A read-only account can use the
+Calorie browser disconnect page linked by the connection-status tool.
+
 ## Anchor account MCP activation (2026-11-08)
 
 The Anchor proxy and companion product authorization are deployed. Auth0 now

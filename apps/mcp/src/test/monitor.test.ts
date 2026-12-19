@@ -591,3 +591,21 @@ test("the monitor flags an Anime List resource missing delegated write capabilit
     id: "oauth-resource", plugin: "anime-list", status: "failed", errorCode: "resource_contract_invalid",
   });
 });
+
+
+test("monitor accepts staged Calorie reads only when the configured write activation is absent", async () => {
+  const readStage: typeof fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    if (request.url === "https://calorie-mcp.significanthobbies.com/.well-known/oauth-protected-resource/calorie/mcp") {
+      const response = await productionFetch(request);
+      const metadata = await response.json() as Record<string, unknown>;
+      return responseJson({ ...metadata, scopes_supported: ["calorie.read"] });
+    }
+    return productionFetch(request);
+  };
+  const writeProducts = ["anchor", "anime-list", "swe-interview-prep", "calorie-icloud-read"];
+  const staged = await runProductionMonitor({ fetchImpl: readStage, writeProducts });
+  assert.equal(staged.checks.find((check) => check.plugin === "calorie" && check.id === "oauth-resource")?.status, "passed");
+  const active = await runProductionMonitor({ fetchImpl: readStage, writeProducts: [...writeProducts, "calorie"] });
+  assert.equal(active.checks.find((check) => check.plugin === "calorie" && check.id === "oauth-resource")?.status, "failed");
+});

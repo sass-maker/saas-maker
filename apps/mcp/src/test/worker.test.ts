@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 
-import { HOSTED_ROUTES, oauthResource, type HostedRouteDefinition } from "../hosted.js";
+import { HOSTED_ROUTES, oauthResource, routeForActivation, type HostedRouteDefinition } from "../hosted.js";
 import type { HostedWorkerEnv, OAuthGrantProps } from "../oauth.js";
 import worker from "../worker-entry.js";
 import { handleHostedRequest as handleProductionRequest } from "../worker.js";
@@ -243,7 +243,8 @@ for (const [path, route] of Object.entries(HOSTED_ROUTES)) {
     const payload = await json(response);
     const result = payload.result as Record<string, unknown>;
     const serverInfo = result.serverInfo as Record<string, unknown>;
-    const expectedName = route.kind === "adapter" ? route.app.serverName : route.serverName;
+    const enabled = routeForActivation(route, ["anchor", "anime-list"]);
+    const expectedName = enabled.kind === "adapter" ? enabled.app.serverName : enabled.serverName;
     assert.equal(serverInfo.name, expectedName);
     assert.equal(JSON.stringify(payload).includes("worker-secret"), false);
   });
@@ -1130,4 +1131,51 @@ test("the hosted Food source changes only with the explicit TechData setting", a
     assert.deepEqual(result.result.structuredContent.items, [{ name: "Food product" }]);
   }
   assert.deepEqual(paths, ["https://food.significanthobbies.com/api/products", "https://food.significanthobbies.com/api/products", "https://data.highsignal.app/api/food/products"]);
+});
+
+
+test("Calorie iCloud writes are gated and independently scoped", async () => {
+  const path = "/calorie/mcp";
+  const writes = ["disconnect_icloud", "create_journal_record", "update_journal_record", "delete_journal_record", "log_saved_food"];
+  const active = { writeProducts: ["calorie"] };
+  const route = HOSTED_ROUTES[path]!;
+  assert.equal(route.kind, "native");
+  assert.deepEqual(Object.entries(route.toolScopes!).filter(([, scopes]) => scopes.includes("calorie.write")).map(([name]) => name).sort(), writes.sort());
+  const read = authorizationFor(path);
+  const write = authorizationFor(path, { scopes: ["calorie.read", "calorie.write"] });
+  let calls = 0;
+  const upstream: typeof fetch = async (input, init) => {
+    calls++;
+    const request = input instanceof Request ? input : new Request(input, init);
+    assert.equal(request.url, "https://calorie.significanthobbies.com/api/icloud/mcp");
+    assert.equal(request.headers.get("Authorization"), "Bearer calorieHeader.oauthPayload.oauthSignature");
+    return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+  };
+  const call = (name: string) => requestFor(path, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } });
+  for (const name of writes) {
+    const denied = await handleProductionRequest(call(name), upstream, read, undefined, active);
+    assert.equal(denied.status, 403);
+    assert.match(denied.headers.get("www-authenticate") ?? "", /calorie\.read calorie\.write/u);
+  }
+  assert.equal(calls, 0);
+  for (const name of writes) assert.equal((await handleProductionRequest(call(name), upstream, write, undefined, active)).status, 200);
+  assert.equal(calls, writes.length);
+  const unknown = await handleProductionRequest(call("admin_reset"), upstream, write, undefined, active);
+  assert.equal(((await json(unknown)).result as { isError: boolean }).isError, true);
+  const disabled = await handleProductionRequest(call("create_journal_record"), upstream, write, undefined, { writeProducts: [] });
+  assert.equal(calls, writes.length);
+  const disabledResult = await json(disabled);
+  assert.ok(disabledResult.error || (disabledResult.result as { isError?: boolean } | undefined)?.isError);
+});
+
+
+test("Calorie can qualify private iCloud under read-only activation before enabling journal writes", async () => {
+  const route = HOSTED_ROUTES["/calorie/mcp"]!;
+  const staged = routeForActivation(route, ["calorie-icloud-read"]);
+  assert.equal(staged.kind, "native");
+  assert.equal(staged.writeScope, undefined);
+  assert.deepEqual(staged.toolScopes?.connect_icloud, ["calorie.read"]);
+  assert.equal(staged.toolScopes?.create_journal_record, undefined);
+  assert.equal(staged.toolScopes?.disconnect_icloud, undefined);
+  assert.equal(routeForActivation(route, []).kind, "adapter");
 });
