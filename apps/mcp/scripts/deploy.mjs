@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,29 +21,37 @@ function fail(message) {
   process.exit(1);
 }
 
-function githubSlug() {
+const releaseRepository = 'sass-maker/saas-maker';
+
+function verifyReleaseOrigin() {
   const url = run('git', ['remote', 'get-url', 'origin']);
-  if (url.startsWith('git@github.com:')) {
-    return url.slice('git@github.com:'.length).replace(/\.git$/, '');
-  }
-  if (url.startsWith('https://github.com/')) {
-    return url.slice('https://github.com/'.length).replace(/\.git$/, '');
-  }
-  fail(`origin remote is not a GitHub URL: ${url}`);
+  const slug = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+)$/u.exec(url)?.[1].replace(/\.git$/, '').toLowerCase();
+  if (slug !== releaseRepository) fail('origin must identify the canonical Sass Maker GitHub repository');
 }
 
-function verifyGitState() {
+function verifyGitState(exactRunId) {
   const branch = run('git', ['branch', '--show-current']);
-  if (branch !== 'main') fail(`current branch is ${branch || 'DETACHED'}, expected main`);
-  if (run('git', ['status', '--porcelain'])) fail('working tree is dirty');
+  if (branch !== 'main' && (branch || !exactRunId)) {
+    fail(`current branch is ${branch || 'DETACHED'}, expected main or an exact linked main checkout with --ci-run-id`);
+  }
+  if (run('git', ['status', '--porcelain', '--untracked-files=all'])) fail('working tree is dirty');
 
-  run('git', ['fetch', '--quiet', 'origin']);
+  verifyReleaseOrigin();
+  run('git', ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+  if (!branch) {
+    const [gitDir, commonDir] = run('git', ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir']).split('\n');
+    if (!gitDir || !commonDir || gitDir === commonDir ||
+        run('git', ['rev-parse', 'HEAD']) !== run('git', ['rev-parse', 'refs/remotes/origin/main'])) {
+      fail('detached checkout is not a linked worktree at the exact refreshed origin/main');
+    }
+    return;
+  }
   const upstream = run('git', [
     'rev-parse',
-    '--abbrev-ref',
     '--symbolic-full-name',
     '@{u}',
   ]);
+  if (upstream !== 'refs/remotes/origin/main') fail('main must track origin/main');
   const [behind, ahead] = run('git', [
     'rev-list',
     '--left-right',
@@ -49,7 +59,7 @@ function verifyGitState() {
     `${upstream}...HEAD`,
   ]).split(/\s+/).map(Number);
   if (behind !== 0 || ahead !== 0) {
-    fail(`branch is not synced with ${upstream}: ahead ${ahead}, behind ${behind}`);
+    fail(`branch is not synced with origin/main: ahead ${ahead}, behind ${behind}`);
   }
 }
 
@@ -104,6 +114,14 @@ function verifyCi(slug, sha) {
 const foodBinding = 'TECHDATA_FOOD_SOURCE';
 const knownFoodSources = ['techdata', 'food'];
 const versionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const ownerFlag = 'MCP_ENABLED_FLEET_OWNER_READ';
+const ownerDomain = 'mcp.sassmaker.com';
+const ownerService = {
+  binding: 'FLEET_OWNER_MCP',
+  service: 'app-health-fleet-owner',
+  entrypoint: 'FleetOwnerMcp',
+};
+const ownerCompatibilityFlags = ['enable_request_signal', 'enable_abortsignal_rpc'];
 
 function readWranglerMetadata(...args) {
   try {
@@ -111,7 +129,7 @@ function readWranglerMetadata(...args) {
     return JSON.parse(run('pnpm', ['exec', 'wrangler', ...args, '--json']));
   } catch {
     // Never surface the CLI's stdout/stderr; version metadata includes other bindings.
-    fail('could not read active Worker metadata to preserve the public Food source');
+    fail('could not read active Worker metadata to preserve gateway activation and the public Food source');
   }
 }
 
@@ -120,13 +138,13 @@ function activeVersionId() {
   const versions = deployment?.versions;
   if (!Array.isArray(versions) || versions.length !== 1 || versions[0]?.percentage !== 100 ||
       typeof versions[0].version_id !== 'string' || !versionIdPattern.test(versions[0].version_id)) {
-    fail('cannot preserve Food source without one identifiable 100% active version');
+    fail('cannot preserve gateway activation or Food source without one identifiable 100% active version');
   }
 
   return versions[0].version_id;
 }
 
-function activeFoodSource() {
+function activeGatewayState() {
   const id = activeVersionId();
   const version = readWranglerMetadata('versions', 'view', id);
   const bindings = version?.resources?.bindings;
@@ -141,24 +159,62 @@ function activeFoodSource() {
       (food[0].type !== 'plain_text' || !knownFoodSources.includes(food[0].text)))) {
     fail('active version has an invalid or ambiguous public Food source');
   }
-  if (activeVersionId() !== id) fail('active Worker version changed while resolving the Food source');
+  const flags = bindings.filter(binding => binding.name === ownerFlag);
+  const services = bindings.filter(binding => binding.name === ownerService.binding);
+  const compatibilityFlags = version.resources?.script_runtime?.compatibility_flags;
+  const ownerRead = flags.length > 0 || services.length > 0;
+  if (ownerRead && (flags.length !== 1 || flags[0].type !== 'plain_text' || flags[0].text !== '1' ||
+      services.length !== 1 || services[0].type !== 'service' || services[0].service !== ownerService.service ||
+      services[0].entrypoint !== ownerService.entrypoint || services[0].environment !== 'production' ||
+      !Array.isArray(compatibilityFlags) || !ownerCompatibilityFlags.every(flag => compatibilityFlags.includes(flag)))) {
+    fail('active version has invalid or ambiguous Fleet owner MCP activation');
+  }
   // Versions predating the selector used the original Food API.
-  return food[0]?.text ?? 'food';
+  return { id, foodSource: food[0]?.text ?? 'food', ownerRead, compatibilityFlags,
+    secretNames: bindings.filter(binding => binding.type === 'secret_text').map(binding => binding.name) };
+}
+
+function baseConfig() {
+  const config = JSON.parse(readFileSync(join(root, 'wrangler.jsonc'), 'utf8'));
+  if (Object.hasOwn(config.vars ?? {}, ownerFlag) ||
+      config.services?.some(service => service.binding === ownerService.binding) ||
+      config.routes?.some(route => route.pattern === ownerDomain)) {
+    fail('tracked gateway configuration must leave Fleet owner MCP activation to the deploy command');
+  }
+  return config;
+}
+
+function activatedConfig(config, active, foodSource) {
+  const compatibilityFlags = [...new Set([...config.compatibility_flags, ...ownerCompatibilityFlags])];
+  if (!Array.isArray(active.compatibilityFlags) ||
+      !active.compatibilityFlags.every(flag => compatibilityFlags.includes(flag))) {
+    fail('cannot preserve active gateway compatibility flags in Fleet owner MCP configuration');
+  }
+  const required = [...new Set([...config.secrets.required, ...active.secretNames])];
+  return { ...config, main: resolve(root, config.main), $schema: undefined,
+    compatibility_flags: compatibilityFlags, keep_vars: true,
+    vars: { ...config.vars, [foodBinding]: foodSource, [ownerFlag]: '1' },
+    services: [...(config.services ?? []), ownerService],
+    routes: [...config.routes, { pattern: ownerDomain, custom_domain: true }],
+    secrets: { ...config.secrets, required },
+  };
 }
 
 const inputs = process.argv.slice(2);
 if (inputs[0] === '--') inputs.shift();
 let runId;
 let foodSource;
+let enableOwnerRead;
 for (let i = 0; i < inputs.length; i += 2) {
   const flag = inputs[i];
   const value = inputs[i + 1];
   if (flag === '--ci-run-id' && !runId && /^[1-9][0-9]{0,18}$/u.test(value)) runId = value;
   else if (flag === '--food-source' && !foodSource && knownFoodSources.includes(value)) foodSource = value;
-  else fail('expected --ci-run-id followed by a GitHub Actions run ID or --food-source techdata or food, each at most once');
+  else if (flag === '--fleet-owner-read' && !enableOwnerRead && value === 'enable') enableOwnerRead = true;
+  else fail('expected --ci-run-id followed by a GitHub Actions run ID, --food-source techdata or food, or --fleet-owner-read enable, each at most once');
 }
 
-verifyGitState();
+verifyGitState(runId);
 try {
   run('gh', ['auth', 'status']);
 } catch {
@@ -166,10 +222,13 @@ try {
 }
 
 const sha = run('git', ['rev-parse', 'HEAD']);
-const slug = githubSlug();
-if (runId) verifyExactRun(slug, sha, runId);
-else verifyCi(slug, sha);
-const source = foodSource ?? activeFoodSource();
+if (runId) verifyExactRun(releaseRepository, sha, runId);
+else verifyCi(releaseRepository, sha);
+const active = activeGatewayState();
+const source = foodSource ?? active.foodSource;
+const config = baseConfig();
+const ownerRead = enableOwnerRead || active.ownerRead;
+const releaseConfig = ownerRead ? activatedConfig(config, active, source) : undefined;
 if (foodSource === 'techdata') {
   try {
     run('pnpm', ['run', 'verify:food-source', 'candidate'], { stdio: 'pipe' });
@@ -178,10 +237,24 @@ if (foodSource === 'techdata') {
   }
 }
 
-const result = spawnSync(
-  'pnpm',
-  ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', `${foodBinding}:${source}`],
-  { cwd: root, env: process.env, stdio: 'inherit' },
-);
+verifyGitState(runId);
+if (run('git', ['rev-parse', 'HEAD']) !== sha) fail('source changed after exact main CI was verified');
+if (activeVersionId() !== active.id) fail('active Worker version changed while resolving gateway deployment configuration');
+let result;
+if (releaseConfig) {
+  const directory = mkdtempSync(join(tmpdir(), 'fleet-owner-mcp-release-'));
+  const path = join(directory, 'wrangler.json');
+  try {
+    writeFileSync(path, JSON.stringify(releaseConfig), { mode: 0o600, flag: 'wx' });
+    result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', path],
+      { cwd: root, env: process.env, stdio: 'inherit' });
+  } finally {
+    try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    rmdirSync(directory);
+  }
+} else {
+  result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', `${foodBinding}:${source}`],
+    { cwd: root, env: process.env, stdio: 'inherit' });
+}
 if (result.error) fail(result.error.message);
 if (result.status !== 0) fail(`pnpm exec wrangler deploy exited with status ${result.status}`);
