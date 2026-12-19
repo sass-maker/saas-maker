@@ -11,6 +11,8 @@ public struct Configuration: Sendable {
     public var contextHome: URL?
     public var contextProjects: [URL] = []
     public var includeProcessIdentities = false
+    public var browserHistory = false
+    public var deviceUsage = false
     public init() {}
 
     public static func parse(_ arguments: [String]) throws -> Self {
@@ -19,6 +21,8 @@ public struct Configuration: Sendable {
         while index < arguments.count {
             let flag = arguments[index]
             index += 1
+            if flag == "--browser-history" { config.browserHistory = true; continue }
+            if flag == "--device-usage" { config.deviceUsage = true; continue }
             if flag == "--include-process-identities" { config.includeProcessIdentities = true; continue }
             guard ["--storage-root", "--context-home", "--context-project"].contains(flag), index < arguments.count else {
                 throw DiagnosticError("Unknown or incomplete startup option. Use --help.")

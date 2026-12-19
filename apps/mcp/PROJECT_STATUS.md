@@ -261,6 +261,11 @@ monitoring and local adapter were removed from the gateway source.
 
 [SaaS Maker GitHub Issues](https://github.com/sass-maker/saas-maker/issues)
 
+## 2026-12-19: Local DaddyRad activity
+
+The stdio adapter adds three read-only activity tools. Browser domains and
+Mac app intervals require independent startup grants. No hosted route changed.
+
 ## 2026-11-12: DaddyRad source consolidation
 
 The local DaddyRad stdio adapter is part of MCP Connections at

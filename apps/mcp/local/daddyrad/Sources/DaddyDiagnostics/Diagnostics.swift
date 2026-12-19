@@ -27,6 +27,10 @@ public actor Diagnostics {
             let payload: Value
             switch name {
             case "daddy_capabilities": payload = capabilities()
+            case "browser_history", "device_usage", "activity_overview":
+                let query = try ActivityQuery(arguments, limit: integer(arguments, "limit", default: 10, range: 1...50),
+                                              offset: integer(arguments, "offset", default: 0, range: 0...5000))
+                payload = try query.run(name, config: config)
             case "performance_snapshot": payload = try await snapshot(limit: integer(arguments, "limit", default: 15, range: 1...50))
             case "performance_process_history": payload = try history(token: string(arguments, "process_token"))
             case "performance_capture": payload = try await capture(seconds: integer(arguments, "seconds", default: 15, range: 3...120))
@@ -47,12 +51,13 @@ public actor Diagnostics {
 
     private func capabilities() -> Value {
         .object(["schema": "daddyrad.diagnostics.v1", "engines": ["PerformanceCore", "ContextCore", "DiskCore", "BrowserCore"],
+            "browserHistory": .bool(config.browserHistory), "deviceUsage": .bool(config.deviceUsage),
             "storageRoots": .array(config.storageRoots.map { .string($0.path) }),
             "contextHome": config.contextHome.map { .string($0.path) } ?? .null,
             "contextProjects": .array(config.contextProjects.map { .string($0.path) }),
             "processIdentityDisclosure": .bool(config.includeProcessIdentities), "readOnly": true,
             "limits": .object(["captureSeconds": 120, "retainedCaptures": 10, "historySeconds": 300, "scanEntries": 20000, "scanSeconds": 30, "responseBytes": 131072]),
-            "privacy": "Local collection does not prevent the connected agent from sending returned evidence to its model provider. No prompts, environment variables, credentials, browser history or command arguments are returned.",
+            "privacy": "Local collection does not prevent the connected agent from sending returned evidence to its model provider. No prompts, environment variables, credentials, full URLs, titles or command arguments are returned.",
             "scope": "Core engines run in this executable. This is not a connection to the four apps' live UI, security bookmarks, cached history or provider accounts."])
     }
 

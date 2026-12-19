@@ -10,7 +10,7 @@ The unified GUI and the legacy apps can stay closed.
 
 ## Build and connect
 
-Source preview: `mcp-v0.1.0`, now maintained as a local MCP Connections
+Source preview: `mcp-v0.2.0`, now maintained as a local MCP Connections
 adapter in `sass-maker/saas-maker` under `apps/mcp/local/daddyrad`.
 Requires macOS 15+ and Swift 6.1+. SwiftPM fetches the four public native
 engines at the exact revisions in `Package.swift` and
@@ -69,11 +69,32 @@ rejected (for example use `/private/tmp/...` rather than `/tmp/...`). Roots
 cannot be expanded by a tool call. Names, PIDs and process project paths are
 omitted unless the operator adds `--include-process-identities` at startup.
 
+## Personal activity
+
+Add `--browser-history` and/or `--device-usage` to a trusted local client’s
+startup arguments. These are independent grants. The client can send results
+to its model provider. No activity is collected until a tool is called.
+
+Ask for “my day so far”, “when did I visit example.org?” or “which apps
+did I use between 9 and 11?” Use ISO 8601 `start` (inclusive) and `end`
+(exclusive) with time zones for past windows up to 31 days. The default is
+local midnight through now. Detail tools accept `limit` and `offset`.
+
+BrowserCore discovers standard local profiles. Each read covers at most 32
+profiles per browser and 50,000 recent records per profile before filters.
+Locked Chromium databases up to 128 MiB without a WAL can use a transient
+in-memory snapshot that may lag. macOS usage reads up to 50,000 records
+from Knowledge. Permissions, OS changes and missing records limit coverage.
+Check source counts, `partial` and `unavailable` before inferring inactivity.
+
 ## Tools
 
 | Tool | Evidence and use |
 | --- | --- |
 | `daddy_capabilities` | Selected scopes, privacy mode, engines and limits. |
+| `activity_overview` | Top apps and sites in one time window. |
+| `browser_history` | Recent visits or ranked domains, filtered by browser or domain including subdomains. |
+| `device_usage` | App totals or sessions by bundle ID, with overlapping intervals counted once in total time. |
 | `performance_snapshot` | Native system CPU/memory/thermal and top processes; default 15, maximum 50. CPU rates may need a second sample. |
 | `performance_process_history` | Resident-memory trend for a snapshot's opaque process token. Request snapshots every 10–20 seconds; gaps over 30 seconds reset continuity. |
 | `performance_capture` | 3–120 seconds of native sampling with existing diagnostic and fan-investigation analysis. |
@@ -120,8 +141,8 @@ BrowserDaddy settings remain unverified. No browser is launched.
 - Responses are limited to 128 KiB. Missing observations are unknown. Fan RPM,
   raw temperature and GPU activity are unmeasured.
 - No shell, stopping processes, deletion, config writes, provider credentials,
-  prompts, command arguments, environment variables, transcripts, browser
-  history, tab inspection or browser automation tools are exposed.
+  prompts, command arguments, environment variables, transcripts, page titles,
+  full history URLs, tab inspection or browser automation tools are exposed.
 - Returned paths/skill names are local evidence that the connected client may
   send to its model provider. Local collection does not make that client private.
 
@@ -132,7 +153,7 @@ node scripts/check.mjs
 ```
 
 The protocol driver creates disposable roots and checks initialization, listing,
-all eight calls, two real native captures, policy/classification/routing,
+the eight original calls and denied activity calls, two real native captures, policy/classification/routing,
 scope and linked-policy denial, scan-budget cancellation, redaction, invalid
 requests and EOF shutdown.
 It reports point-in-time RSS samples after requests; these are not a continuous
