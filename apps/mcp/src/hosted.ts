@@ -13,6 +13,7 @@ interface HostedRouteBase {
   scope?: string;
   writeScope?: string;
   preserveLegacyReads?: boolean;
+  requiresDelegatedRead?: boolean;
   toolScopes?: Readonly<Record<string, readonly string[]>>;
   tokenSecret?: PrivateTokenSecret;
   productionStatus?: "prepared";
@@ -170,6 +171,7 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     oauthAudience: "https://mcp.significanthobbies.com/anchor/mcp",
     scope: "anchor.read",
     writeScope: "anchor.write",
+    requiresDelegatedRead: true,
     productionStatus: "prepared",
     serverName: "anchor-by-significant-hobbies",
     upstreamUrl: "https://personal-platform.sarthakagrawal927.workers.dev/anchor/mcp",
@@ -470,7 +472,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
-      upstreamTimeoutMs: 25_000,
+      upstreamTimeoutMs: 45_000,
       ...(anchorWrites ? { writeScope: "anchor.icloud.write", preserveLegacyReads: true } : {}),
       toolScopes: {
         connect_icloud: ["anchor.read"],

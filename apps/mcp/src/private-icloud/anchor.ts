@@ -97,9 +97,11 @@ async function page(client: CloudKitClient, owner: string, kind: Kind, cursor?: 
 async function allRows(client: CloudKitClient, owner: string, kind: Kind) {
   const records = new Map<string, AnchorRow>();
   let cursor: string | undefined;
-  // Leave enough time for a full CloudKit request and any subsequent write.
-  // Stopping between pages preserves the already rotated Apple credential.
-  const lastPageStart = Date.now() + 4_000;
+  // The live zone required 12 pages (~15.5 seconds) to resolve one tag.
+  // The gateway allows 45 seconds, leaving time for the final 8-second Apple
+  // request, an optional 8-second write, and credential persistence.
+  // Stop between pages to preserve the already rotated Apple credential.
+  const lastPageStart = Date.now() + 20_000;
   for (let pages = 0; pages < 60 && Date.now() < lastPageStart; pages++) {
     const result = await page(client, owner, kind, cursor);
     for (const name of result.removedNames) records.delete(name);

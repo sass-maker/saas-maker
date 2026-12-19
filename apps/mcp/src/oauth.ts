@@ -173,7 +173,7 @@ function validAuth0Claims(
     typeof payload.iat === "number" &&
     payload.exp > payload.iat &&
     payload.exp - payload.iat <= MAX_ACCESS_TOKEN_LIFETIME_SECONDS + CLOCK_TOLERANCE_SECONDS &&
-    (route.authMode === "owner-federated" || (route.writeScope && !route.preserveLegacyReads)
+    (route.requiresDelegatedRead || route.authMode === "owner-federated" || (route.writeScope && !route.preserveLegacyReads)
       ? delegatedScopes(payload) : grantedPermissions(payload)).has(expectedScope);
 }
 

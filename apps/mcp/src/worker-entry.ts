@@ -1,6 +1,6 @@
 import { monitorAppHealthRequest, type RequestStageTiming } from "./app-health.js";
 import { FLEET_QA_HEADER, techDataEventForTool } from "./techdata-usage.js";
-import { enabledFleetOwnerMcp, fleetOwnerHostRequestAllowed, forwardsOAuthToken, openAiChallengeSecret, requestHostedRoute } from "./hosted.js";
+import { enabledFleetOwnerMcp, fleetOwnerHostRequestAllowed, forwardsOAuthToken, openAiChallengeSecret, requestHostedRoute, routeForActivation } from "./hosted.js";
 import {
   authorizeOAuthRequest,
   handleOAuthMetadataRequest,
@@ -55,7 +55,7 @@ async function handleRequest(request: Request, env: HostedWorkerEnv, stages: Req
 
   const url = new URL(request.url);
   const ownerBinding = enabledFleetOwnerMcp(env);
-  const route = requestHostedRoute(url, Boolean(ownerBinding));
+  const registered = requestHostedRoute(url, Boolean(ownerBinding));
   const fleetOwnerMcp = ownerBinding ? {
     async handle(upstreamRequest: Request): Promise<Response> {
       const started = performance.now();
@@ -71,6 +71,8 @@ async function handleRequest(request: Request, env: HostedWorkerEnv, stages: Req
     techdataFoodSource: env.TECHDATA_FOOD_SOURCE === "techdata",
     writeProducts: env.MCP_ENABLED_WRITE_PRODUCTS?.split(",").map((id) => id.trim()).filter(Boolean) ?? [],
   };
+  // Verify the same delegated scopes that the activated dispatch route uses.
+  const route = registered && routeForActivation(registered, activation.writeProducts);
   const upstreamFetch: typeof fetch = async (input, init) => {
     const started = performance.now();
     try {
