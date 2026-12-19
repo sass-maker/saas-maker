@@ -259,7 +259,7 @@ test("gateway activation preserves the legacy Anchor route and does not infer iC
   const read = routeForActivation(legacy, ["anchor", "anchor-icloud-read"]);
   assert.equal(read.kind, "native");
   assert.equal(read.upstreamUrl, "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
-  assert.equal(read.kind === "native" && read.upstreamTimeoutMs, 25_000);
+  assert.equal(read.kind === "native" && read.upstreamTimeoutMs, 45_000);
   assert.equal(read.writeScope, undefined);
   assert.ok(read.toolScopes?.connect_icloud);
   assert.equal(read.toolScopes?.anchor_create_tag, undefined);
@@ -271,19 +271,30 @@ test("Anchor stops a long scan between pages without clearing the rotated creden
   const otherId = "12d56f8b-5af6-482d-8fe0-a0c43459f73b";
   const { db } = await database();
   const sessions = new ICloudSessions(product, { ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions" });
-  let time = Date.now(), requests = 0, long = true;
+  let time = Date.now(), requests = 0, pagesRemaining = Infinity, pageLatencyMs = 5_000;
   t.mock.method(Date, "now", () => time);
   const record = (id: string, name: string) => ({ recordName: name, recordChangeTag: "1", recordType: "CD_SavedTag", zoneID,
     fields: { CD_entityName: { value: "SavedTag" }, CD_id: { value: id }, CD_name: { value: name } } });
-  t.mock.method(globalThis, "fetch", async (input: URL) => {
+  t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
     const reply = (data: object) => Response.json(data, { headers: { "X-Apple-CloudKit-Web-Auth-Token": `next-${++requests}` } });
     if (input.pathname.endsWith("users/current")) {
       if (!input.searchParams.has("ckWebAuthToken")) return Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED", redirectURL: "https://idmsa.apple.com/auth" });
       return reply({ userRecordName: zoneID.ownerRecordName });
     }
+    if (input.pathname.endsWith("records/modify")) {
+      const operation = JSON.parse(String(init.body)).operations[0];
+      assert.equal(operation.operationType, "update");
+      assert.equal(operation.record.recordName, "unique");
+      assert.equal(operation.record.recordChangeTag, "1");
+      const archivedAt = operation.record.fields.CD_archivedAt;
+      assert.equal(archivedAt.value, time);
+      time += 8_000;
+      const updated = record(otherId, "unique");
+      return reply({ records: [{ ...updated, recordChangeTag: "2", fields: { ...updated.fields, CD_archivedAt: archivedAt } }] });
+    }
     assert.ok(input.pathname.endsWith("changes/zone"));
-    if (long) {
-      time += 5_000;
+    time += pageLatencyMs;
+    if (--pagesRemaining > 0) {
       return reply({ zones: [{ zoneID, moreComing: true, syncToken: "next-page", records: [] }] });
     }
     return reply({ zones: [{ zoneID, moreComing: false, records: [record(tagId, "duplicate-a"), record(tagId, "duplicate-b"), record(otherId, "unique")] }] });
@@ -295,10 +306,34 @@ test("Anchor stops a long scan between pages without clearing the rotated creden
   const staged = await sessions.stageApple(opened.browser, "initial");
   await sessions.finish(opened.browser, staged.confirmation);
   const context = { sessions, subject };
-  await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "scan_limit");
-  assert.equal(requests, 2);
+  // A representative live scan was 12 pages taking about 15.5 seconds.
+  pageLatencyMs = 1_300;
+  pagesRemaining = 12;
+  const beforeRead = requests;
+  const read = await anchorTools.anchor_get_record.call(context, { type: "savedTag", id: otherId });
+  assert.equal((read as { id: string }).id, otherId.toUpperCase());
+  assert.equal(requests - beforeRead, 12);
   assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
-  long = false;
+
+  // The last page may start just before the scan cutoff, and the subsequent
+  // write may need its full Apple request timeout before releasing the lease.
+  pagesRemaining = 4;
+  pageLatencyMs = 6_500;
+  const beforeWrite = requests;
+  const startWrite = time;
+  const updated = await anchorTools.anchor_update_tag.call(context, { id: otherId, expectedVersion: "1", archived: true, confirm: true });
+  assert.equal((updated as { version: string }).version, "2");
+  assert.equal(requests - beforeWrite, 5);
+  assert.equal(time - startWrite, 34_000);
+  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
+
+  pagesRemaining = Infinity;
+  pageLatencyMs = 5_000;
+  const beforeLimit = requests;
+  await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "scan_limit");
+  assert.equal(requests - beforeLimit, 4);
+  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
+  pagesRemaining = 1;
   await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "conflict");
   await assert.rejects(anchorTools.anchor_update_tag.call(context, { id: tagId, expectedVersion: "1", archived: true, confirm: true }), (error: CloudKitError) => error.code === "conflict");
   const unique = await anchorTools.anchor_get_record.call(context, { type: "savedTag", id: otherId });

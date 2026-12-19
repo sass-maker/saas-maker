@@ -1049,6 +1049,55 @@ test("runtime activation preserves Anchor's unauthenticated OAuth challenge", as
   assert.match(enabled.headers.get("www-authenticate") ?? "", /anchor.read anchor.write/u);
 });
 
+test("worker authorizes the active Anchor iCloud route using its independent delegated consent", async t => {
+  const fixture = await signingFixture();
+  const anchorIssuer = "https://anchor-icloud-activation-test.us.auth0.com/";
+  const audience = "https://mcp.significanthobbies.com/anchor/mcp";
+  const upstream = "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp";
+  const readScope = "anchor.read";
+  const writeScope = "anchor.icloud.write";
+  const full = await fixture.token({ issuer: anchorIssuer, audience, scope: `${readScope} ${writeScope}`, permissions: [readScope, writeScope] });
+  const legacy = await fixture.token({ issuer: anchorIssuer, audience, scope: `${readScope} anchor.write`, permissions: [readScope, "anchor.write"] });
+  const permissionOnly = await fixture.token({ issuer: anchorIssuer, audience, scope: readScope, permissions: [readScope, writeScope] });
+  const noReadConsent = await fixture.token({ issuer: anchorIssuer, audience, scope: writeScope, permissions: [readScope, writeScope] });
+  const active = { ...env, AUTH0_ISSUER: anchorIssuer, MCP_ENABLED_WRITE_PRODUCTS: "anchor,anchor-icloud-read,anchor-icloud" } as HostedWorkerEnv;
+  const readOnly = { ...active, MCP_ENABLED_WRITE_PRODUCTS: "anchor,anchor-icloud-read" };
+  const calls: Array<{ name: string; authorization: string | null }> = [];
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const href = input instanceof Request ? input.url : String(input);
+    if (href === `${anchorIssuer}.well-known/jwks.json`) return Response.json({ keys: [fixture.publicJwk] });
+    assert.equal(href, upstream);
+    const body = await new Response(init?.body).json() as { id: number; params: { name: string } };
+    calls.push({ name: body.params.name, authorization: new Headers(init?.headers).get("authorization") });
+    return Response.json({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: "confirmed by fixture" }] } });
+  });
+  const request = (token: string, name = "anchor_create_tag") => new Request(audience, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { confirm: true } } }),
+  });
+
+  const result = await worker.fetch(request(full), active);
+  assert.equal(result.status, 200);
+  assert.match(await result.text(), /confirmed by fixture/u);
+  assert.deepEqual(calls, [{ name: "anchor_create_tag", authorization: `Bearer ${full}` }]);
+  for (const token of [legacy, permissionOnly]) {
+    const denied = await worker.fetch(request(token), active);
+    assert.equal(denied.status, 403);
+    assert.match(denied.headers.get("www-authenticate") ?? "", /anchor\.read anchor\.icloud\.write/u);
+  }
+  for (const config of [active, readOnly]) {
+    const deniedRead = await worker.fetch(request(noReadConsent, "anchor_get_capabilities"), config);
+    assert.equal(deniedRead.status, 401);
+  }
+  const unavailableWrite = await worker.fetch(request(full), readOnly);
+  assert.equal(unavailableWrite.status, 200);
+  assert.equal((await unavailableWrite.json() as { result: { isError?: boolean } }).result.isError, true);
+  assert.equal(calls.length, 1);
+  const read = await worker.fetch(request(legacy, "anchor_get_capabilities"), readOnly);
+  assert.equal(read.status, 200);
+  assert.deepEqual(calls[1], { name: "anchor_get_capabilities", authorization: `Bearer ${legacy}` });
+});
+
 test("canonical Anchor discovery binds metadata to the client resource URL", async () => {
   const endpoint = "https://mcp.significanthobbies.com/anchor/mcp";
   const initialize = await worker.fetch(new Request(endpoint, {
