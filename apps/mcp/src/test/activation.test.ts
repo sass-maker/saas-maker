@@ -280,6 +280,15 @@ test("activation verifier distinguishes direct Anchor iCloud read from the legac
   const expected = ["anchor", "anchor-icloud-read", "anime-list", "swe-interview-prep", "calorie-icloud-read", "calorie"];
   assert.equal((await verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: expected })).ok, true);
   await rejectsWithCode(verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: [...expected, "anchor-icloud"] }), "resource_anchor_metadata_incompatible");
+  const qualification: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/.well-known/oauth-protected-resource/anchor/mcp")) {
+      const response = await fallback(input, init);
+      const metadata = await response.json() as Record<string, unknown>;
+      return json({ ...metadata, scopes_supported: ["anchor.read", "anchor.icloud.write"] }, true);
+    }
+    return fallback(input, init);
+  };
+  assert.equal((await verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: qualification, writeProducts: [...expected, "anchor-icloud"] })).ok, true);
 });
 
 
