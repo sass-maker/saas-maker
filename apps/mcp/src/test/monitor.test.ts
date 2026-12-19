@@ -904,7 +904,7 @@ test("shared MCP probes require matching response IDs, strict envelopes and vali
   const receipt = await runProductionMonitor({ fetchImpl: async (input, init) => {
     const req = new Request(input, init);
     const url = new URL(req.url);
-    if (req.method !== "POST" || (url.hostname !== "starboard-mcp.codevetter.com" && req.url !== saasMakerFirstPartyUrl)) {
+    if (req.method !== "POST" || (req.url !== "https://starboard-mcp.codevetter.com/starboard/mcp" && req.url !== saasMakerFirstPartyUrl)) {
       return productionFetch(req);
     }
     const message = await req.clone().json() as { id: number; method: string };
