@@ -244,6 +244,18 @@ pass its GitHub Actions run ID with `pnpm run deploy -- --ci-run-id 12345678901`
 verifies the run directly through GitHub, including its repository, workflow,
 branch, commit and completed result.
 
+A clean detached linked worktree at the refreshed exact `origin/main` may use
+that same explicit main CI receipt when the primary checkout has local work.
+
+After the Fleet owner API audience, owner identity and private App Health reader
+are qualified, enable the owner-only read route with
+`pnpm run deploy -- --ci-run-id 12345678901 --fleet-owner-read enable`. The deploy
+command derives the activation configuration from the tracked gateway config,
+preserves the existing public Food selector and OAuth secret binding names, and
+adds the exact owner hostname and named private service binding. The ordinary
+deploy leaves the initially disabled mode in place and preserves an already
+activated owner route. Ambiguous or incomplete activation metadata blocks deploy.
+
 STDIO entrypoints remain for source diagnostics and rollback, but are not
 registered in Codex:
 
