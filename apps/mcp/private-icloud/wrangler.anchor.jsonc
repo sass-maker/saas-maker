@@ -1,0 +1,28 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "anchor-icloud-mcp",
+  "main": "../src/private-icloud/anchor.ts",
+  "compatibility_date": "2026-08-11",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
+    "AUTH0_BROWSER_CLIENT_ID": "schb593USoqW5I62LyvQhdeJmOnd4h01",
+    "ICLOUD_WRITES_ENABLED": "0"
+  },
+  "d1_databases": [{
+    "binding": "ICLOUD_DB",
+    "database_name": "anchor-private-icloud",
+    "database_id": "20273986-d409-41b0-97ba-a45274468949",
+    "migrations_dir": "migrations"
+  }],
+  "secrets": {
+    "required": ["CLOUDKIT_API_TOKEN", "ICLOUD_SESSION_SECRET"]
+  },
+  "observability": {
+    "enabled": false,
+    "logs": { "enabled": false, "invocation_logs": false },
+    "traces": { "enabled": false }
+  }
+}
