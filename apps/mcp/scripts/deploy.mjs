@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -249,12 +249,19 @@ if (releaseConfig) {
     result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', path],
       { cwd: root, env: process.env, stdio: 'inherit' });
   } finally {
-    try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    rmdirSync(directory);
+    // Wrangler creates its own .wrangler scratch tree beside the temporary config.
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch (error) {
+      console.warn(`deploy cleanup warning: could not remove ${directory} (${error.code ?? 'unknown error'})`);
+    }
   }
 } else {
   result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', `${foodBinding}:${source}`],
     { cwd: root, env: process.env, stdio: 'inherit' });
 }
 if (result.error) fail(result.error.message);
-if (result.status !== 0) fail(`pnpm exec wrangler deploy exited with status ${result.status}`);
+if (result.status !== 0) {
+  console.error(`deploy blocked: pnpm exec wrangler deploy exited with status ${result.status}`);
+  process.exit(Number.isInteger(result.status) && result.status > 0 ? result.status : 1);
+}
