@@ -153,14 +153,15 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   const { db } = await database();
   const keyPair = await generateKeyPair("RS256");
   const workerEnv = { ...env, AUTH0_ISSUER: "https://companion-fixture.auth0.com/", ICLOUD_DB: db,
-    CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions", ICLOUD_WRITES_ENABLED: "0" };
+    CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions", ICLOUD_WRITES_ENABLED: "0",
+    ICLOUD_QUALIFICATION_SUBJECT: "" };
   const jwk = { ...await exportJWK(keyPair.publicKey), kid: "fixture", alg: "RS256", use: "sig" };
   t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
     assert.equal(String(input), workerEnv.AUTH0_ISSUER + ".well-known/jwks.json");
     return Response.json({ keys: [jwk] });
   });
-  const sign = (scope: string) => new SignJWT({ scope }).setProtectedHeader({ alg: "RS256", kid: "fixture" })
-    .setIssuer(workerEnv.AUTH0_ISSUER).setAudience(product.audience).setSubject(subject)
+  const sign = (scope: string, who = subject) => new SignJWT({ scope }).setProtectedHeader({ alg: "RS256", kid: "fixture" })
+    .setIssuer(workerEnv.AUTH0_ISSUER).setAudience(product.audience).setSubject(who)
     .setIssuedAt().setExpirationTime("5m").sign(keyPair.privateKey);
   const legacy = await sign("anchor.read anchor.write");
   const full = await sign("anchor.read anchor.icloud.write");
@@ -174,6 +175,15 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   assert.ok(readTools.includes("connect_icloud"));
   assert.ok(!readTools.includes('"name":"anchor_create_tag"'));
   assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /insufficient_scope/u);
+  workerEnv.ICLOUD_WRITES_ENABLED = "qualification";
+  assert.ok(!(await (await rpc("tools/list", undefined, full)).text()).includes('"name":"anchor_create_tag"'));
+  workerEnv.ICLOUD_QUALIFICATION_SUBJECT = subject;
+  const otherFull = await sign("anchor.read anchor.icloud.write", otherSubject);
+  assert.ok(!(await (await rpc("tools/list", undefined, otherFull)).text()).includes('"name":"anchor_create_tag"'));
+  assert.match(await (await rpc("tools/call", "disconnect_icloud", otherFull)).text(), /insufficient_scope/u);
+  assert.match(await (await rpc("tools/list", undefined, legacy)).text(), /anchor_create_tag/u);
+  assert.match(await (await rpc("tools/call", "disconnect_icloud", legacy)).text(), /insufficient_scope/u);
+  assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /"connected":false/u);
   workerEnv.ICLOUD_WRITES_ENABLED = "1";
   assert.match(await (await rpc("tools/list", undefined, legacy)).text(), /anchor_create_tag/u);
   assert.match(await (await rpc("tools/call", "disconnect_icloud", legacy)).text(), /insufficient_scope/u);
