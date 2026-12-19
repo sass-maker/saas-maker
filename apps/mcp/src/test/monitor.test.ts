@@ -947,3 +947,28 @@ test("RolePatch requires its exact public catalog without requiring account auth
       [plugin, id, errorCode]), [["rolepatch", "direct-tools-catalog", "tool_catalog_parity_invalid"]]);
   }
 });
+
+
+test("Anchor direct monitoring follows staged read and explicitly activated iCloud write scopes", async () => {
+  const base = ["anchor", "anime-list", "swe-interview-prep", "calorie-icloud-read", "calorie", "anchor-icloud-read"];
+  for (const writeEnabled of [false, true]) {
+    const writeProducts = writeEnabled ? [...base, "anchor-icloud"] : base;
+    const anchorUrl = "https://mcp.significanthobbies.com/anchor/mcp";
+    const resourceUrl = "https://mcp.significanthobbies.com/.well-known/oauth-protected-resource/anchor/mcp";
+    const receipt = await runProductionMonitor({ includeDirect: true, writeProducts, fetchImpl: async (input, init) => {
+      const req = new Request(input, init);
+      if (req.url === anchorUrl) return responseJson({}, 401, true, {
+        "WWW-Authenticate": 'Bearer resource_metadata="' + resourceUrl + '", scope="anchor.read"',
+      });
+      if (req.url === resourceUrl) return responseJson({
+        resource: anchorUrl, authorization_servers: [PRODUCTION_AUTH0_ISSUER],
+        scopes_supported: writeEnabled ? ["anchor.read", "anchor.icloud.write"] : ["anchor.read"],
+        bearer_methods_supported: ["header"],
+      });
+      return directProductionFetch(req);
+    } });
+    assert.equal(receipt.summary.total, 77);
+    assert.deepEqual(receipt.checks.filter(check => check.plugin === "anchor").map(check => check.status),
+      ["passed", "passed", "passed"]);
+  }
+});

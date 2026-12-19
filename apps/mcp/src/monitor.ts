@@ -923,13 +923,20 @@ async function directOAuthServerCheck(fetchImpl: typeof fetch, route: DirectOAut
   return { httpStatus: response.status };
 }
 
-function monitorDirectConnections(fetchImpl: typeof fetch, issuer: string): Promise<ProductionMonitorCheck[]> {
+function monitorDirectConnections(
+  fetchImpl: typeof fetch, issuer: string, writeProducts?: readonly string[],
+): Promise<ProductionMonitorCheck[]> {
+  const anchor = HOSTED_ROUTES["/anchor/mcp"]!;
+  const activeAnchor = writeProducts ? routeForActivation(anchor, writeProducts) : anchor;
+  const anchorChallenge = initialOAuthScope(activeAnchor);
+  if (!activeAnchor.scope || !anchorChallenge) throw new MonitorError("oauth_challenge_invalid");
   const oauthRoutes: DirectOAuthRoute[] = [
     {
       plugin: "anchor", url: "https://mcp.significanthobbies.com/anchor/mcp", issuer,
       serverMetadata: "https://mcp.significanthobbies.com/.well-known/oauth-authorization-server",
       authorizationEndpoint: new URL("authorize", issuer).href, tokenEndpoint: new URL("oauth/token", issuer).href,
-      scopes: ["anchor.read", "anchor.write"], challengeScopes: ["anchor.read", "anchor.write"],
+      scopes: activeAnchor.writeScope ? [activeAnchor.scope, activeAnchor.writeScope] : [activeAnchor.scope],
+      challengeScopes: anchorChallenge.split(/ +/),
       requireNoStore: true,
     },
     {
@@ -1001,7 +1008,7 @@ export async function runProductionMonitor(
       options.personalAuthorizations?.[entry.route.id],
     );
   });
-  const directChecks = options.includeDirect ? [monitorDirectConnections(fetchImpl, issuer)] : [];
+  const directChecks = options.includeDirect ? [monitorDirectConnections(fetchImpl, issuer, options.writeProducts)] : [];
   const nested = await Promise.all([...hostedChecks, monitorFirstPartySaasMaker(fetchImpl), ...directChecks]);
   const checks = nested.flat().sort((left, right) =>
     left.plugin.localeCompare(right.plugin) || left.id.localeCompare(right.id)
