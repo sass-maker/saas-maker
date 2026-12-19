@@ -160,11 +160,11 @@ struct ActivityQuery {
 
     // Rows arrive in descending start order. Count the union, even across apps.
     private func seconds(_ sessions: [Session]) -> Double {
-        var boundary = end
+        var coveredThrough = start
         var total = 0.0
-        for session in sessions {
-            total += min(boundary, session.to).timeIntervalSince(session.from)
-            boundary = session.from
+        for session in sessions.reversed() where session.to > coveredThrough {
+            total += session.to.timeIntervalSince(max(coveredThrough, session.from))
+            coveredThrough = session.to
         }
         return total
     }

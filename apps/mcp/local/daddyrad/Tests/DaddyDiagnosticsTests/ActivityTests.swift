@@ -37,6 +37,18 @@ extension DiagnosticsTests {
         }
     }
 
+    func testNestedSessionsKeepTheOuterEnd() throws {
+        try withStore("knowledgeC.db", sql: """
+            CREATE TABLE ZOBJECT(ZSTREAMNAME, ZVALUESTRING, ZSTARTDATE REAL, ZENDDATE REAL);
+            INSERT INTO ZOBJECT VALUES ('/app/usage','a',10,50),('/app/usage','a',30,40),
+              ('/app/usage','b',32,35),('/app/usage','b',55,60);
+            """) { file, query in
+            guard case .object(let usage) = query.usage(file) else { return XCTFail() }
+            XCTAssertEqual(usage["recordedSeconds"], .double(45))
+            XCTAssertEqual(usage["rows"], [.object(["app": "a", "seconds": .double(40)])])
+        }
+    }
+
     func testVisitsFilterRedactAndRespectEnd() throws {
         try withStore("History.db", sql: """
             CREATE TABLE history_items(id INTEGER, url TEXT);
