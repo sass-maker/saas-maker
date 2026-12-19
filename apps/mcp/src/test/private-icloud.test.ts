@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { test } from "node:test";
+import { generateKeyPair, SignJWT } from "jose";
+import { CloudKitClient, CloudKitError } from "../private-icloud/cloudkit.js";
+import { ICloudSessions } from "../private-icloud/session.js";
+import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant } from "../private-icloud/oauth.js";
+import { anchorProduct, anchorTools } from "../private-icloud/anchor.js";
+import { HOSTED_ROUTES, routeForActivation } from "../hosted.js";
+
+const issuer = "https://fixture.auth0.com/";
+const subject = "google-oauth2|owner-a";
+const otherSubject = "google-oauth2|owner-b";
+const env = { AUTH0_ISSUER: issuer, AUTH0_BROWSER_CLIENT_ID: "test-browser-client" };
+const product = { ...anchorProduct, origin: "https://test-anchor.example" };
+const zoneID = { zoneName: "com.apple.coredata.cloudkit.zone", ownerRecordName: "apple-owner-a" };
+const tagId = "db2bc87f-9a3a-47ac-a2b9-b9bdc4eb0a19";
+
+async function database() {
+  const sql = new DatabaseSync(":memory:");
+  sql.exec(await readFile(new URL("../../private-icloud/migrations/0001_pairing.sql", import.meta.url), "utf8"));
+  const db = {
+    prepare(query: string) {
+      const statement = sql.prepare(query);
+      return {
+        bind(...args: SQLInputValue[]) {
+          return {
+            async first() { return statement.get(...args) ?? null; },
+            async run() { return { meta: { changes: Number(statement.run(...args).changes) } }; },
+          };
+        },
+      };
+    },
+    async batch(statements: Array<{ run(): Promise<{ meta: { changes: number } }> }>) {
+      sql.exec("BEGIN");
+      try {
+        const results = await Promise.all(statements.map(statement => statement.run()));
+        sql.exec("COMMIT");
+        return results;
+      } catch (error) { sql.exec("ROLLBACK"); throw error; }
+    },
+  } as unknown as D1Database;
+  return { sql, db };
+}
+
+test("CloudKit binds the exact private container, rejects redirects and persists rotated tokens before returning errors", async t => {
+  const saved: Array<string | null> = [];
+  const replies = [
+    new Response(JSON.stringify({ ok: true, ckWebAuthToken: "rotated1" }), { status: 200 }),
+    new Response(JSON.stringify({ serverErrorCode: "CONFLICT" }), { status: 409, headers: { "X-Apple-CloudKit-Web-Auth-Token": "rotated2" } }),
+    Response.redirect("https://untrusted.example/", 302),
+  ];
+  t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
+    assert.equal(input.origin, "https://api.apple-cloudkit.com");
+    assert.match(input.pathname, /\/iCloud\.com\.significanthobbies\.anchor\/production\/private\//u);
+    assert.equal(init.redirect, "manual");
+    assert.equal(new Headers(init.headers).get("Origin"), product.origin);
+    return replies.shift()!;
+  });
+  const client = new CloudKitClient(product, "api-token", "initial", async token => { saved.push(token); });
+  assert.deepEqual(await client.request("zones/list"), { ok: true });
+  await assert.rejects(client.request("records/modify", {}), (error: CloudKitError) => error.code === "conflict");
+  await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "upstream_error");
+  assert.deepEqual(saved, ["rotated1", "rotated2", null]);
+});
+
+test("MCP bearer and browser PKCE identity must match the exact product and user; permission claims cannot grant writes", async t => {
+  const keyPair = await generateKeyPair("RS256");
+  const publicKey = async () => keyPair.publicKey;
+  const sign = (claims: Record<string, unknown>, audience: string, who = subject) =>
+    new SignJWT(claims).setProtectedHeader({ alg: "RS256" }).setIssuer(issuer).setAudience(audience)
+      .setSubject(who).setIssuedAt().setExpirationTime("5m").sign(keyPair.privateKey);
+  const readOnly = await sign({ scope: "anchor.read", permissions: ["anchor.read", "anchor.write"] }, product.audience);
+  assert.deepEqual(await verifyProductGrant(new Request(product.origin, { headers: { Authorization: `Bearer ${readOnly}` } }), product, env, publicKey), { subject, write: false });
+  const wrongAudience = await sign({ scope: "anchor.read anchor.write" }, "https://other.example/mcp");
+  await assert.rejects(verifyProductGrant(new Request(product.origin, { headers: { Authorization: `Bearer ${wrongAudience}` } }), product, env, publicKey));
+  const browser = "a".repeat(64);
+  const state = "b".repeat(64);
+  const authorization = new URL(await browserAuthorizationURL(product, env, browser, state));
+  assert.equal(authorization.searchParams.get("code_challenge_method"), "S256");
+  assert.equal(authorization.searchParams.get("state"), state);
+  const nonce = authorization.searchParams.get("nonce")!;
+  let signed = await sign({ nonce }, env.AUTH0_BROWSER_CLIENT_ID);
+  t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
+    assert.equal(input.href, issuer + "oauth/token");
+    assert.equal(init.redirect, "manual");
+    const form = new URLSearchParams(String(init.body));
+    const verifier = form.get("code_verifier");
+    assert.ok(verifier);
+    const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))).toString("base64url");
+    assert.equal(challenge, authorization.searchParams.get("code_challenge"));
+    return Response.json({ id_token: signed });
+  });
+  assert.equal(await exchangeBrowserIdentity(product, env, browser, "code", subject, publicKey), subject);
+  signed = await sign({ nonce }, env.AUTH0_BROWSER_CLIENT_ID, otherSubject);
+  await assert.rejects(exchangeBrowserIdentity(product, env, browser, "code", subject, publicKey));
+  signed = await sign({ nonce: "wrong" }, env.AUTH0_BROWSER_CLIENT_ID);
+  await assert.rejects(exchangeBrowserIdentity(product, env, browser, "code", subject, publicKey));
+});
+
+test("pairing is product-scoped, browser-identity-bound, single-use, owner-pinned and token rotation leased", async t => {
+  const { sql, db } = await database();
+  const shared = { ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions" };
+  const a = new ICloudSessions(product, shared);
+  const b = new ICloudSessions({ ...product, id: "another", container: "iCloud.other.app" }, shared);
+  let counter = 0;
+  t.mock.method(globalThis, "fetch", async (input: URL) => {
+    if (!input.searchParams.has("ckWebAuthToken")) return Response.json({
+      serverErrorCode: "AUTHENTICATION_REQUIRED", redirectURL: "https://idmsa.apple.com/auth?fixture=true",
+    }, { status: 421 });
+    return Response.json({ userRecordName: "apple-owner-a" }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": `rotated-${++counter}` } });
+  });
+  async function pair(sessions: ICloudSessions, who: string) {
+    const started = await sessions.begin(who);
+    const ticket = new URL(started.url).searchParams.get("ticket")!;
+    const opened = await sessions.open(ticket);
+    await assert.rejects(sessions.open(ticket));
+    assert.deepEqual(await sessions.claimOAuthCallback(opened.browser, opened.state), { subject: who, purpose: "connect" });
+    await assert.rejects(sessions.claimOAuthCallback(opened.browser, opened.state));
+    await assert.rejects(sessions.verifyBrowser(opened.browser, who === subject ? otherSubject : subject));
+    await sessions.verifyBrowser(opened.browser, who);
+    const staged = await sessions.stageApple(opened.browser, "token");
+    await sessions.finish(opened.browser, staged.confirmation);
+    await assert.rejects(sessions.finish(opened.browser, staged.confirmation));
+  }
+  await pair(a, subject);
+  assert.equal((await a.status(subject)).connected, true);
+  assert.equal((await b.status(subject)).connected, false);
+  await assert.rejects(pair(a, otherSubject)); // same Apple owner cannot attach to a different subject
+  await pair(b, subject); // same iCloud identity can use another product independently
+  assert.equal((await b.status(subject)).connected, true);
+  assert.equal((await a.status(otherSubject)).connected, false);
+  const serialized = JSON.stringify(sql.prepare("SELECT encrypted_token FROM icloud_sessions").all());
+  assert.ok(!serialized.includes("rotated-"));
+  await a.withSession(subject, async client => {
+    await assert.rejects(a.withSession(subject, async () => true), (error: CloudKitError) => error.code === "busy");
+    await client.currentAccount();
+  });
+  assert.equal((await a.status(subject)).busy, false);
+  const revoke = await a.begin(subject, "disconnect");
+  const opened = await a.open(new URL(revoke.url).searchParams.get("ticket")!, "disconnect");
+  const identity = await a.claimOAuthCallback(opened.browser, opened.state);
+  assert.equal(await a.verifyBrowser(opened.browser, identity.subject, identity.purpose), null);
+  await a.finishDisconnect(opened.browser);
+  await assert.rejects(a.finishDisconnect(opened.browser));
+  assert.equal((await a.status(subject)).connected, false);
+  assert.equal((await b.status(subject)).connected, true);
+});
+
+test("Anchor reads only whitelisted fields and confirmed tag creation/archive uses the native zone and optimistic version", async t => {
+  let row: Record<string, unknown> | undefined;
+  let version = 0;
+  let counter = 0;
+  t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
+    const body = init.body ? JSON.parse(String(init.body)) : {};
+    const respond = (data: object) => Response.json(data, { headers: { "X-Apple-CloudKit-Web-Auth-Token": `next-${++counter}` } });
+    if (input.pathname.endsWith("changes/zone")) {
+      assert.equal(body.zones[0].zoneID.zoneName, zoneID.zoneName);
+      assert.ok(!body.desiredKeys.some((key: string) => /note|keywords|payload|continuity/i.test(key)));
+      return respond({ zones: [{ zoneID, moreComing: false, records: row ? [row] : [] }] });
+    }
+    if (input.pathname.endsWith("records/modify")) {
+      assert.equal(body.atomic, true);
+      assert.equal(body.zoneID.zoneName, zoneID.zoneName);
+      const operation = body.operations[0];
+      if (operation.operationType === "create") {
+        assert.equal(operation.record.recordType, "CD_SavedTag");
+        assert.notEqual(operation.record.recordName, tagId.toUpperCase());
+        assert.equal(operation.record.fields.CD_id.value, tagId.toUpperCase());
+      } else {
+        assert.equal(operation.operationType, "update");
+        assert.equal(operation.record.recordChangeTag, String(version));
+      }
+      row = { ...operation.record, recordType: "CD_SavedTag", zoneID, recordChangeTag: String(++version),
+        fields: { ...(row?.fields as object | undefined), ...operation.record.fields, CD_note: { value: "must-not-egress" } } };
+      return respond({ records: [row] });
+    }
+    throw new Error("Unexpected CloudKit endpoint");
+  });
+  const client = new CloudKitClient(product, "api", "token", async () => {});
+  const sessions = { withSession: async (_who: string, run: (client: CloudKitClient, owner: string) => Promise<object>) => run(client, zoneID.ownerRecordName) } as unknown as ICloudSessions;
+  const context = { sessions, subject };
+  await assert.rejects(anchorTools.anchor_create_tag.call(context, { id: tagId, name: "Fixture", confirm: false }));
+  const created = await anchorTools.anchor_create_tag.call(context, { id: tagId, name: "Fixture", confirm: true });
+  assert.equal(JSON.stringify(created).includes("must-not-egress"), false);
+  assert.deepEqual(await anchorTools.anchor_create_tag.call(context, { id: tagId, name: "Fixture", confirm: true }), created);
+  await assert.rejects(anchorTools.anchor_update_tag.call(context, { id: tagId, expectedVersion: "stale", confirm: true, archived: true }));
+  const archived = await anchorTools.anchor_update_tag.call(context, { id: tagId, expectedVersion: "1", archived: true, confirm: true });
+  assert.match(JSON.stringify(archived), /archivedAt/u);
+  assert.equal(JSON.stringify(archived).includes("must-not-egress"), false);
+});
+
+test("gateway activation preserves the legacy Anchor route and does not infer iCloud write consent from the old marker", () => {
+  const legacy = HOSTED_ROUTES["/anchor/mcp"]!;
+  assert.equal(legacy.kind, "native");
+  const unchanged = routeForActivation(legacy, ["anchor"]);
+  assert.equal(unchanged.kind, "native");
+  assert.equal(unchanged.upstreamUrl, legacy.upstreamUrl);
+  const read = routeForActivation(legacy, ["anchor", "anchor-icloud-read"]);
+  assert.equal(read.kind, "native");
+  assert.equal(read.upstreamUrl, "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
+  assert.equal(read.writeScope, undefined);
+  assert.ok(read.toolScopes?.connect_icloud);
+  assert.equal(read.toolScopes?.anchor_create_tag, undefined);
+  const write = routeForActivation(legacy, ["anchor", "anchor-icloud-read", "anchor-icloud"]);
+  assert.deepEqual(write.toolScopes?.anchor_create_tag, ["anchor.read", "anchor.write"]);
+});

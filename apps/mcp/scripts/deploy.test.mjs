@@ -172,6 +172,25 @@ test('deploy reports a failed Worker upload', async (t) => {
 
 const exactRunArgs = ['--ci-run-id', '12345678901'];
 
+test('deploy can release the Anchor private iCloud Worker without changing the gateway', async t => {
+  const result = await attempt(t, 'exact-success', ['--', ...exactRunArgs, '--private-icloud', 'anchor']);
+  assert.equal(result.status, 0, result.stderr);
+  const commands = result.calls.filter(call => call.tool === 'pnpm');
+  assert.deepEqual(commands.map(call => call.args), [
+    ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.anchor.jsonc'],
+  ]);
+  assert.equal(commands[0].config.name, 'anchor-icloud-mcp');
+  assert.equal(commands[0].config.observability.enabled, false);
+});
+
+test('rejects a simultaneous companion and gateway configuration change', async t => {
+  const result = await attempt(t, 'success', ['--private-icloud', 'anchor', '--food-source', 'food']);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /cannot modify the gateway/u);
+  assert.equal(result.calls.some(call => call.tool === 'pnpm'), false);
+});
+
+
 test('deploy can verify a successful exact main MCP workflow run directly', async (t) => {
   const result = await attempt(t, 'exact-success', ['--', ...exactRunArgs]);
   assert.equal(result.status, 0, result.stderr);

@@ -463,6 +463,28 @@ export function oauthResource(route: HostedRouteDefinition, fallback: string): s
 }
 
 export function routeForActivation(route: HostedRouteDefinition, writeProducts: readonly string[]): HostedRouteDefinition {
+  if (route.kind === "native" && route.id === "anchor" && writeProducts.includes("anchor-icloud-read")) {
+    const { writeScope: _legacyWriteScope, ...rest } = route;
+    const anchorWrites = writeProducts.includes("anchor-icloud") && writeProducts.includes("anchor");
+    return {
+      ...rest,
+      upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
+      ...(anchorWrites ? { writeScope: "anchor.write" } : {}),
+      toolScopes: {
+        connect_icloud: ["anchor.read"],
+        get_icloud_connection: ["anchor.read"],
+        request_icloud_disconnect: ["anchor.read"],
+        anchor_get_capabilities: ["anchor.read"],
+        anchor_list_records: ["anchor.read"],
+        anchor_get_record: ["anchor.read"],
+        ...(anchorWrites ? {
+          disconnect_icloud: ["anchor.read", "anchor.write"],
+          anchor_create_tag: ["anchor.read", "anchor.write"],
+          anchor_update_tag: ["anchor.read", "anchor.write"],
+        } : {}),
+      },
+    };
+  }
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;
   if (route.id === "calorie" && !writeProducts.includes("calorie-icloud-read")) {
     // The previous connection remains available until the product's new private

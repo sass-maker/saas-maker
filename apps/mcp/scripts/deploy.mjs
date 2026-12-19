@@ -205,15 +205,18 @@ if (inputs[0] === '--') inputs.shift();
 let runId;
 let foodSource;
 let enableOwnerRead;
+let privateICloud;
 for (let i = 0; i < inputs.length; i += 2) {
   const flag = inputs[i];
   const value = inputs[i + 1];
   if (flag === '--ci-run-id' && !runId && /^[1-9][0-9]{0,18}$/u.test(value)) runId = value;
   else if (flag === '--food-source' && !foodSource && knownFoodSources.includes(value)) foodSource = value;
   else if (flag === '--fleet-owner-read' && !enableOwnerRead && value === 'enable') enableOwnerRead = true;
-  else fail('expected --ci-run-id followed by a GitHub Actions run ID, --food-source techdata or food, or --fleet-owner-read enable, each at most once');
+  else if (flag === '--private-icloud' && !privateICloud && value === 'anchor') privateICloud = value;
+  else fail('expected --ci-run-id followed by a GitHub Actions run ID, --food-source techdata or food, --fleet-owner-read enable, or --private-icloud anchor, each at most once');
 }
 
+if (privateICloud && (foodSource || enableOwnerRead)) fail('private iCloud deploy cannot modify the gateway');
 verifyGitState(runId);
 try {
   run('gh', ['auth', 'status']);
@@ -224,6 +227,15 @@ try {
 const sha = run('git', ['rev-parse', 'HEAD']);
 if (runId) verifyExactRun(releaseRepository, sha, runId);
 else verifyCi(releaseRepository, sha);
+if (privateICloud) {
+  verifyGitState(runId);
+  if (run('git', ['rev-parse', 'HEAD']) !== sha) fail('source changed after exact main CI was verified');
+  const result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.anchor.jsonc'],
+    { cwd: root, env: process.env, stdio: 'inherit' });
+  if (result.error) fail(result.error.message);
+  if (result.status !== 0) fail('private iCloud Worker upload failed');
+  process.exit(0);
+}
 const active = activeGatewayState();
 const source = foodSource ?? active.foodSource;
 const config = baseConfig();

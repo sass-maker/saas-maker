@@ -949,7 +949,7 @@ async function handleNative(
         tool && typeof tool === "object" && !Array.isArray(tool) &&
         allowlist.has(String((tool as Record<string, unknown>).name ?? ""))
       );
-      if (route.id === "anchor") {
+      if (route.id === "anchor" && route.upstreamUrl === "https://personal-platform.sarthakagrawal927.workers.dev/anchor/mcp") {
         for (const tool of visibleTools) {
           if (tool.name === "anchor_list_records" || tool.name === "anchor_get_record") {
             const description = typeof tool.description === "string" ? tool.description : "";
