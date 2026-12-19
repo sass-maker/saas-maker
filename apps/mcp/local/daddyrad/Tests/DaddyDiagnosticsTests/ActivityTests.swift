@@ -67,6 +67,15 @@ extension DiagnosticsTests {
             guard case .object(let result) = query.history(roots: [root], ranked: true) else { return XCTFail() }
             XCTAssertEqual(result["rows"], [.object(["domain": "example.org", "visits": 1])])
             XCTAssertEqual(result["partial"], false)
+
+            XCTAssertEqual(sqlite3_exec(lock, "UPDATE urls SET url='https://pending.example.org'", nil, nil, nil), SQLITE_OK)
+            XCTAssertEqual(sqlite3_db_cacheflush(lock), SQLITE_OK)
+            guard case .object(let writing) = query.history(roots: [root], ranked: true) else { return XCTFail() }
+            XCTAssertNotNil(writing["unavailable"])
+            XCTAssertNil(writing["rows"])
+            XCTAssertEqual(sqlite3_exec(lock, "ROLLBACK", nil, nil, nil), SQLITE_OK)
+            guard case .object(let restored) = query.history(roots: [root], ranked: true) else { return XCTFail() }
+            XCTAssertEqual(restored["rows"], result["rows"])
         }
     }
 

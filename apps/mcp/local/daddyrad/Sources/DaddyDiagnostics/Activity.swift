@@ -1,4 +1,5 @@
 import BrowserCore
+import Darwin
 import Foundation
 import MCP
 import SQLite3
@@ -203,6 +204,42 @@ struct ActivityQuery {
         }
     }
 
+    private struct Stamp: Equatable {
+        let device: dev_t
+        let inode: ino_t
+        let bytes: off_t
+        let seconds: time_t
+        let nanos: Int
+
+        init(_ info: stat) {
+            device = info.st_dev
+            inode = info.st_ino
+            bytes = info.st_size
+            seconds = info.st_ctimespec.tv_sec
+            nanos = info.st_ctimespec.tv_nsec
+        }
+    }
+
+    private func snapshotState(_ file: URL) throws -> [Stamp] {
+        let failure = DiagnosticError("History changed during read.")
+        var info = stat()
+        guard lstat(file.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw failure }
+        let main = Stamp(info)
+        guard lstat(file.path + "-wal", &info) == -1, errno == ENOENT else { throw failure }
+        let fd = open(file.path + "-journal", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        if fd == -1 && errno == ENOENT { return [main] }
+        guard fd >= 0 else { throw failure }
+        defer { Darwin.close(fd) }
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { throw failure }
+        if info.st_size > 0 {
+            // SQLite marks the journal before spilling pages. Chromium can
+            // retain an invalidated journal with zero magic and page count.
+            var header = [UInt8](repeating: 0, count: 12)
+            guard Darwin.read(fd, &header, 12) == 12, header.allSatisfy({ $0 == 0 }) else { throw failure }
+        }
+        return [main, Stamp(info)]
+    }
+
     private func scan(_ file: URL, _ sql: String, epoch: Double, scale: Double,
                       deadline: ContinuousClock.Instant, onLock: (() -> Void)? = nil, consume: (OpaquePointer) -> Void) throws -> Bool {
         let failure = DiagnosticError("Activity source unavailable.")
@@ -223,16 +260,17 @@ struct ActivityQuery {
             guard let onLock, sqlite3_errcode(handle) == SQLITE_BUSY,
                   !FileManager.default.fileExists(atPath: file.path + "-wal") else { throw failure }
             onLock()
-            let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-            let before = try file.resourceValues(forKeys: keys)
-            let cap = 128 * 1024 * 1024
-            guard let count = before.fileSize, count > 0, count <= cap else { throw failure }
-            let input = try FileHandle(forReadingFrom: file)
+            let before = try snapshotState(file)
+            let count = Int(before[0].bytes)
+            guard count > 0, count <= 128 * 1024 * 1024 else { throw failure }
+            let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+            guard fd >= 0 else { throw failure }
+            let input = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             defer { try? input.close() }
-            guard var data = try input.read(upToCount: count), data.count == count,
-                  let stamp = before.contentModificationDate,
-                  stamp == (try URL(fileURLWithPath: file.path).resourceValues(forKeys: keys)).contentModificationDate
-            else { throw failure }
+            var info = stat()
+            guard fstat(fd, &info) == 0, Stamp(info) == before[0],
+                  var data = try input.read(upToCount: count), data.count == count,
+                  try snapshotState(file) == before else { throw failure }
             return try data.withUnsafeMutableBytes { bytes in
                 var snapshot: OpaquePointer?
                 defer { sqlite3_close(snapshot) }
