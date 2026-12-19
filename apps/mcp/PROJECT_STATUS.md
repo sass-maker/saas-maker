@@ -1,6 +1,6 @@
 # SaaS Maker MCP Connections
 
-## Anchor private iCloud MCP read stage (2026-12-19)
+## Anchor private iCloud MCP write qualification (2026-12-19)
 
 The shared private iCloud companion framework provisions Anchor with its own
 Worker, encrypted Apple session store and native SwiftData CloudKit projection.
@@ -10,7 +10,12 @@ the gateway is released. Reconnect the existing MCP with the same Google
 identity and confirm the Apple Account used by Anchor. A private-zone read
 qualifies the connection. Native tag mutations remain gated by the separately
 consented `anchor.icloud.write` scope, the companion write setting and the
-`anchor-icloud` gateway flag. See [the framework setup](private-icloud/README.md).
+`anchor-icloud` gateway flag. This source enables the write scope at the gateway
+and the account-restricted qualification mode at the companion. Only the
+configured test subject can discover or invoke candidate writes, still requiring
+explicit delegated consent. Release the companion first and confirm its read and
+native write qualification before moving beyond this restricted mode. See
+[the framework setup](private-icloud/README.md).
 
 ## Calorie iCloud MCP (2026-12-19)
 

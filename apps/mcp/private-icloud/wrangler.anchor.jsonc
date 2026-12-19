@@ -9,7 +9,7 @@
   "vars": {
     "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
     "AUTH0_BROWSER_CLIENT_ID": "schb593USoqW5I62LyvQhdeJmOnd4h01",
-    "ICLOUD_WRITES_ENABLED": "0"
+    "ICLOUD_WRITES_ENABLED": "qualification"
   },
   "d1_databases": [{
     "binding": "ICLOUD_DB",
@@ -18,7 +18,7 @@
     "migrations_dir": "migrations"
   }],
   "secrets": {
-    "required": ["CLOUDKIT_API_TOKEN", "ICLOUD_SESSION_SECRET"]
+    "required": ["CLOUDKIT_API_TOKEN", "ICLOUD_SESSION_SECRET", "ICLOUD_QUALIFICATION_SUBJECT"]
   },
   "observability": {
     "enabled": false,

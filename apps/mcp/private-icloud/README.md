@@ -29,8 +29,12 @@ web credential and pairing metadata in a dedicated D1 database.
    shared qualification tests). From clean, exact-main CI use
    `pnpm run deploy -- --private-icloud anchor --ci-run-id <run>` for Anchor.
    Apply its dedicated D1 migration before deployment. Keep adapter writes
-   disabled until an authenticated private read and native-compatible
-   reversible write are qualified with the product's native client.
+   disabled until an authenticated private read is qualified. For a reversible
+   native write test, set `ICLOUD_WRITES_ENABLED=qualification` and bind the
+   exact tester's OAuth subject as `ICLOUD_QUALIFICATION_SUBJECT`. Only that
+   authenticated subject sees write tools and still requires the delegated
+   write permission. Enable general writes (`ICLOUD_WRITES_ENABLED=1`) after
+   the native client's import and reverse-edit evidence passes.
 5. Use product-specific gateway activation flags, then refresh/reconnect the
    existing ChatGPT app. A new `anchor.icloud.write` permission (distinct from
    the legacy `anchor.write` grant) and explicit operation confirmation are
@@ -48,8 +52,8 @@ distraction classifications without private distraction text, private notes
 payloads, learned keywords or integration identifiers. The first write
 candidate is SavedTag create, rename, recolor, archive/restore. Existing native
 focus and planner state machines own timer/session mutations and relational
-planner operations; those require separate qualification. No write activation
-until native import and reverse-edit evidence establishes parity.
+planner operations; those require separate qualification. Restrict qualification
+to the authorized tester until native import and reverse-edit evidence establishes parity.
 
 Anchor's new route uses separate read and write activation markers; its earlier
 Hub write flag cannot activate the companion. Calorie's already-qualified

@@ -5,6 +5,7 @@ import { ICloudSessions, type ICloudSessionBindings } from "./session.js";
 
 export interface PrivateICloudBindings extends ICloudSessionBindings, OAuthBindings {
   ICLOUD_WRITES_ENABLED?: string;
+  ICLOUD_QUALIFICATION_SUBJECT?: string;
 }
 
 type ToolContext = { sessions: ICloudSessions; subject: string };
@@ -210,7 +211,8 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         if (!message.success) return rpcError(null, -32600, "Invalid request.");
         const { id, method, params } = message.data;
         if (id === undefined) return new Response(null, { status: 202 });
-        const writeEnabled = env.ICLOUD_WRITES_ENABLED === "1";
+        const writeEnabled = env.ICLOUD_WRITES_ENABLED === "1" ||
+          (env.ICLOUD_WRITES_ENABLED === "qualification" && env.ICLOUD_QUALIFICATION_SUBJECT === grant.subject);
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
