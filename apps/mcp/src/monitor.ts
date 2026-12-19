@@ -342,6 +342,8 @@ async function initializeCheck(
   const result = rpcResult(payload, 1, "initialize_result_invalid");
   if (!InitializeResultSchema.safeParse(result).success) throw new MonitorError("initialize_contract_invalid");
   const serverInfo = asRecord(result.serverInfo, "initialize_server_invalid");
+  const capabilities = asRecord(result.capabilities, "initialize_contract_invalid");
+  asRecord(capabilities.tools, "initialize_contract_invalid");
   if (result.protocolVersion !== PROTOCOL_VERSION || typeof serverInfo.name !== "string" ||
       !serverInfo.name.length || serverInfo.name.length > 120) {
     throw new MonitorError("initialize_contract_invalid");

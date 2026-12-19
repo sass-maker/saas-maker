@@ -911,8 +911,7 @@ test("shared MCP probes require matching response IDs, strict envelopes and vali
     const response = await productionFetch(req);
     const payload = await response.json() as { id: number; result: Record<string, unknown> };
     if (req.url === saasMakerFirstPartyUrl && message.method === "initialize") {
-      const { capabilities, ...malformed } = payload.result;
-      return responseJson({ ...payload, result: malformed });
+      return responseJson({ ...payload, result: { ...payload.result, capabilities: {} } });
     }
     if (url.hostname === "starboard-mcp.codevetter.com") {
       if (message.method === "initialize") return responseJson({ ...payload, id: 999 });
@@ -933,7 +932,7 @@ test("shared MCP probes require matching response IDs, strict envelopes and vali
 });
 
 test("RolePatch requires its exact public catalog without requiring account authorization", async () => {
-  for (const names of [rolePatchDirectTools.slice(0, -1), [...rolePatchDirectTools.slice(0, -1), "unexpected_tool"]]) {
+  for (const names of [rolePatchDirectTools.slice(0, -1), [...rolePatchDirectTools.slice(0, -1), "unexpected_tool"], [...rolePatchDirectTools, "unexpected_tool"]]) {
     const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
       const req = new Request(input, init);
       if (req.url === "https://rolepatch.com/api/mcp") {
