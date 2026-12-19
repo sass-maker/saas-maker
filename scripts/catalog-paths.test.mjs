@@ -226,9 +226,16 @@ test('scoreboard review forwards to the canonical or retained legacy implementat
       if (!enabled) continue;
       const target = join(owner, 'scripts/create-scoreboard-review.mjs');
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, `console.log(JSON.stringify({ owner: '${identity}', args: process.argv.slice(2) })); process.exitCode = ${exitCode};`);
+      writeFileSync(
+        target,
+        `console.log(JSON.stringify({ owner: '${identity}', args: process.argv.slice(2) })); process.exitCode = ${exitCode};`
+      );
     }
-    const result = spawnSync(process.execPath, [join(scripts, 'create-scoreboard-review.mjs'), ...args], { encoding: 'utf8' });
+    const result = spawnSync(
+      process.execPath,
+      [join(scripts, 'create-scoreboard-review.mjs'), ...args],
+      { encoding: 'utf8' }
+    );
     if (selected === null) {
       assert.equal(result.status, 1);
       assert.equal(result.stdout, '');
