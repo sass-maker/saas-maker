@@ -9,7 +9,7 @@
   "vars": {
     "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
     "AUTH0_BROWSER_CLIENT_ID": "schb593USoqW5I62LyvQhdeJmOnd4h01",
-    "ICLOUD_WRITES_ENABLED": "qualification"
+    "ICLOUD_WRITES_ENABLED": "1"
   },
   "d1_databases": [{
     "binding": "ICLOUD_DB",
