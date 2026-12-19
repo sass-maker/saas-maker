@@ -132,6 +132,10 @@ export class ICloudSessions {
     const confirmed = await digest(confirmation);
     const now = Date.now();
     const db = this.env.ICLOUD_DB;
+    const pairing = await db.prepare(`SELECT subject FROM icloud_pairings WHERE product = ? AND browser_hash = ?
+      AND confirmation_hash = ? AND purpose = 'connect' AND verified = 1 AND expires_at > ?`)
+      .bind(this.product.id, hash, confirmed, now).first<{ subject: string }>();
+    if (!pairing) throw invalidPairing();
     // The owner pin and app/subject uniqueness block cross-account attachment.
     // Deleting a consumed pairing in the same batch blocks replay.
     const [saved] = await db.batch([
@@ -146,7 +150,10 @@ export class ICloudSessions {
       db.prepare("DELETE FROM icloud_pairings WHERE product = ? AND browser_hash = ? AND confirmation_hash = ?")
         .bind(this.product.id, hash, confirmed),
     ]);
-    if (saved?.meta.changes !== 1) throw new CloudKitError("account_mismatch", "Use the previously paired Apple Account or disconnect it first.");
+    if (saved?.meta.changes !== 1) {
+      if ((await this.status(pairing.subject)).busy) throw new CloudKitError("busy", "Wait for the current operation to finish and start a new connection from the MCP.");
+      throw new CloudKitError("account_mismatch", "Start a new connection using the previously paired Apple Account, or disconnect it first.");
+    }
   }
 
   async finishDisconnect(browser: string) {
@@ -172,7 +179,7 @@ export class ICloudSessions {
         .bind(this.product.id, subject, Date.now()),
       db.prepare("DELETE FROM icloud_pairings WHERE product = ? AND subject = ?").bind(this.product.id, subject),
     ]);
-    if (removed?.meta.changes === 0 && (await this.status(subject)).connected) throw new CloudKitError("busy", "Wait for the current write to finish.");
+    if (removed?.meta.changes === 0 && (await this.status(subject)).connected) throw new CloudKitError("busy", "Wait for the current operation to finish and request a new disconnect link from the MCP.");
     return { connected: false };
   }
 

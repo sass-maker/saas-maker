@@ -81,7 +81,7 @@ function page(product: CloudKitProduct, html: string, status = 200, cookie?: str
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHTML(product.displayName)} · Connect iCloud</title><style>body{font-family:system-ui,sans-serif;max-width:36rem;margin:4rem auto;padding:0 1.5rem;line-height:1.6;color:#172033;background:#f7f9fc}button{font:inherit;padding:.7rem 1.2rem;border:0;border-radius:.5rem;color:white;background:#3056ae;cursor:pointer}</style><main><h1>${escapeHTML(product.displayName)}</h1>${html}</main></html>`,
     { status, headers: {
       ...secureHeaders, "Content-Type": "text/html; charset=utf-8",
-      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${authOrigin ? ` ${authOrigin}` : ""}; frame-ancestors 'none'; base-uri 'none'`,
+      "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${authOrigin ? ` ${authOrigin} https://accounts.google.com` : ""}; frame-ancestors 'none'; base-uri 'none'`,
       ...(cookie ? { "Set-Cookie": cookie } : {}),
     } },
   );

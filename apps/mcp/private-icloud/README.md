@@ -32,8 +32,9 @@ web credential and pairing metadata in a dedicated D1 database.
    disabled until an authenticated private read and native-compatible
    reversible write are qualified with the product's native client.
 5. Use product-specific gateway activation flags, then refresh/reconnect the
-   existing ChatGPT app. A separate write grant and explicit operation
-   confirmation are required.
+   existing ChatGPT app. A new `anchor.icloud.write` permission (distinct from
+   the legacy `anchor.write` grant) and explicit operation confirmation are
+   required for Anchor mutations. Provision this scope before write activation.
 
 ## Anchor boundary
 

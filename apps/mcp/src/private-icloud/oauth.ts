@@ -96,7 +96,7 @@ export async function exchangeBrowserIdentity(
   key?: JWTVerifyGetKey,
 ) {
   if (!code || code.length > 4096 || !subjectPattern.test(expectedSubject)) {
-    throw new CloudKitError("account_mismatch", "Verify the Google account used by the MCP.");
+    throw new CloudKitError("account_mismatch", "Start a new connection from the MCP and verify the Google account used by the MCP.");
   }
   try {
     const issuer = issuerURL(env);
@@ -129,6 +129,6 @@ export async function exchangeBrowserIdentity(
     }
     return payload.sub;
   } catch {
-    throw new CloudKitError("account_mismatch", "Verify the Google account used by the MCP.");
+    throw new CloudKitError("account_mismatch", "Start a new connection from the MCP and verify the Google account used by the MCP.");
   }
 }

@@ -9,7 +9,7 @@ export const anchorProduct: CloudKitProduct = {
   origin: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev",
   audience: "https://mcp.significanthobbies.com/anchor/mcp",
   readScope: "anchor.read",
-  writeScope: "anchor.write",
+  writeScope: "anchor.icloud.write",
 };
 
 // Anchor owns the SwiftData CloudKit zone. Project only explicitly approved
@@ -71,43 +71,50 @@ function decode(kind: Kind, row: CloudObject, owner: string): AnchorRow {
 
 function publicRow(row: AnchorRow) { return { id: row.id, version: row.version, data: row.data }; }
 
-async function page(client: CloudKitClient, owner: string, kind: Kind, cursor?: string, limit = 100) {
+async function page(client: CloudKitClient, owner: string, kind: Kind, cursor?: string, limit = 100, timeoutMs?: number) {
   const definition = definitions[kind];
   const response = await client.request("changes/zone", {
-    zones: [{ zoneID: anchorZone, ...(cursor ? { syncToken: cursor } : {}) }],
-    desiredRecordTypes: [definition.recordType],
-    desiredKeys: ["CD_entityName", ...definition.fields.map(field => `CD_${field}`)],
-    resultsLimit: limit,
-  });
+    zones: [{ zoneID: anchorZone, ...(cursor ? { syncToken: cursor } : {}),
+      desiredRecordTypes: [definition.recordType],
+      desiredKeys: ["CD_entityName", ...definition.fields.map(field => `CD_${field}`)],
+      resultsLimit: limit }],
+  }, timeoutMs);
   const [result] = asObjects(response.zones);
   if (!result) throw invalidRecord();
   checkCloudKitError(result);
   validateZone(result.zoneID, owner);
   if (typeof result.moreComing !== "boolean" || (result.moreComing && typeof result.syncToken !== "string")) throw invalidRecord();
   const records = asObjects(result.records);
+  for (const record of records) checkCloudKitError(record);
   const removedNames = records.filter(row => row.deleted === true).map(row => {
     if (typeof row.recordName !== "string") throw invalidRecord();
     return row.recordName;
   });
-  const rows = records.filter(row => row.deleted !== true).map(row => decode(kind, row, owner));
+  const rows = records.filter(row => row.deleted !== true && row.recordType === definition.recordType).map(row => decode(kind, row, owner));
   return { rows, removedNames, nextCursor: result.moreComing ? String(result.syncToken) : null };
 }
 
 async function allRows(client: CloudKitClient, owner: string, kind: Kind) {
   const records = new Map<string, AnchorRow>();
   let cursor: string | undefined;
-  for (let pages = 0; pages < 60; pages++) {
-    const result = await page(client, owner, kind, cursor);
+  const deadline = Date.now() + 4_000;
+  for (let pages = 0; pages < 60 && Date.now() < deadline; pages++) {
+    const result = await page(client, owner, kind, cursor, 100, Math.max(1, deadline - Date.now()));
     for (const name of result.removedNames) records.delete(name);
     for (const row of result.rows) records.set(row.recordName, row);
     if (!result.nextCursor) {
       const rows = [...records.values()];
-      if (new Set(rows.map(row => row.id)).size !== rows.length) throw new CloudKitError("conflict", "Anchor contains duplicate record IDs.");
       return rows;
     }
     cursor = result.nextCursor;
   }
   throw new CloudKitError("scan_limit", "Too many records to safely resolve this operation. Use paginated reads.");
+}
+
+function findRow(rows: AnchorRow[], id: string) {
+  const matching = rows.filter(row => row.id === id);
+  if (matching.length > 1) throw new CloudKitError("conflict", "Anchor contains more than one record with this ID.");
+  return matching[0];
 }
 
 function checkName(rows: AnchorRow[], name: string, id: string) {
@@ -140,7 +147,7 @@ async function writeTag(client: CloudKitClient, owner: string, operation: "creat
       record: { recordName, recordType: definitions.savedTag.recordType, fields, ...(version ? { recordChangeTag: version } : {}) },
       desiredKeys: ["CD_entityName", ...definitions.savedTag.fields.map(field => `CD_${field}`)],
     }],
-  });
+  }, 4_000);
   const [row] = asObjects(response.records);
   if (!row) throw invalidRecord();
   checkCloudKitError(row);
@@ -165,7 +172,7 @@ export const anchorTools = {
   anchor_get_record: journalTool("Read a record by native domain UUID and exact type; obtain its version before updating.", z.strictObject({ type: kinds, id: uuid }),
     async (client, owner, input) => {
       const records = await allRows(client, owner, input.type);
-      const record = records.find(row => row.id === input.id.toUpperCase());
+      const record = findRow(records, input.id.toUpperCase());
       if (!record) throw new CloudKitError("not_found", "The Anchor record was not found.");
       return publicRow(record);
     }),
@@ -174,7 +181,7 @@ export const anchorTools = {
   }), async (client, owner, input) => {
     const id = input.id.toUpperCase();
     const rows = await allRows(client, owner, "savedTag");
-    const existing = rows.find(row => row.id === id);
+    const existing = findRow(rows, id);
     if (existing) {
       if (existing.data.name === input.name && existing.data.tintIndex === input.tintIndex && !existing.data.archivedAt) return publicRow(existing);
       throw new CloudKitError("conflict", "This ID has already been used. Read the tag first.");
@@ -193,7 +200,7 @@ export const anchorTools = {
   async (client, owner, input) => {
     const id = input.id.toUpperCase();
     const rows = await allRows(client, owner, "savedTag");
-    const current = rows.find(row => row.id === id);
+    const current = findRow(rows, id);
     if (!current || current.version !== input.expectedVersion) throw new CloudKitError("conflict", "Read the current tag before editing.");
     const fields: CloudObject = {};
     if (input.name !== undefined) { checkName(rows, input.name, id); fields.CD_name = stringField(input.name); }

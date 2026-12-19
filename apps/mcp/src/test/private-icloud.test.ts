@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { test } from "node:test";
-import { generateKeyPair, SignJWT } from "jose";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { CloudKitClient, CloudKitError } from "../private-icloud/cloudkit.js";
 import { ICloudSessions } from "../private-icloud/session.js";
 import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant } from "../private-icloud/oauth.js";
 import { anchorProduct, anchorTools } from "../private-icloud/anchor.js";
+import { createPrivateICloudWorker } from "../private-icloud/worker.js";
 import { HOSTED_ROUTES, routeForActivation } from "../hosted.js";
 
 const issuer = "https://fixture.auth0.com/";
@@ -71,7 +72,7 @@ test("MCP bearer and browser PKCE identity must match the exact product and user
   const sign = (claims: Record<string, unknown>, audience: string, who = subject) =>
     new SignJWT(claims).setProtectedHeader({ alg: "RS256" }).setIssuer(issuer).setAudience(audience)
       .setSubject(who).setIssuedAt().setExpirationTime("5m").sign(keyPair.privateKey);
-  const readOnly = await sign({ scope: "anchor.read", permissions: ["anchor.read", "anchor.write"] }, product.audience);
+  const readOnly = await sign({ scope: "anchor.read anchor.write", permissions: ["anchor.read", "anchor.icloud.write"] }, product.audience);
   assert.deepEqual(await verifyProductGrant(new Request(product.origin, { headers: { Authorization: `Bearer ${readOnly}` } }), product, env, publicKey), { subject, write: false });
   const wrongAudience = await sign({ scope: "anchor.read anchor.write" }, "https://other.example/mcp");
   await assert.rejects(verifyProductGrant(new Request(product.origin, { headers: { Authorization: `Bearer ${wrongAudience}` } }), product, env, publicKey));
@@ -148,6 +149,51 @@ test("pairing is product-scoped, browser-identity-bound, single-use, owner-pinne
   assert.equal((await b.status(subject)).connected, true);
 });
 
+test("companion HTTP authenticates the bearer, binds browser forms and enforces independent iCloud write consent", async t => {
+  const { db } = await database();
+  const keyPair = await generateKeyPair("RS256");
+  const workerEnv = { ...env, AUTH0_ISSUER: "https://companion-fixture.auth0.com/", ICLOUD_DB: db,
+    CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions", ICLOUD_WRITES_ENABLED: "0" };
+  const jwk = { ...await exportJWK(keyPair.publicKey), kid: "fixture", alg: "RS256", use: "sig" };
+  t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
+    assert.equal(String(input), workerEnv.AUTH0_ISSUER + ".well-known/jwks.json");
+    return Response.json({ keys: [jwk] });
+  });
+  const sign = (scope: string) => new SignJWT({ scope }).setProtectedHeader({ alg: "RS256", kid: "fixture" })
+    .setIssuer(workerEnv.AUTH0_ISSUER).setAudience(product.audience).setSubject(subject)
+    .setIssuedAt().setExpirationTime("5m").sign(keyPair.privateKey);
+  const legacy = await sign("anchor.read anchor.write");
+  const full = await sign("anchor.read anchor.icloud.write");
+  const worker = createPrivateICloudWorker(product, anchorTools);
+  const rpc = (method: string, name?: string, token?: string) => worker.fetch(new Request(product.origin + "/mcp", {
+    method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: name === "disconnect_icloud" ? { confirm: true } : {} } }),
+  }), workerEnv);
+  assert.equal((await rpc("tools/list")).status, 401);
+  const readTools = await (await rpc("tools/list", undefined, full)).text();
+  assert.ok(readTools.includes("connect_icloud"));
+  assert.ok(!readTools.includes('"name":"anchor_create_tag"'));
+  assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /insufficient_scope/u);
+  workerEnv.ICLOUD_WRITES_ENABLED = "1";
+  assert.match(await (await rpc("tools/list", undefined, legacy)).text(), /anchor_create_tag/u);
+  assert.match(await (await rpc("tools/call", "disconnect_icloud", legacy)).text(), /insufficient_scope/u);
+  assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /"connected":false/u);
+
+  const link = await (await rpc("tools/call", "connect_icloud", legacy)).json() as { result: { structuredContent: { item: { url: string } } } };
+  const ticket = new URL(link.result.structuredContent.item.url).searchParams.get("ticket")!;
+  const form = await worker.fetch(new Request(link.result.structuredContent.item.url), workerEnv);
+  assert.match(form.headers.get("Content-Security-Policy") ?? "", /form-action 'self' https:\/\/companion-fixture\.auth0\.com https:\/\/accounts\.google\.com/u);
+  const submit = (origin: string) => worker.fetch(new Request(product.origin + "/icloud/connect", {
+    method: "POST", headers: { Origin: origin }, body: new URLSearchParams({ ticket }),
+  }), workerEnv);
+  assert.equal((await submit("https://evil.example")).status, 403);
+  const redirect = await submit(product.origin);
+  assert.equal(redirect.status, 303);
+  assert.match(redirect.headers.get("Set-Cookie") ?? "", /__Host-anchor-icloud-pairing=.*Path=\/; Secure; HttpOnly; SameSite=Lax/u);
+  assert.equal(new URL(redirect.headers.get("Location")!).origin, "https://companion-fixture.auth0.com");
+  assert.equal((await submit(product.origin)).status, 400);
+});
+
 test("Anchor reads only whitelisted fields and confirmed tag creation/archive uses the native zone and optimistic version", async t => {
   let row: Record<string, unknown> | undefined;
   let version = 0;
@@ -157,8 +203,11 @@ test("Anchor reads only whitelisted fields and confirmed tag creation/archive us
     const respond = (data: object) => Response.json(data, { headers: { "X-Apple-CloudKit-Web-Auth-Token": `next-${++counter}` } });
     if (input.pathname.endsWith("changes/zone")) {
       assert.equal(body.zones[0].zoneID.zoneName, zoneID.zoneName);
-      assert.ok(!body.desiredKeys.some((key: string) => /note|keywords|payload|continuity/i.test(key)));
-      return respond({ zones: [{ zoneID, moreComing: false, records: row ? [row] : [] }] });
+      assert.deepEqual(body.zones[0].desiredRecordTypes, ["CD_SavedTag"]);
+      assert.ok(!body.zones[0].desiredKeys.some((key: string) => /note|keywords|payload|continuity/i.test(key)));
+      return respond({ zones: [{ zoneID, moreComing: false, records: [
+        ...(row ? [row] : []), { recordType: "CD_Distraction", fields: { CD_note: { value: "must-not-egress" } } },
+      ] }] });
     }
     if (input.pathname.endsWith("records/modify")) {
       assert.equal(body.atomic, true);
@@ -204,5 +253,5 @@ test("gateway activation preserves the legacy Anchor route and does not infer iC
   assert.ok(read.toolScopes?.connect_icloud);
   assert.equal(read.toolScopes?.anchor_create_tag, undefined);
   const write = routeForActivation(legacy, ["anchor", "anchor-icloud-read", "anchor-icloud"]);
-  assert.deepEqual(write.toolScopes?.anchor_create_tag, ["anchor.read", "anchor.write"]);
+  assert.deepEqual(write.toolScopes?.anchor_create_tag, ["anchor.read", "anchor.icloud.write"]);
 });

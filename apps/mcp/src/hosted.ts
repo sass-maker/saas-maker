@@ -469,7 +469,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
-      ...(anchorWrites ? { writeScope: "anchor.write" } : {}),
+      ...(anchorWrites ? { writeScope: "anchor.icloud.write", preserveLegacyReads: true } : {}),
       toolScopes: {
         connect_icloud: ["anchor.read"],
         get_icloud_connection: ["anchor.read"],
@@ -478,9 +478,9 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
         anchor_list_records: ["anchor.read"],
         anchor_get_record: ["anchor.read"],
         ...(anchorWrites ? {
-          disconnect_icloud: ["anchor.read", "anchor.write"],
-          anchor_create_tag: ["anchor.read", "anchor.write"],
-          anchor_update_tag: ["anchor.read", "anchor.write"],
+          disconnect_icloud: ["anchor.read", "anchor.icloud.write"],
+          anchor_create_tag: ["anchor.read", "anchor.icloud.write"],
+          anchor_update_tag: ["anchor.read", "anchor.icloud.write"],
         } : {}),
       },
     };
