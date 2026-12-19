@@ -255,6 +255,9 @@ preserves the existing public Food selector and OAuth secret binding names, and
 adds the exact owner hostname and named private service binding. The ordinary
 deploy leaves the initially disabled mode in place and preserves an already
 activated owner route. Ambiguous or incomplete activation metadata blocks deploy.
+If rolling back to a version predating the owner-host request fence, detach the
+`mcp.sassmaker.com` custom domain and verify its detachment before restoring that
+older version.
 
 STDIO entrypoints remain for source diagnostics and rollback, but are not
 registered in Codex:
