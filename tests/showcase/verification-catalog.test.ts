@@ -50,6 +50,14 @@ it('exposes the pilot terms and the Anime List replay through existing public su
     'utf8'
   );
   expect(pilot).toContain(samplePath);
+  const headline = 'Verify one AI-built feature before release.';
+  const sampleLabel = 'Read a sample report';
+  expect(pilot).toContain(headline);
+  expect(pilot).toContain(sampleLabel);
+  expect(results(headline.toLowerCase())).toContainEqual(offer);
+  expect(results(sampleLabel.toLowerCase())).toContainEqual(sample);
+  expect(terms).toContain('team@sassmaker.com');
+  expect(terms).toContain('Leave out code, credentials and customer data');
   const proof = [...evidence.matchAll(/\]\((https:\/\/github.com\/[^)]+)\)/g)];
   expect(proof).toHaveLength(2);
   for (const [, url] of proof) expect(pilot).toContain(url);

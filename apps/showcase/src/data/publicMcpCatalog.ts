@@ -23,7 +23,7 @@ export const publicMcpCatalog = {
       md: 'https://sassmaker.com/index.md',
       kind: 'static',
       description:
-        'Feature verification pilot for one critical TypeScript/Node workflow. AI agents run reproducible checks and report defects and verification limits. Sarthak handles scope and payment. $500 USD, $250 to start and $250 on delivery, within three working days after scope and runnable setup are agreed. Fixes are separately scoped.',
+        'Verify one AI-built feature before release. Feature verification pilot for one critical TypeScript/Node workflow. AI agents run reproducible checks and report defects and verification limits. Sarthak handles scope and payment. $500 USD, $250 to start and $250 on delivery, within three working days after scope and runnable setup are agreed. Fixes are separately scoped. Email team@sassmaker.com with the workflow and expected result. Leave out code, credentials and customer data.',
     },
     {
       id: 'feature-verification-anime-list',
@@ -31,7 +31,7 @@ export const publicMcpCatalog = {
       md: verificationSample,
       kind: 'article',
       description:
-        'Feature verification demo and sample report for Anime List. Codex ran 17 local middleware tests to replay an existing invalid-route repair in the studio’s own app. No customer was involved. Deployment was outside the test scope.',
+        'Read a sample report from the Anime List feature verification demo. Codex ran 17 local middleware tests to replay an existing invalid-route repair in the studio’s own app. No customer was involved. Deployment was outside the test scope.',
     },
   ],
   learnings: LEARNINGS.map((learning) => ({
