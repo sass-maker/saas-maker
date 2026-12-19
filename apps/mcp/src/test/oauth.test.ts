@@ -96,6 +96,7 @@ test("federated Auth0 verification binds issuer, audience, Google subject, lifet
     product: "calorie",
     resource,
     scope,
+    scopes: [scope],
   });
 
   const now = Math.floor(Date.now() / 1000);

@@ -4,6 +4,7 @@ import { createAgentSurfaceHandler } from "./agent-surfaces/handler.mjs";
 
 const ROUTE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   "/personal-apps/mcp": "Personal apps",
+  "/calorie/mcp": "Calorie",
   "/anime-list/mcp": "Anime list",
   "/anime-list-public/mcp": "Public anime list",
 };
@@ -23,7 +24,9 @@ export function landingRows(): LandingRow[] {
     const description =
       route.kind === "adapter"
         ? route.app.instructions.split(/(?<=[.!?])\s/)[0] ?? route.app.instructions
-        : `Read-only MCP connection proxied to ${new URL(route.upstreamUrl).hostname}.`;
+        : route.id === "calorie"
+          ? "Calorie nutrition journal. Private iCloud account access and writes require runtime activation."
+          : `Read-only MCP connection proxied to ${new URL(route.upstreamUrl).hostname}.`;
     return {
       path,
       name,

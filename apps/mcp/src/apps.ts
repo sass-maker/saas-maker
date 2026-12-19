@@ -1989,7 +1989,7 @@ const calorie: AppDefinition = {
   tokenEnv: "CALORIE_MCP_TOKEN",
   tokenPrefix: "calorie_read_",
   instructions:
-    "Read-only owner nutrition data from Calorie’s legacy Worker journal. The current iPhone journal syncs to the shared Calorie mirror. Medication data and medical advice are excluded. Never log or alter food, water, weight, goals, or care state.",
+    "Read-only owner nutrition data from Calorie’s legacy Worker journal. Recent iPhone builds sync privately to iCloud, so legacy journal data may be stale. Medication data and medical advice are excluded. Never log or alter food, water, weight, goals, or care state.",
   operations: {
     daily: {
       auth: true,

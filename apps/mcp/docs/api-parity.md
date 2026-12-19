@@ -18,7 +18,7 @@ other capabilities outside the read-only publication boundary.
 
 | Plugin | Expected tools | Current evidence |
 | --- | ---: | --- |
-| Calorie | 4 | Gateway/product tests pass; authenticated live discovery awaits the OpenAI reviewer flow |
+| Calorie | 4 legacy / 14 prepared iCloud | Four legacy tools remain available before the write activation. The private iCloud contract requires CloudKit authorization and real-device qualification. |
 | My Anime List | 34 | The signed-in route declares each tool’s required scopes in `src/hosted.ts`. Branded discovery requires OAuth. |
 | Anime List | 6 | Gateway tests enforce the exact anonymous native allowlist; activation pending |
 | Starboard | 4 | Live catalog equality holds, but every tool *call* currently fails: Starboard's edge worker 404s all `GET /api/*`. See "Known outages" in the README |
@@ -32,7 +32,10 @@ other capabilities outside the read-only publication boundary.
 The private expected catalogs are:
 
 - Calorie: `get_daily_nutrition`, `get_nutrition_history`,
-  `search_saved_foods`, `list_goal_cycles`.
+  `search_saved_foods`, `list_goal_cycles` on the legacy route. Once activated,
+  the explicit native allowlist in [hosted.ts](../src/hosted.ts) uses private
+  iCloud, with paired account management, journal record reads, schemas,
+  creation, editing, deletion and saved-food logging.
 - My Anime List: the read and write allowlist for `/anime-list/mcp` in
   [hosted.ts](../src/hosted.ts) covers catalog discovery, library, preferences,
   feedback and franchise monitoring.
@@ -55,8 +58,9 @@ evaluation, not something inferred from unauthenticated metadata.
 The following surfaces remain unavailable by design:
 
 - All create, update, delete, upload, send, sync, ingest, refresh, purchase, and
-  other mutation APIs outside the Anchor and Anime List allowlists.
-- Calorie medication and weight history plus all journal/goal mutations.
+  other mutation APIs outside the explicitly authorized product allowlists.
+- Calorie administrative operations, medical advice, dosage instructions and
+  device-local account controls.
 - Anime List arbitrary API access and browser sessions.
 - Significant Hobbies journals, Daily, habits, Trajectory, commitments,
   bucket lists, accounts, and non-public timelines.
