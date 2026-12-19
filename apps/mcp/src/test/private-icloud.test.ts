@@ -249,9 +249,48 @@ test("gateway activation preserves the legacy Anchor route and does not infer iC
   const read = routeForActivation(legacy, ["anchor", "anchor-icloud-read"]);
   assert.equal(read.kind, "native");
   assert.equal(read.upstreamUrl, "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
+  assert.equal(read.kind === "native" && read.upstreamTimeoutMs, 25_000);
   assert.equal(read.writeScope, undefined);
   assert.ok(read.toolScopes?.connect_icloud);
   assert.equal(read.toolScopes?.anchor_create_tag, undefined);
   const write = routeForActivation(legacy, ["anchor", "anchor-icloud-read", "anchor-icloud"]);
   assert.deepEqual(write.toolScopes?.anchor_create_tag, ["anchor.read", "anchor.icloud.write"]);
+});
+
+test("Anchor stops a long scan between pages without clearing the rotated credential and isolates duplicate IDs", async t => {
+  const otherId = "12d56f8b-5af6-482d-8fe0-a0c43459f73b";
+  const { db } = await database();
+  const sessions = new ICloudSessions(product, { ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions" });
+  let time = Date.now(), requests = 0, long = true;
+  t.mock.method(Date, "now", () => time);
+  const record = (id: string, name: string) => ({ recordName: name, recordChangeTag: "1", recordType: "CD_SavedTag", zoneID,
+    fields: { CD_entityName: { value: "SavedTag" }, CD_id: { value: id }, CD_name: { value: name } } });
+  t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const reply = (data: object) => Response.json(data, { headers: { "X-Apple-CloudKit-Web-Auth-Token": `next-${++requests}` } });
+    if (input.pathname.endsWith("users/current")) {
+      if (!input.searchParams.has("ckWebAuthToken")) return Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED", redirectURL: "https://idmsa.apple.com/auth" });
+      return reply({ userRecordName: zoneID.ownerRecordName });
+    }
+    assert.ok(input.pathname.endsWith("changes/zone"));
+    if (long) {
+      time += 5_000;
+      return reply({ zones: [{ zoneID, moreComing: true, syncToken: "next-page", records: [] }] });
+    }
+    return reply({ zones: [{ zoneID, moreComing: false, records: [record(tagId, "duplicate-a"), record(tagId, "duplicate-b"), record(otherId, "unique")] }] });
+  });
+  const ticket = await sessions.begin(subject);
+  const opened = await sessions.open(new URL(ticket.url).searchParams.get("ticket")!);
+  await sessions.claimOAuthCallback(opened.browser, opened.state);
+  await sessions.verifyBrowser(opened.browser, subject);
+  const staged = await sessions.stageApple(opened.browser, "initial");
+  await sessions.finish(opened.browser, staged.confirmation);
+  const context = { sessions, subject };
+  await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "scan_limit");
+  assert.equal(requests, 2);
+  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
+  long = false;
+  await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "conflict");
+  await assert.rejects(anchorTools.anchor_update_tag.call(context, { id: tagId, expectedVersion: "1", archived: true, confirm: true }), (error: CloudKitError) => error.code === "conflict");
+  const unique = await anchorTools.anchor_get_record.call(context, { type: "savedTag", id: otherId });
+  assert.equal((unique as { id: string }).id, otherId.toUpperCase());
 });

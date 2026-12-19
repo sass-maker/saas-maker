@@ -71,14 +71,14 @@ function decode(kind: Kind, row: CloudObject, owner: string): AnchorRow {
 
 function publicRow(row: AnchorRow) { return { id: row.id, version: row.version, data: row.data }; }
 
-async function page(client: CloudKitClient, owner: string, kind: Kind, cursor?: string, limit = 100, timeoutMs?: number) {
+async function page(client: CloudKitClient, owner: string, kind: Kind, cursor?: string, limit = 100) {
   const definition = definitions[kind];
   const response = await client.request("changes/zone", {
     zones: [{ zoneID: anchorZone, ...(cursor ? { syncToken: cursor } : {}),
       desiredRecordTypes: [definition.recordType],
       desiredKeys: ["CD_entityName", ...definition.fields.map(field => `CD_${field}`)],
       resultsLimit: limit }],
-  }, timeoutMs);
+  });
   const [result] = asObjects(response.zones);
   if (!result) throw invalidRecord();
   checkCloudKitError(result);
@@ -97,9 +97,11 @@ async function page(client: CloudKitClient, owner: string, kind: Kind, cursor?: 
 async function allRows(client: CloudKitClient, owner: string, kind: Kind) {
   const records = new Map<string, AnchorRow>();
   let cursor: string | undefined;
-  const deadline = Date.now() + 4_000;
-  for (let pages = 0; pages < 60 && Date.now() < deadline; pages++) {
-    const result = await page(client, owner, kind, cursor, 100, Math.max(1, deadline - Date.now()));
+  // Leave enough time for a full CloudKit request and any subsequent write.
+  // Stopping between pages preserves the already rotated Apple credential.
+  const lastPageStart = Date.now() + 4_000;
+  for (let pages = 0; pages < 60 && Date.now() < lastPageStart; pages++) {
+    const result = await page(client, owner, kind, cursor);
     for (const name of result.removedNames) records.delete(name);
     for (const row of result.rows) records.set(row.recordName, row);
     if (!result.nextCursor) {
@@ -147,7 +149,7 @@ async function writeTag(client: CloudKitClient, owner: string, operation: "creat
       record: { recordName, recordType: definitions.savedTag.recordType, fields, ...(version ? { recordChangeTag: version } : {}) },
       desiredKeys: ["CD_entityName", ...definitions.savedTag.fields.map(field => `CD_${field}`)],
     }],
-  }, 4_000);
+  });
   const [row] = asObjects(response.records);
   if (!row) throw invalidRecord();
   checkCloudKitError(row);

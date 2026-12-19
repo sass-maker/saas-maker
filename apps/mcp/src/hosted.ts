@@ -42,6 +42,7 @@ export interface NativeHostedRouteDefinition extends HostedRouteBase {
   kind: "native";
   serverName: string;
   upstreamUrl: string;
+  upstreamTimeoutMs?: number;
   allowedTools?: readonly string[];
 }
 
@@ -469,6 +470,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
+      upstreamTimeoutMs: 25_000,
       ...(anchorWrites ? { writeScope: "anchor.icloud.write", preserveLegacyReads: true } : {}),
       toolScopes: {
         connect_icloud: ["anchor.read"],

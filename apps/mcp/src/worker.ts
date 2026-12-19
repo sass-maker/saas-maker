@@ -836,7 +836,7 @@ async function handleNative(
     headers,
     body,
     redirect: "manual",
-    signal: ownerDeadline ?? AbortSignal.timeout(NATIVE_TIMEOUT_MS),
+    signal: ownerDeadline ?? AbortSignal.timeout(route.upstreamTimeoutMs ?? NATIVE_TIMEOUT_MS),
   };
   // The Fleet owner endpoint has no public upstream. Even an authorized
   // request must fail closed if its named service binding is unavailable.

@@ -66,14 +66,14 @@ function apiURL(product: CloudKitProduct, path: CloudOperation, apiToken: string
   return url;
 }
 
-async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject, timeoutMs = 8_000) {
+async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject) {
   try {
     const response = await fetch(url, {
       method: body ? "POST" : "GET",
       headers: { Accept: "application/json", "Content-Type": "application/json", Origin: product.origin },
       ...(body ? { body: JSON.stringify(body) } : {}),
       redirect: "manual",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: AbortSignal.timeout(8_000),
     });
     if (response.status >= 300 && response.status < 400) throw new Error("Unexpected redirect");
     return { response, data: asObject(await response.json()) };
@@ -102,10 +102,10 @@ export class CloudKitClient {
     private readonly persist: (next: string | null) => Promise<void>,
   ) {}
 
-  async request(path: CloudOperation, body?: CloudObject, timeoutMs?: number) {
+  async request(path: CloudOperation, body?: CloudObject) {
     let result: Awaited<ReturnType<typeof cloudFetch>>;
     try {
-      result = await cloudFetch(this.product, apiURL(this.product, path, this.apiToken, this.token), body, timeoutMs);
+      result = await cloudFetch(this.product, apiURL(this.product, path, this.apiToken, this.token), body);
     } catch (error) {
       // Apple web tokens are single-use. An interrupted request may have consumed it.
       await this.persist(null);
