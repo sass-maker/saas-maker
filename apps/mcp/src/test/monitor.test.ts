@@ -804,3 +804,74 @@ test("direct native stream checks discard an unterminated event and reject inval
     ["high-signal-native", "direct-representative-read", "tool_call_contract_invalid"],
   ]);
 });
+
+
+test("branded OAuth and first-party catalogs reject incomplete discovery and continuation", async () => {
+  const receipt = await runProductionMonitor({ fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (url.hostname === "calorie-mcp.significanthobbies.com" && url.pathname === "/calorie/mcp") {
+      return responseJson({}, 401, true, {
+        "WWW-Authenticate": 'Basic x_resource_metadata="https://calorie-mcp.significanthobbies.com/.well-known/oauth-protected-resource/calorie/mcp", x_scope="calorie.read"',
+      });
+    }
+    if (url.hostname === "calorie-mcp.significanthobbies.com" && url.pathname === "/.well-known/oauth-authorization-server") {
+      return responseJson({ ...authorizationServerMetadata(), authorization_endpoint: PRODUCTION_AUTH0_ISSUER + "wrong" });
+    }
+    if (req.url === saasMakerFirstPartyUrl && (await req.clone().json() as {method:string}).method === "tools/list") {
+      const response = await productionFetch(req);
+      const payload = await response.json() as { result: Record<string, unknown> };
+      return responseJson({ ...payload, result: { ...payload.result, nextCursor: "unchecked" } });
+    }
+    return productionFetch(req);
+  } });
+  assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id }) => [plugin, id]), [
+    ["calorie", "oauth-challenge"],
+    ["calorie", "oauth-server"],
+    ["saas-maker", "first-party-tools-readonly"],
+  ]);
+});
+
+test("native MCP checks reject wrong envelopes, non-message SSE frames and blank coverage IDs", async () => {
+  const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    if (req.url === "https://rolepatch.com/api/mcp") {
+      const message = await req.clone().json() as {id:number;method:string};
+      if (message.method === "initialize") {
+        return responseJson({ jsonrpc: "2.0", method: "initialize", id: message.id,
+          result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "rolepatch-resume", version: "1" } } });
+      }
+    }
+    if (req.url !== "https://api.highsignal.app/mcp") return directProductionFetch(req);
+    const message = await req.clone().json() as { id: number; method: string };
+    if (message.method === "initialize") {
+      return new Response("event: error\ndata: " + JSON.stringify({ jsonrpc: "2.0", id: message.id,
+        result: { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "high-signal", version: "1" } } }) + "\n\n",
+        { headers: { "content-type": "text/event-stream" } });
+    }
+    if (message.method === "tools/call") {
+      return responseJson({ jsonrpc: "2.0", id: message.id, result: {
+        content: [{ type: "text", text: "bad identifier" }],
+        structuredContent: { schemaVersion: "2", tool: "get_source_coverage", data: { sources: [{ id: " ", runStatus: "success_with_data" }] } },
+      } });
+    }
+    return directProductionFetch(req);
+  } });
+  assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id, errorCode }) =>
+    [plugin, id, errorCode]), [
+    ["high-signal-native", "direct-initialize", "direct_rpc_sse_invalid"],
+    ["high-signal-native", "direct-representative-read", "tool_call_contract_invalid"],
+    ["rolepatch", "direct-initialize", "direct_rpc_contract_invalid"],
+  ]);
+});
+
+test("an expected active Fleet owner route disappearing remains an explicit production failure", async () => {
+  const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    if (new URL(req.url).hostname === "mcp.sassmaker.com") return responseJson({error:"not_found"}, 404);
+    return directProductionFetch(req);
+  } });
+  assert.equal(receipt.summary.total, 77);
+  assert.deepEqual(receipt.checks.filter(check => check.plugin === "fleet-owner").map(check => check.status),
+    ["failed", "failed", "failed"]);
+});

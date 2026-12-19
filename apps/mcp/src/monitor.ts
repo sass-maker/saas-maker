@@ -1,4 +1,4 @@
-import { CallToolResultSchema, InitializeResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolResultSchema, InitializeResultSchema, JSONRPCResultResponseSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { APP_DEFINITIONS } from "./apps.js";
 import { FLEET_QA_HEADER } from "./techdata-usage.js";
 import { HOSTED_ROUTES, hostedRoute, initialOAuthScope, oauthResource, routeForActivation, type HostedRouteDefinition } from "./hosted.js";
@@ -353,6 +353,7 @@ async function toolsCheck(
   if (response.status !== 200) throw new MonitorError("tools_status_invalid");
   const payload = await json(response, "tools");
   const result = asRecord(payload.result, "tools_result_invalid");
+  if (result.nextCursor !== undefined) throw new MonitorError("tool_catalog_parity_invalid");
   if (!Array.isArray(result.tools) || result.tools.length === 0) throw new MonitorError("tools_empty");
   const names: string[] = [];
   for (const value of result.tools) {
@@ -517,12 +518,12 @@ async function oauthChallengeCheck(
   });
   const expectedMetadata = `${origin}${PROTECTED_RESOURCE_PREFIX}${path}`;
   const expectedScopes = initialOAuthScope(route);
-  const challenge = response.headers.get("www-authenticate") ?? "";
+  const parameters = bearerChallengeParameters(response.headers.get("www-authenticate") ?? "");
   if (
     response.status !== 401 ||
     !noStore(response) ||
-    !challenge.includes(`resource_metadata="${expectedMetadata}"`) ||
-    !challenge.includes(`scope="${expectedScopes}"`)
+    parameters?.get("resource_metadata") !== expectedMetadata ||
+    !sameStrings(parameters?.get("scope")?.split(/ +/), expectedScopes.split(/ +/))
   ) {
     throw new MonitorError("oauth_challenge_invalid");
   }
@@ -570,6 +571,8 @@ async function authorizationServerCheck(
   const grants = stringArray(metadata.grant_types_supported);
   if (
     metadata.issuer !== issuer ||
+    metadata.authorization_endpoint !== new URL("authorize", issuer).href ||
+    metadata.token_endpoint !== new URL("oauth/token", issuer).href ||
     metadata.client_id_metadata_document_supported !== true ||
     methods?.includes("S256") !== true ||
     grants?.includes("authorization_code") !== true ||
@@ -726,10 +729,14 @@ async function directRpcResult(response: Response, id: number): Promise<Record<s
     if (fragments.pop()?.split("\n").some(line => line.startsWith("data:"))) {
       throw new MonitorError("direct_rpc_sse_invalid");
     }
-    const frames = fragments
-      .map((frame) => frame.split("\n").filter((line) => line.startsWith("data:"))
-        .map((line) => line.slice(5).trimStart()).join("\n"))
-      .filter(Boolean);
+    const frames = fragments.map((frame) => {
+      const lines = frame.split("\n");
+      const event = lines.filter(line => line.startsWith("event:") || line === "event").at(-1);
+      const eventType = event?.slice(6).replace(/^ /, "") ?? "";
+      if (eventType && eventType !== "message") return "";
+      return lines.filter(line => line.startsWith("data:") || line === "data")
+        .map(line => line.slice(5).replace(/^ /, "")).join("\n");
+    }).filter(Boolean);
     if (frames.length !== 1) throw new MonitorError("direct_rpc_sse_invalid");
     try {
       payload = asRecord(JSON.parse(frames[0]!), "direct_rpc_shape_invalid");
@@ -739,7 +746,7 @@ async function directRpcResult(response: Response, id: number): Promise<Record<s
   } else {
     payload = await json(response, "direct_rpc");
   }
-  if (payload.jsonrpc !== "2.0" || payload.id !== id || payload.error !== undefined) {
+  if (payload.id !== id || !JSONRPCResultResponseSchema.safeParse(payload).success) {
     throw new MonitorError("direct_rpc_contract_invalid");
   }
   return asRecord(payload.result, "direct_rpc_result_invalid");
@@ -809,7 +816,7 @@ async function highSignalDirectRead(fetchImpl: typeof fetch): Promise<MonitorEvi
   }
   const sourceIds = data.sources.map(value => {
     const source = asRecord(value, "tool_call_contract_invalid");
-    if (typeof source.id !== "string" || !source.id.length || source.id.length > 120 ||
+    if (typeof source.id !== "string" || !source.id.trim().length || source.id !== source.id.trim() || source.id.length > 120 ||
         typeof source.runStatus !== "string" || !["success_with_data", "success_empty", "failed", "parked", "manual", "on_demand", "unknown"].includes(source.runStatus)) {
       throw new MonitorError("tool_call_contract_invalid");
     }
@@ -901,6 +908,9 @@ function monitorDirectConnections(fetchImpl: typeof fetch, issuer: string): Prom
       requireNoStore: true,
     },
     {
+      // This suite measures the expected active production owner connection.
+      // A rollback or disablement is a failed expected route, not a vanished
+      // observation; the receiving portfolio contract requires every check.
       plugin: "fleet-owner", url: "https://mcp.sassmaker.com/fleet-owner/mcp", issuer,
       serverMetadata: "https://mcp.sassmaker.com/.well-known/oauth-authorization-server",
       authorizationEndpoint: new URL("authorize", issuer).href, tokenEndpoint: new URL("oauth/token", issuer).href,
