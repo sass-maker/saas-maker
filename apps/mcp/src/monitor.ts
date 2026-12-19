@@ -523,6 +523,7 @@ async function oauthChallengeCheck(
     response.status !== 401 ||
     !noStore(response) ||
     parameters?.get("resource_metadata") !== expectedMetadata ||
+    !expectedScopes ||
     !sameStrings(parameters?.get("scope")?.split(/ +/), expectedScopes.split(/ +/))
   ) {
     throw new MonitorError("oauth_challenge_invalid");
