@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -249,8 +249,8 @@ if (releaseConfig) {
     result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', path],
       { cwd: root, env: process.env, stdio: 'inherit' });
   } finally {
-    try { unlinkSync(path); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    rmdirSync(directory);
+    // Wrangler creates its own .wrangler scratch tree beside the temporary config.
+    rmSync(directory, { recursive: true, force: true });
   }
 } else {
   result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', `${foodBinding}:${source}`],

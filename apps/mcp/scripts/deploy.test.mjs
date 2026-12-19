@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
@@ -23,8 +23,8 @@ const versionWith = (bindings, compatibility_flags = baseFlags) => ({
   id: versionId, resources: { bindings, script_runtime: { compatibility_flags } },
 });
 const stub = `#!${process.execPath}
-const { appendFileSync, readFileSync } = require('node:fs');
-const { basename } = require('node:path');
+const { appendFileSync, mkdirSync, readFileSync } = require('node:fs');
+const { basename, dirname, join } = require('node:path');
 const tool = basename(process.argv[1]);
 const args = process.argv.slice(2);
 const scenario = process.env.MCP_DEPLOY_SCENARIO;
@@ -84,6 +84,7 @@ if (tool === 'git') {
   } else if (command === 'run verify:food-source candidate') {
     process.exit(scenario === 'unready-techdata' ? 1 : 0);
   } else if (args.slice(0,3).join(' ') === 'exec wrangler deploy') {
+    if (config) mkdirSync(join(dirname(args[args.indexOf('--config') + 1]), '.wrangler', 'tmp'), {recursive:true});
     process.exit(scenario === 'upload-failed' ? 1 : 0);
   } else process.exit(95);
 } else process.exit(94);
@@ -344,6 +345,16 @@ test('explicit Fleet owner read activation derives a complete config from the ex
     secrets:{required:existingSecrets},
   });
   await assert.rejects(readFile(upload.args.at(-1)), {code:'ENOENT'});
+  await assert.rejects(stat(dirname(upload.args.at(-1))), {code:'ENOENT'});
+});
+
+test('owner deployment failure retains its exit status and cleans Wrangler scratch files', async t => {
+  const result = await attempt(t, 'upload-failed', ['--fleet-owner-read', 'enable'], {
+    version: versionWith([...secretBindings, selector]),
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /wrangler deploy exited with status 1/u);
+  await assert.rejects(stat(dirname(result.calls.at(-1).args.at(-1))), {code:'ENOENT'});
 });
 
 test('a valid active owner route survives ordinary deploy, including an explicit public Food change', async t => {
