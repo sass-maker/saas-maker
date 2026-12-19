@@ -646,7 +646,10 @@ const directProductionFetch: typeof fetch = async (input, init) => {
       return responseJson({ resource: oauth.url, authorization_servers: [oauth.issuer],
         scopes_supported: oauth.scopes, bearer_methods_supported: ["header"] });
     }
-    return responseJson({ issuer: oauth.issuer, grant_types_supported: ["authorization_code", "refresh_token"],
+    const oauthBase = oauth.issuer === PRODUCTION_AUTH0_ISSUER ? oauth.issuer.replace(/\/$/, "") :
+      oauth.issuer === "https://rolepatch.com/api/auth" ? oauth.issuer + "/oauth2" : oauth.issuer + "/oauth";
+    return responseJson({ issuer: oauth.issuer, authorization_endpoint: oauthBase + "/authorize",
+      token_endpoint: oauthBase + (oauth.issuer === PRODUCTION_AUTH0_ISSUER ? "/oauth/token" : "/token"), grant_types_supported: ["authorization_code", "refresh_token"],
       code_challenge_methods_supported: ["S256"] });
   }
   const message = await req.json() as { id: number; method: string; params: Record<string, unknown> };
@@ -667,9 +670,10 @@ const directProductionFetch: typeof fetch = async (input, init) => {
     capabilities: { tools: {} },
     serverInfo: { name: rolePatch ? "rolepatch-resume" : "high-signal", version: "1" },
   } : message.method === "tools/list" ? {
-    tools: rolePatch ? [{ name: "rolepatch_resume_profiles" }, { name: "rolepatch_save_profile" }] :
-      highSignalDirectTools.map(name => ({ name, annotations: { readOnlyHint: true, destructiveHint: false } })),
+    tools: rolePatch ? ["rolepatch_resume_profiles", "rolepatch_save_profile"].map(name => ({ name, inputSchema: { type: "object" } })) :
+      highSignalDirectTools.map(name => ({ name, inputSchema: { type: "object" }, annotations: { readOnlyHint: true, destructiveHint: false } })),
   } : {
+    content: [{ type: "text", text: "Coverage available" }],
     structuredContent: { schemaVersion: "2", tool: "get_source_coverage",
       data: { sources: [{ detail: "must-not-publish" }] } },
   };
@@ -716,5 +720,62 @@ test("direct monitor fails an exposed auth boundary, broken discovery, or an unu
     ["app-health-core", "direct-auth-boundary"],
     ["domain-inbox", "direct-oauth-resource"],
     ["high-signal-native", "direct-representative-read"],
+  ]);
+});
+
+
+test("direct discovery rejects misleading, ambiguous or incomplete OAuth metadata", async () => {
+  for (const challenge of [
+    'Bearer resource_metadata="https://example.com", x_resource_metadata="https://mail.significanthobbies.com/.well-known/oauth-protected-resource/mcp", scope="mail:read mail:send"',
+    'Bearer resource_metadata="https://mail.significanthobbies.com/.well-known/oauth-protected-resource/mcp", resource_metadata="https://example.com", scope="mail:read mail:send"',
+  ]) {
+    const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+      const req = new Request(input, init);
+      if (req.url === "https://mail.significanthobbies.com/mcp") {
+        return responseJson({}, 401, true, { "WWW-Authenticate": challenge });
+      }
+      if (req.url === "https://mail.significanthobbies.com/.well-known/oauth-authorization-server") {
+        return responseJson({ issuer: "https://mail.significanthobbies.com", authorization_endpoint: "https://example.com/authorize",
+          grant_types_supported: ["authorization_code", "refresh_token"], code_challenge_methods_supported: ["S256"] });
+      }
+      return directProductionFetch(req);
+    } });
+    const mail = receipt.checks.filter(check => check.plugin === "domain-inbox");
+    assert.equal(mail.find(check => check.id === "direct-oauth-challenge")?.status, "failed");
+    assert.equal(mail.find(check => check.id === "direct-oauth-server")?.status, "failed");
+    assert.equal(mail.find(check => check.id === "direct-oauth-resource")?.status, "passed");
+  }
+});
+
+test("direct native MCP schemas reject partial catalogs and invalid tool results", async () => {
+  const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    if (req.url !== "https://api.highsignal.app/mcp" && req.url !== "https://rolepatch.com/api/mcp") {
+      return directProductionFetch(req);
+    }
+    const message = await req.clone().json() as { id: number; method: string };
+    if (req.url === "https://rolepatch.com/api/mcp" && message.method === "tools/list") {
+      return responseJson({ jsonrpc: "2.0", id: message.id, result: { tools: [{ name: "rolepatch_resume_profiles" }] } });
+    }
+    if (req.url === "https://api.highsignal.app/mcp" && message.method === "tools/list") {
+      return responseJson({ jsonrpc: "2.0", id: message.id, result: {
+        tools: highSignalDirectTools.map(name => ({ name, inputSchema: { type: "object" }, annotations: {
+          readOnlyHint: true, destructiveHint: false,
+        } })),
+        nextCursor: "unchecked-tools",
+      } });
+    }
+    if (req.url === "https://api.highsignal.app/mcp" && message.method === "tools/call") {
+      return responseJson({ jsonrpc: "2.0", id: message.id, result: {
+        structuredContent: { schemaVersion: "2", tool: "get_source_coverage", data: { sources: [{}] } },
+      } });
+    }
+    return directProductionFetch(req);
+  } });
+  assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id, errorCode }) =>
+    [plugin, id, errorCode]), [
+    ["high-signal-native", "direct-representative-read", "direct_rpc_result_invalid"],
+    ["high-signal-native", "direct-tools-read", "tool_catalog_parity_invalid"],
+    ["rolepatch", "direct-tools-catalog", "direct_rpc_result_invalid"],
   ]);
 });

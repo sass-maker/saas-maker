@@ -1,3 +1,4 @@
+import { CallToolResultSchema, InitializeResultSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { APP_DEFINITIONS } from "./apps.js";
 import { FLEET_QA_HEADER } from "./techdata-usage.js";
 import { HOSTED_ROUTES, hostedRoute, initialOAuthScope, oauthResource, routeForActivation, type HostedRouteDefinition } from "./hosted.js";
@@ -688,6 +689,8 @@ interface DirectOAuthRoute {
   url: string;
   issuer: string;
   serverMetadata: string;
+  authorizationEndpoint: string;
+  tokenEndpoint: string;
   scopes: string[];
   challengeScopes: string[];
   requireNoStore?: boolean;
@@ -740,6 +743,7 @@ async function directInitializeCheck(
 ): Promise<MonitorEvidence> {
   const response = await mcpPost(fetchImpl, url, 1, "initialize", directInitializeArgs(protocolVersion), undefined, protocolVersion);
   const result = await directRpcResult(response, 1);
+  if (!InitializeResultSchema.safeParse(result).success) throw new MonitorError("direct_rpc_result_invalid");
   const server = asRecord(result.serverInfo, "initialize_server_invalid");
   const capabilities = asRecord(result.capabilities, "initialize_contract_invalid");
   asRecord(capabilities.tools, "initialize_contract_invalid");
@@ -754,6 +758,10 @@ async function directToolsCheck(
 ): Promise<MonitorEvidence> {
   const response = await mcpPost(fetchImpl, url, 2, "tools/list", {}, undefined, protocolVersion);
   const result = await directRpcResult(response, 2);
+  if (!ListToolsResultSchema.safeParse(result).success) throw new MonitorError("direct_rpc_result_invalid");
+  // These known catalogs are served as one page. A cursor leaves additional
+  // tools unverified and therefore cannot qualify a complete catalog.
+  if (result.nextCursor !== undefined) throw new MonitorError("tool_catalog_parity_invalid");
   if (!Array.isArray(result.tools) || !result.tools.length || result.tools.length > 200) {
     throw new MonitorError("tools_empty");
   }
@@ -781,6 +789,7 @@ async function highSignalDirectRead(fetchImpl: typeof fetch): Promise<MonitorEvi
     arguments: { samples: 0 },
   });
   const result = await directRpcResult(response, 3);
+  if (!CallToolResultSchema.safeParse(result).success) throw new MonitorError("direct_rpc_result_invalid");
   if (result.isError === true) throw new MonitorError("tool_call_failed");
   const content = asRecord(result.structuredContent, "tool_call_content_invalid");
   const data = asRecord(content.data, "tool_call_content_invalid");
@@ -789,6 +798,27 @@ async function highSignalDirectRead(fetchImpl: typeof fetch): Promise<MonitorEvi
     throw new MonitorError("tool_call_contract_invalid");
   }
   return { httpStatus: response.status, toolName: "get_source_coverage", sourceCount: data.sources.length };
+}
+
+// Require an unambiguous Bearer challenge. Parse complete auth parameters so
+// a prefixed parameter or conflicting duplicate cannot impersonate a scope or
+// resource_metadata field.
+function bearerChallengeParameters(challenge: string): Map<string, string> | null {
+  if (challenge.length > 4096 || !/^Bearer\s+/i.test(challenge)) return null;
+  const value = challenge.replace(/^Bearer\s+/i, "");
+  const fields = new Map<string, string>();
+  const parameter = /(?:^|,)\s*([a-zA-Z][a-zA-Z0-9_-]*)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([!#$%&'*+.^_`|~a-zA-Z0-9-]+))\s*/gy;
+  let offset = 0;
+  while (offset < value.length) {
+    parameter.lastIndex = offset;
+    const match = parameter.exec(value);
+    if (!match) return null;
+    const name = match[1]!.toLowerCase();
+    if (fields.has(name)) return null;
+    fields.set(name, match[2] === undefined ? match[3]! : match[2].replace(/\\(.)/g, "$1"));
+    offset = parameter.lastIndex;
+  }
+  return fields;
 }
 
 async function directOAuthChallengeCheck(fetchImpl: typeof fetch, route: DirectOAuthRoute): Promise<MonitorEvidence> {
@@ -800,11 +830,10 @@ async function directOAuthChallengeCheck(fetchImpl: typeof fetch, route: DirectO
   const response = await mcpPost(fetchImpl, route.url, 4, method, params, undefined, protocol);
   const url = new URL(route.url);
   const resource = `${url.origin}${PROTECTED_RESOURCE_PREFIX}${url.pathname}`;
-  const challenge = response.headers.get("www-authenticate") ?? "";
-  const scopes = challenge.match(/(?:^|[, ])scope="([^"]+)"/)?.[1]?.split(" ");
+  const parameters = bearerChallengeParameters(response.headers.get("www-authenticate") ?? "");
+  const scopes = parameters?.get("scope")?.split(/ +/);
   if (response.status !== 401 || (route.requireNoStore && !noStore(response)) ||
-      !challenge.startsWith("Bearer ") || !challenge.includes(`resource_metadata="${resource}"`) ||
-      !sameStrings(scopes, route.challengeScopes)) {
+      parameters?.get("resource_metadata") !== resource || !sameStrings(scopes, route.challengeScopes)) {
     throw new MonitorError("oauth_challenge_invalid");
   }
   return { httpStatus: response.status };
@@ -835,7 +864,8 @@ async function directOAuthServerCheck(fetchImpl: typeof fetch, route: DirectOAut
   const metadata = await json(response, "oauth_metadata");
   const methods = stringArray(metadata.code_challenge_methods_supported);
   const grants = stringArray(metadata.grant_types_supported);
-  if (metadata.issuer !== route.issuer || !methods?.includes("S256") ||
+  if (metadata.issuer !== route.issuer || metadata.authorization_endpoint !== route.authorizationEndpoint ||
+      metadata.token_endpoint !== route.tokenEndpoint || !methods?.includes("S256") ||
       !grants?.includes("authorization_code") || !grants.includes("refresh_token")) {
     throw new MonitorError("oauth_metadata_contract_invalid");
   }
@@ -847,22 +877,28 @@ function monitorDirectConnections(fetchImpl: typeof fetch, issuer: string): Prom
     {
       plugin: "anchor", url: "https://mcp.significanthobbies.com/anchor/mcp", issuer,
       serverMetadata: "https://mcp.significanthobbies.com/.well-known/oauth-authorization-server",
+      authorizationEndpoint: new URL("authorize", issuer).href, tokenEndpoint: new URL("oauth/token", issuer).href,
       scopes: ["anchor.read", "anchor.write"], challengeScopes: ["anchor.read", "anchor.write"],
       requireNoStore: true,
     },
     {
       plugin: "fleet-owner", url: "https://mcp.sassmaker.com/fleet-owner/mcp", issuer,
       serverMetadata: "https://mcp.sassmaker.com/.well-known/oauth-authorization-server",
+      authorizationEndpoint: new URL("authorize", issuer).href, tokenEndpoint: new URL("oauth/token", issuer).href,
       scopes: ["fleet-owner.read"], challengeScopes: ["fleet-owner.read"], requireNoStore: true,
     },
     {
       plugin: "domain-inbox", url: "https://mail.significanthobbies.com/mcp", issuer: "https://mail.significanthobbies.com",
       serverMetadata: "https://mail.significanthobbies.com/.well-known/oauth-authorization-server",
+      authorizationEndpoint: "https://mail.significanthobbies.com/oauth/authorize",
+      tokenEndpoint: "https://mail.significanthobbies.com/oauth/token",
       scopes: ["mail:read", "mail:send"], challengeScopes: ["mail:read", "mail:send"],
     },
     {
       plugin: "rolepatch", url: ROLEPATCH_MCP, issuer: "https://rolepatch.com/api/auth",
       serverMetadata: "https://rolepatch.com/.well-known/oauth-authorization-server/api/auth",
+      authorizationEndpoint: "https://rolepatch.com/api/auth/oauth2/authorize",
+      tokenEndpoint: "https://rolepatch.com/api/auth/oauth2/token",
       scopes: ROLEPATCH_SCOPES, challengeScopes: ["resume", "offline_access"],
       protocolVersion: ROLEPATCH_PROTOCOL, protectedRead: { name: "rolepatch_resume_profiles", arguments: {} },
     },
