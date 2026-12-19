@@ -86,6 +86,7 @@ export interface ProductionMonitorReceipt {
 export interface ProductionMonitorOptions {
   fetchImpl?: typeof fetch;
   includePrepared?: boolean;
+  includeDirect?: boolean;
   issuer?: string;
   now?: () => Date;
   personalAuthorizations?: Readonly<Record<string, string>>;
@@ -262,11 +263,11 @@ function mcpBody(id: number, method: string, params: Record<string, unknown>): s
   return JSON.stringify({ jsonrpc: "2.0", id, method, params });
 }
 
-function mcpHeaders(authorization?: string): HeadersInit {
+function mcpHeaders(authorization?: string, protocolVersion = PROTOCOL_VERSION): HeadersInit {
   return {
     Accept: "application/json, text/event-stream",
     "Content-Type": "application/json",
-    "Mcp-Protocol-Version": PROTOCOL_VERSION,
+    "Mcp-Protocol-Version": protocolVersion,
     [FLEET_QA_HEADER]: "1",
     ...(authorization ? { Authorization: authorization } : {}),
   };
@@ -279,10 +280,11 @@ async function mcpPost(
   method: string,
   params: Record<string, unknown>,
   authorization?: string,
+  protocolVersion = PROTOCOL_VERSION,
 ): Promise<Response> {
   return request(fetchImpl, url, {
     method: "POST",
-    headers: mcpHeaders(authorization),
+    headers: mcpHeaders(authorization, protocolVersion),
     body: mcpBody(id, method, params),
   });
 }
@@ -665,6 +667,226 @@ function monitorFirstPartySaasMaker(fetchImpl: typeof fetch): Promise<Production
   ]);
 }
 
+// Actor-independent probes for first-party routes that the gateway monitor
+// does not exercise. URLs, scopes, protocol versions and the only callable
+// tools are fixed here; a returned OAuth document cannot choose a probe target.
+const ROLEPATCH_PROTOCOL = "2025-06-18";
+const ROLEPATCH_MCP = "https://rolepatch.com/api/mcp";
+const HIGH_SIGNAL_MCP = "https://api.highsignal.app/mcp";
+const HIGH_SIGNAL_TOOLS = [
+  "get_daily_brief", "list_news", "get_news", "get_signal", "get_daily_dump",
+  "get_source_coverage", "search_signals", "browse_source", "get_track_record", "get_entity",
+];
+const ROLEPATCH_SCOPES = [
+  "resume", "profile:read", "profile:write", "answers:sensitive",
+  "applications:read", "applications:write", "materials:read", "materials:write",
+  "resume:generate", "offline_access",
+];
+
+interface DirectOAuthRoute {
+  plugin: string;
+  url: string;
+  issuer: string;
+  serverMetadata: string;
+  scopes: string[];
+  challengeScopes: string[];
+  requireNoStore?: boolean;
+  protocolVersion?: string;
+  protectedRead?: RepresentativeCall;
+}
+
+function directInitializeArgs(protocolVersion: string) {
+  return {
+    protocolVersion,
+    capabilities: {},
+    clientInfo: { name: "fleet-production-monitor", version: "1.0.0" },
+  };
+}
+
+function sameStrings(value: unknown, expected: string[]): boolean {
+  const actual = stringArray(value);
+  const sorted = [...expected].sort();
+  return !!actual && actual.length === sorted.length &&
+    [...actual].sort().every((entry, index) => entry === sorted[index]);
+}
+
+async function directRpcResult(response: Response, id: number): Promise<Record<string, unknown>> {
+  if (response.status !== 200) throw new MonitorError("direct_rpc_status_invalid");
+  let payload: Record<string, unknown>;
+  if (response.headers.get("content-type")?.toLowerCase().includes("text/event-stream")) {
+    const body = await boundedText(response);
+    // Stateless Streamable HTTP returns one SSE message for the request.
+    const frames = body.replace(/\r\n/g, "\n").split("\n\n")
+      .map((frame) => frame.split("\n").filter((line) => line.startsWith("data:"))
+        .map((line) => line.slice(5).trimStart()).join("\n"))
+      .filter(Boolean);
+    if (frames.length !== 1) throw new MonitorError("direct_rpc_sse_invalid");
+    try {
+      payload = asRecord(JSON.parse(frames[0]!), "direct_rpc_shape_invalid");
+    } catch {
+      throw new MonitorError("direct_rpc_sse_invalid");
+    }
+  } else {
+    payload = await json(response, "direct_rpc");
+  }
+  if (payload.jsonrpc !== "2.0" || payload.id !== id || payload.error !== undefined) {
+    throw new MonitorError("direct_rpc_contract_invalid");
+  }
+  return asRecord(payload.result, "direct_rpc_result_invalid");
+}
+
+async function directInitializeCheck(
+  fetchImpl: typeof fetch, url: string, protocolVersion: string, serverName: string,
+): Promise<MonitorEvidence> {
+  const response = await mcpPost(fetchImpl, url, 1, "initialize", directInitializeArgs(protocolVersion), undefined, protocolVersion);
+  const result = await directRpcResult(response, 1);
+  const server = asRecord(result.serverInfo, "initialize_server_invalid");
+  const capabilities = asRecord(result.capabilities, "initialize_contract_invalid");
+  asRecord(capabilities.tools, "initialize_contract_invalid");
+  if (result.protocolVersion !== protocolVersion || server.name !== serverName) {
+    throw new MonitorError("initialize_contract_invalid");
+  }
+  return { httpStatus: response.status, protocolVersion, serverName };
+}
+
+async function directToolsCheck(
+  fetchImpl: typeof fetch, url: string, protocolVersion: string, expected: string[], readOnly: boolean,
+): Promise<MonitorEvidence> {
+  const response = await mcpPost(fetchImpl, url, 2, "tools/list", {}, undefined, protocolVersion);
+  const result = await directRpcResult(response, 2);
+  if (!Array.isArray(result.tools) || !result.tools.length || result.tools.length > 200) {
+    throw new MonitorError("tools_empty");
+  }
+  const names = result.tools.map((value) => {
+    const tool = asRecord(value, "tool_shape_invalid");
+    if (typeof tool.name !== "string" || !tool.name) throw new MonitorError("tool_shape_invalid");
+    if (readOnly) {
+      const annotations = asRecord(tool.annotations, "tool_annotations_invalid");
+      if (annotations.readOnlyHint !== true || annotations.destructiveHint !== false || MUTATION_NAME.test(tool.name)) {
+        throw new MonitorError("tool_readonly_contract_invalid");
+      }
+    }
+    return tool.name;
+  });
+  if (new Set(names).size !== names.length || !expected.every((name) => names.includes(name)) ||
+      (readOnly && names.length !== expected.length)) {
+    throw new MonitorError("tool_catalog_parity_invalid");
+  }
+  return { httpStatus: response.status, toolCount: names.length, readOnly };
+}
+
+async function highSignalDirectRead(fetchImpl: typeof fetch): Promise<MonitorEvidence> {
+  const response = await mcpPost(fetchImpl, HIGH_SIGNAL_MCP, 3, "tools/call", {
+    name: "get_source_coverage",
+    arguments: { samples: 0 },
+  });
+  const result = await directRpcResult(response, 3);
+  if (result.isError === true) throw new MonitorError("tool_call_failed");
+  const content = asRecord(result.structuredContent, "tool_call_content_invalid");
+  const data = asRecord(content.data, "tool_call_content_invalid");
+  if (content.schemaVersion !== "2" || content.tool !== "get_source_coverage" ||
+      !Array.isArray(data.sources) || !data.sources.length) {
+    throw new MonitorError("tool_call_contract_invalid");
+  }
+  return { httpStatus: response.status, toolName: "get_source_coverage", sourceCount: data.sources.length };
+}
+
+async function directOAuthChallengeCheck(fetchImpl: typeof fetch, route: DirectOAuthRoute): Promise<MonitorEvidence> {
+  const protocol = route.protocolVersion ?? PROTOCOL_VERSION;
+  const method = route.protectedRead ? "tools/call" : "initialize";
+  const params = route.protectedRead
+    ? { name: route.protectedRead.name, arguments: route.protectedRead.arguments }
+    : directInitializeArgs(protocol);
+  const response = await mcpPost(fetchImpl, route.url, 4, method, params, undefined, protocol);
+  const url = new URL(route.url);
+  const resource = `${url.origin}${PROTECTED_RESOURCE_PREFIX}${url.pathname}`;
+  const challenge = response.headers.get("www-authenticate") ?? "";
+  const scopes = challenge.match(/(?:^|[, ])scope="([^"]+)"/)?.[1]?.split(" ");
+  if (response.status !== 401 || (route.requireNoStore && !noStore(response)) ||
+      !challenge.startsWith("Bearer ") || !challenge.includes(`resource_metadata="${resource}"`) ||
+      !sameStrings(scopes, route.challengeScopes)) {
+    throw new MonitorError("oauth_challenge_invalid");
+  }
+  return { httpStatus: response.status };
+}
+
+async function directOAuthResourceCheck(fetchImpl: typeof fetch, route: DirectOAuthRoute): Promise<MonitorEvidence> {
+  const url = new URL(route.url);
+  const response = await request(fetchImpl, `${url.origin}${PROTECTED_RESOURCE_PREFIX}${url.pathname}`, {
+    headers: { Accept: "application/json" },
+  });
+  if (response.status !== 200 || (route.requireNoStore && !noStore(response))) {
+    throw new MonitorError("resource_status_invalid");
+  }
+  const metadata = await json(response, "resource");
+  if (metadata.resource !== route.url || !sameStrings(metadata.authorization_servers, [route.issuer]) ||
+      !sameStrings(metadata.scopes_supported, route.scopes) ||
+      !stringArray(metadata.bearer_methods_supported)?.includes("header")) {
+    throw new MonitorError("resource_contract_invalid");
+  }
+  return { httpStatus: response.status };
+}
+
+async function directOAuthServerCheck(fetchImpl: typeof fetch, route: DirectOAuthRoute): Promise<MonitorEvidence> {
+  const response = await request(fetchImpl, route.serverMetadata, { headers: { Accept: "application/json" } });
+  if (response.status !== 200 || (route.requireNoStore && !noStore(response))) {
+    throw new MonitorError("oauth_metadata_status_invalid");
+  }
+  const metadata = await json(response, "oauth_metadata");
+  const methods = stringArray(metadata.code_challenge_methods_supported);
+  const grants = stringArray(metadata.grant_types_supported);
+  if (metadata.issuer !== route.issuer || !methods?.includes("S256") ||
+      !grants?.includes("authorization_code") || !grants.includes("refresh_token")) {
+    throw new MonitorError("oauth_metadata_contract_invalid");
+  }
+  return { httpStatus: response.status };
+}
+
+function monitorDirectConnections(fetchImpl: typeof fetch, issuer: string): Promise<ProductionMonitorCheck[]> {
+  const oauthRoutes: DirectOAuthRoute[] = [
+    {
+      plugin: "anchor", url: "https://mcp.significanthobbies.com/anchor/mcp", issuer,
+      serverMetadata: "https://mcp.significanthobbies.com/.well-known/oauth-authorization-server",
+      scopes: ["anchor.read", "anchor.write"], challengeScopes: ["anchor.read", "anchor.write"],
+      requireNoStore: true,
+    },
+    {
+      plugin: "fleet-owner", url: "https://mcp.sassmaker.com/fleet-owner/mcp", issuer,
+      serverMetadata: "https://mcp.sassmaker.com/.well-known/oauth-authorization-server",
+      scopes: ["fleet-owner.read"], challengeScopes: ["fleet-owner.read"], requireNoStore: true,
+    },
+    {
+      plugin: "domain-inbox", url: "https://mail.significanthobbies.com/mcp", issuer: "https://mail.significanthobbies.com",
+      serverMetadata: "https://mail.significanthobbies.com/.well-known/oauth-authorization-server",
+      scopes: ["mail:read", "mail:send"], challengeScopes: ["mail:read", "mail:send"],
+    },
+    {
+      plugin: "rolepatch", url: ROLEPATCH_MCP, issuer: "https://rolepatch.com/api/auth",
+      serverMetadata: "https://rolepatch.com/.well-known/oauth-authorization-server/api/auth",
+      scopes: ROLEPATCH_SCOPES, challengeScopes: ["resume", "offline_access"],
+      protocolVersion: ROLEPATCH_PROTOCOL, protectedRead: { name: "rolepatch_resume_profiles", arguments: {} },
+    },
+  ];
+  const checks = oauthRoutes.flatMap(route => [
+    executeCheck("direct-oauth-challenge", route.plugin, () => directOAuthChallengeCheck(fetchImpl, route)),
+    executeCheck("direct-oauth-resource", route.plugin, () => directOAuthResourceCheck(fetchImpl, route)),
+    executeCheck("direct-oauth-server", route.plugin, () => directOAuthServerCheck(fetchImpl, route)),
+  ]);
+  checks.push(
+    executeCheck("direct-auth-boundary", "app-health-core", async () => {
+      const response = await mcpPost(fetchImpl, "https://health.sassmaker.com/v1/mcp", 5, "initialize", directInitializeArgs(PROTOCOL_VERSION));
+      if (response.status !== 401 || !noStore(response)) throw new MonitorError("direct_auth_boundary_invalid");
+      return { httpStatus: response.status };
+    }),
+    executeCheck("direct-initialize", "rolepatch", () => directInitializeCheck(fetchImpl, ROLEPATCH_MCP, ROLEPATCH_PROTOCOL, "rolepatch-resume")),
+    executeCheck("direct-tools-catalog", "rolepatch", () => directToolsCheck(fetchImpl, ROLEPATCH_MCP, ROLEPATCH_PROTOCOL, ["rolepatch_resume_profiles"], false)),
+    executeCheck("direct-initialize", "high-signal-native", () => directInitializeCheck(fetchImpl, HIGH_SIGNAL_MCP, PROTOCOL_VERSION, "high-signal")),
+    executeCheck("direct-tools-read", "high-signal-native", () => directToolsCheck(fetchImpl, HIGH_SIGNAL_MCP, PROTOCOL_VERSION, HIGH_SIGNAL_TOOLS, true)),
+    executeCheck("direct-representative-read", "high-signal-native", () => highSignalDirectRead(fetchImpl)),
+  );
+  return Promise.all(checks);
+}
+
 export async function runProductionMonitor(
   options: ProductionMonitorOptions = {},
 ): Promise<ProductionMonitorReceipt> {
@@ -689,7 +911,8 @@ export async function runProductionMonitor(
       options.personalAuthorizations?.[entry.route.id],
     );
   });
-  const nested = await Promise.all([...hostedChecks, monitorFirstPartySaasMaker(fetchImpl)]);
+  const directChecks = options.includeDirect ? [monitorDirectConnections(fetchImpl, issuer)] : [];
+  const nested = await Promise.all([...hostedChecks, monitorFirstPartySaasMaker(fetchImpl), ...directChecks]);
   const checks = nested.flat().sort((left, right) =>
     left.plugin.localeCompare(right.plugin) || left.id.localeCompare(right.id)
   );

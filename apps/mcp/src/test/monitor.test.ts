@@ -609,3 +609,112 @@ test("monitor accepts staged Calorie reads only when the configured write activa
   const active = await runProductionMonitor({ fetchImpl: readStage, writeProducts: [...writeProducts, "calorie"] });
   assert.equal(active.checks.find((check) => check.plugin === "calorie" && check.id === "oauth-resource")?.status, "failed");
 });
+
+
+const directOAuthFixtures = [
+  { url: "https://mcp.significanthobbies.com/anchor/mcp", issuer: PRODUCTION_AUTH0_ISSUER,
+    scopes: ["anchor.read", "anchor.write"], challengeScopes: ["anchor.read", "anchor.write"] },
+  { url: "https://mcp.sassmaker.com/fleet-owner/mcp", issuer: PRODUCTION_AUTH0_ISSUER,
+    scopes: ["fleet-owner.read"], challengeScopes: ["fleet-owner.read"] },
+  { url: "https://mail.significanthobbies.com/mcp", issuer: "https://mail.significanthobbies.com",
+    scopes: ["mail:read", "mail:send"], challengeScopes: ["mail:read", "mail:send"] },
+  { url: "https://rolepatch.com/api/mcp", issuer: "https://rolepatch.com/api/auth",
+    scopes: ["resume", "profile:read", "profile:write", "answers:sensitive", "applications:read", "applications:write",
+      "materials:read", "materials:write", "resume:generate", "offline_access"], challengeScopes: ["resume", "offline_access"] },
+];
+const highSignalDirectTools = [
+  "get_daily_brief", "list_news", "get_news", "get_signal", "get_daily_dump",
+  "get_source_coverage", "search_signals", "browse_source", "get_track_record", "get_entity",
+];
+
+const directProductionFetch: typeof fetch = async (input, init) => {
+  const req = input instanceof Request ? input : new Request(input, init);
+  const url = new URL(req.url);
+  const oauth = directOAuthFixtures.find(fixture => {
+    const resource = new URL(fixture.url);
+    return url.origin === resource.origin &&
+      [resource.pathname, protectedPrefix + resource.pathname,
+        "/.well-known/oauth-authorization-server" + (resource.hostname === "rolepatch.com" ? "/api/auth" : "")].includes(url.pathname);
+  });
+  const highSignal = url.href === "https://api.highsignal.app/mcp";
+  const appHealth = url.href === "https://health.sassmaker.com/v1/mcp";
+  if (!oauth && !highSignal && !appHealth) return productionFetch(req);
+  assert.equal(req.headers.has("authorization"), false);
+  assert.equal(req.headers.has("cookie"), false);
+  if (oauth && req.method === "GET") {
+    if (url.pathname.startsWith(protectedPrefix)) {
+      return responseJson({ resource: oauth.url, authorization_servers: [oauth.issuer],
+        scopes_supported: oauth.scopes, bearer_methods_supported: ["header"] });
+    }
+    return responseJson({ issuer: oauth.issuer, grant_types_supported: ["authorization_code", "refresh_token"],
+      code_challenge_methods_supported: ["S256"] });
+  }
+  const message = await req.json() as { id: number; method: string; params: Record<string, unknown> };
+  if (appHealth) return responseJson({ error: "auth_required" }, 401);
+  const rolePatch = oauth?.url === "https://rolepatch.com/api/mcp";
+  const negotiated = rolePatch ? "2025-06-18" : protocolVersion;
+  assert.equal(req.headers.get("Mcp-Protocol-Version"), negotiated);
+  if (oauth && (!rolePatch || message.method === "tools/call")) {
+    if (rolePatch) assert.deepEqual(message.params, { name: "rolepatch_resume_profiles", arguments: {} });
+    const endpoint = new URL(oauth.url);
+    return responseJson({ error: "auth_required" }, 401, true, {
+      "WWW-Authenticate": 'Bearer resource_metadata="' + endpoint.origin + protectedPrefix + endpoint.pathname +
+        '", scope="' + oauth.challengeScopes.join(" ") + '"',
+    });
+  }
+  const result = message.method === "initialize" ? {
+    protocolVersion: negotiated,
+    capabilities: { tools: {} },
+    serverInfo: { name: rolePatch ? "rolepatch-resume" : "high-signal", version: "1" },
+  } : message.method === "tools/list" ? {
+    tools: rolePatch ? [{ name: "rolepatch_resume_profiles" }, { name: "rolepatch_save_profile" }] :
+      highSignalDirectTools.map(name => ({ name, annotations: { readOnlyHint: true, destructiveHint: false } })),
+  } : {
+    structuredContent: { schemaVersion: "2", tool: "get_source_coverage",
+      data: { sources: [{ detail: "must-not-publish" }] } },
+  };
+  if (message.method === "initialize") assert.equal(message.params.protocolVersion, negotiated);
+  if (highSignal && message.method === "tools/call") {
+    assert.deepEqual(message.params, { name: "get_source_coverage", arguments: { samples: 0 } });
+  }
+  const payload = { jsonrpc: "2.0", id: message.id, result };
+  return highSignal
+    ? new Response("event: message\ndata: " + JSON.stringify(payload) + "\n\n",
+      { headers: { "content-type": "text/event-stream" } })
+    : responseJson(payload);
+};
+
+test("daily monitor includes direct OAuth boundaries and native MCP protocol checks", async () => {
+  const receipt = await runProductionMonitor({ fetchImpl: directProductionFetch, includeDirect: true });
+  assert.deepEqual(receipt.summary, { passed: 77, failed: 0, skipped: 0, total: 77 });
+  assert.equal(receipt.checks.filter(check => check.id.startsWith("direct-")).length, 18);
+  assert.deepEqual(receipt.checks.filter(check => check.plugin === "rolepatch").map(check => check.id), [
+    "direct-initialize", "direct-oauth-challenge", "direct-oauth-resource", "direct-oauth-server", "direct-tools-catalog",
+  ]);
+  assert.equal(receipt.checks.some(check => check.id === "authenticated-pagination"), false);
+  assert.equal(JSON.stringify(receipt).includes("must-not-publish"), false);
+});
+
+test("direct monitor fails an exposed auth boundary, broken discovery, or an unusable public tool", async () => {
+  const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    if (url.href === "https://health.sassmaker.com/v1/mcp") return responseJson({ ok: true });
+    if (url.href === "https://mail.significanthobbies.com/.well-known/oauth-protected-resource/mcp") {
+      return responseJson({ resource: "https://mail.significanthobbies.com/mcp",
+        authorization_servers: ["https://example.com"], scopes_supported: ["mail:read", "mail:send"],
+        bearer_methods_supported: ["header"] });
+    }
+    if (url.href === "https://api.highsignal.app/mcp" && (await req.clone().json() as { method: string }).method === "tools/call") {
+      return new Response('event: message\ndata: {"jsonrpc":"2.0","id":3,"result":{"isError":true}}\n\n',
+        { headers: { "content-type": "text/event-stream" } });
+    }
+    return directProductionFetch(req);
+  } });
+  assert.equal(receipt.ok, false);
+  assert.deepEqual(receipt.checks.filter(check => check.status === "failed").map(({ plugin, id }) => [plugin, id]), [
+    ["app-health-core", "direct-auth-boundary"],
+    ["domain-inbox", "direct-oauth-resource"],
+    ["high-signal-native", "direct-representative-read"],
+  ]);
+});
