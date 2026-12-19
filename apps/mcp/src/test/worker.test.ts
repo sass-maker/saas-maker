@@ -1136,7 +1136,7 @@ test("the hosted Food source changes only with the explicit TechData setting", a
 
 test("Calorie iCloud writes are gated and independently scoped", async () => {
   const path = "/calorie/mcp";
-  const writes = ["create_journal_record", "update_journal_record", "delete_journal_record", "log_saved_food"];
+  const writes = ["disconnect_icloud", "create_journal_record", "update_journal_record", "delete_journal_record", "log_saved_food"];
   const active = { writeProducts: ["calorie"] };
   const route = HOSTED_ROUTES[path]!;
   assert.equal(route.kind, "native");
@@ -1166,4 +1166,16 @@ test("Calorie iCloud writes are gated and independently scoped", async () => {
   assert.equal(calls, writes.length);
   const disabledResult = await json(disabled);
   assert.ok(disabledResult.error || (disabledResult.result as { isError?: boolean } | undefined)?.isError);
+});
+
+
+test("Calorie can qualify private iCloud under read-only activation before enabling journal writes", async () => {
+  const route = HOSTED_ROUTES["/calorie/mcp"]!;
+  const staged = routeForActivation(route, ["calorie-icloud-read"]);
+  assert.equal(staged.kind, "native");
+  assert.equal(staged.writeScope, undefined);
+  assert.deepEqual(staged.toolScopes?.connect_icloud, ["calorie.read"]);
+  assert.equal(staged.toolScopes?.create_journal_record, undefined);
+  assert.equal(staged.toolScopes?.disconnect_icloud, undefined);
+  assert.equal(routeForActivation(route, []).kind, "adapter");
 });

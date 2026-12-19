@@ -33,7 +33,7 @@ export interface OAuthGrantProps {
   scopes?: readonly string[];
 }
 
-export type HostedWorkerEnv = Env & FleetOwnerMcpEnv &
+export type HostedWorkerEnv = Omit<Env, "MCP_ENABLED_WRITE_PRODUCTS"> & FleetOwnerMcpEnv &
   Partial<Record<OpenAIChallengeSecret, string>> & {
     APP_HEALTH_INGEST_KEY?: string;
     APP_HEALTH_TECHDATA_INGEST_KEY?: string;

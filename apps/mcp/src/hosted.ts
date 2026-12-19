@@ -207,7 +207,7 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
       get_journal_record_schema: ["calorie.read"],
       list_journal_records: ["calorie.read"],
       get_journal_record: ["calorie.read"],
-      disconnect_icloud: ["calorie.read"],
+      disconnect_icloud: ["calorie.read", "calorie.write"],
       create_journal_record: ["calorie.read", "calorie.write"],
       update_journal_record: ["calorie.read", "calorie.write"],
       delete_journal_record: ["calorie.read", "calorie.write"],
@@ -464,7 +464,7 @@ export function oauthResource(route: HostedRouteDefinition, fallback: string): s
 
 export function routeForActivation(route: HostedRouteDefinition, writeProducts: readonly string[]): HostedRouteDefinition {
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;
-  if (route.id === "calorie") {
+  if (route.id === "calorie" && !writeProducts.includes("calorie-icloud-read")) {
     // The previous connection remains available until the product's new private
     // iCloud endpoint and Apple authorization have passed qualification.
     return {

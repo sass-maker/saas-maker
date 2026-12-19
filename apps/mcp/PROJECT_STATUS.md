@@ -5,10 +5,12 @@
 Prepared the existing branded Calorie connection for direct private iCloud
 account access with delegated `calorie.read` / `calorie.write` scopes and
 product-side Apple account pairing. The disabled route retains its four legacy
-read tools. After the companion Calorie Worker, CloudKit API authorization and
-a real signed-in device round trip qualify, activate `calorie` through the
-existing write-products binding and refresh the connected client. No
-production activation is claimed by this source change.
+read tools. After the companion Calorie Worker and CloudKit API authorization qualify,
+`calorie-icloud-read` switches the existing connection to the read-only
+iCloud endpoint for signed-in qualification. Then activate `calorie` through
+the existing write-products binding and refresh the connected client. The
+listing changes only with full write activation; the monitor and activation
+verifier use the expected configured state.
 
 ## Anchor account MCP activation (2026-11-08)
 

@@ -1,3 +1,4 @@
+import { configuredWriteProducts } from "./activation-config.js";
 import { ActivationVerificationError, verifyActivation } from "./activation.js";
 
 function usage(): string {
@@ -44,7 +45,7 @@ function argumentsFrom(argv: string[]): {
 }
 
 try {
-  const receipt = await verifyActivation(argumentsFrom(process.argv.slice(2)));
+  const receipt = await verifyActivation({ ...argumentsFrom(process.argv.slice(2)), writeProducts: configuredWriteProducts() });
   process.stdout.write(`${JSON.stringify(receipt, null, 2)}\n`);
 } catch (error) {
   const code = error instanceof ActivationVerificationError ? error.code : "verification_failed";

@@ -266,3 +266,20 @@ test("Anchor activation rejects metadata that omits its write permission", async
   };
   await rejectsWithCode(verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl }), "resource_anchor_metadata_incompatible");
 });
+
+
+test("activation verifier distinguishes Calorie's explicit private iCloud read stage from full write", async () => {
+  const fallback = successfulFetch();
+  const readStage: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/.well-known/oauth-protected-resource/calorie/mcp") {
+      const response = await fallback(input, init);
+      const metadata = await response.json() as Record<string, unknown>;
+      return json({ ...metadata, scopes_supported: ["calorie.read"] }, true);
+    }
+    return fallback(input, init);
+  };
+  const expected = ["anchor", "anime-list", "swe-interview-prep", "calorie-icloud-read"];
+  assert.equal((await verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: expected })).ok, true);
+  await rejectsWithCode(verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: [...expected, "calorie"] }), "resource_calorie_metadata_incompatible");
+});

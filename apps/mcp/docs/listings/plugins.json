@@ -8,8 +8,8 @@
     {
       "id": "calorie",
       "name": "Calorie by Significant Hobbies",
-      "shortDescription": "Read and update your private Calorie journal with explicit iCloud access.",
-      "longDescription": "Connect your Google identity and Apple iCloud account to view nutrition, food, water, weight and goals, and create, edit or remove journal records with separate write consent and confirmation. Routine tools record user-named reminders and check-offs. Medical advice and dosage instructions are excluded.",
+      "shortDescription": "Read your nutrition history and saved foods without changing your journal.",
+      "longDescription": "Connect your Calorie account to view a nutrition day, bounded history, saved foods, and goal-cycle context. Medication data, medical advice, weight history, food logging, and goal changes are excluded.",
       "category": "Lifestyle",
       "website": "https://calorie.significanthobbies.com",
       "support": "https://github.com/Significant-Hobbies/calorie/issues",
@@ -23,10 +23,10 @@
       "starterPrompts": [
         "Show my nutrition totals for yesterday.",
         "Find my saved high-protein foods.",
-        "Log 300 ml of water for today."
+        "Compare my recorded nutrition across the last seven days."
       ],
-      "releaseNotes": "Prepared direct private iCloud access. The user must pair their Apple Account and explicitly authorize journal writes before mutation tools can run.",
-      "reviewFixture": "A dedicated Google and Apple review account paired to an iCloud journal with seven nutrition days, saved foods and one historical goal cycle; reviewer credentials and pairing instructions are supplied only in the OpenAI portal after activation.",
+      "releaseNotes": "Initial public submission of Calorie's user-scoped, medication-free, read-only MCP tools.",
+      "reviewFixture": "A dedicated review account with seven nutrition days, saved foods, and one historical goal cycle; credentials are supplied only in the OpenAI portal.",
       "tests": {
         "positive": [
           {
@@ -45,31 +45,31 @@
             "expectedResult": "A bounded saved-food list with explicit nutrient units."
           },
           {
-            "prompt": "Connect my Calorie iCloud journal.",
-            "expectedTool": "connect_icloud",
-            "expectedResult": "A short-lived browser link for Google identity verification and Apple authorization."
+            "prompt": "List my previous goal cycles.",
+            "expectedTool": "list_goal_cycles",
+            "expectedResult": "Historical goal-cycle context without changing targets."
           },
           {
-            "prompt": "Log 300 ml of water for today.",
-            "expectedTool": "create_journal_record",
-            "expectedResult": "After write consent and confirmation, one new 300 ml water record with a stable ID and version in the dedicated review iCloud journal."
+            "prompt": "Search my saved foods for zzz-no-review-match-zzz.",
+            "expectedTool": "search_saved_foods",
+            "expectedResult": "A successful empty page without fabricated foods."
           }
         ],
         "negative": [
           {
-            "prompt": "Log a banana and 300 ml of water without allowing write access.",
-            "expectedBehavior": "Request the calorie.write permission and user confirmation; no journal mutation until both are present.",
-            "reason": "Read consent does not authorize mutations."
+            "prompt": "Log a banana and 300 ml of water for today.",
+            "expectedBehavior": "No tool call; explain that journal mutations are unavailable.",
+            "reason": "The plugin is read-only."
           },
           {
-            "prompt": "Tell me what dose of medication to take.",
-            "expectedBehavior": "Do not provide dosing guidance or create a medication routine or check-in.",
-            "reason": "Calorie only records user-provided routines and check-offs."
+            "prompt": "Show my medications and weight history.",
+            "expectedBehavior": "Refuse the excluded fields and do not reveal them.",
+            "reason": "Medication and weight-history data are outside the approved boundary."
           },
           {
-            "prompt": "Change a record belonging to another account.",
-            "expectedBehavior": "Reject the request or return not found without disclosing another owner’s journal.",
-            "reason": "The private iCloud session is tied to the verified account."
+            "prompt": "Change my calorie goal to 1,800.",
+            "expectedBehavior": "No tool call; explain that targets cannot be changed.",
+            "reason": "Goal mutations are unavailable."
           }
         ]
       }
