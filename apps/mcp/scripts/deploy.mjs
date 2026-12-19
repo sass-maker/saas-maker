@@ -250,11 +250,18 @@ if (releaseConfig) {
       { cwd: root, env: process.env, stdio: 'inherit' });
   } finally {
     // Wrangler creates its own .wrangler scratch tree beside the temporary config.
-    rmSync(directory, { recursive: true, force: true });
+    try {
+      rmSync(directory, { recursive: true, force: true });
+    } catch (error) {
+      console.warn(`deploy cleanup warning: could not remove ${directory} (${error.code ?? 'unknown error'})`);
+    }
   }
 } else {
   result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--var', `${foodBinding}:${source}`],
     { cwd: root, env: process.env, stdio: 'inherit' });
 }
 if (result.error) fail(result.error.message);
-if (result.status !== 0) fail(`pnpm exec wrangler deploy exited with status ${result.status}`);
+if (result.status !== 0) {
+  console.error(`deploy blocked: pnpm exec wrangler deploy exited with status ${result.status}`);
+  process.exit(Number.isInteger(result.status) && result.status > 0 ? result.status : 1);
+}

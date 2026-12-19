@@ -85,7 +85,7 @@ if (tool === 'git') {
     process.exit(scenario === 'unready-techdata' ? 1 : 0);
   } else if (args.slice(0,3).join(' ') === 'exec wrangler deploy') {
     if (config) mkdirSync(join(dirname(args[args.indexOf('--config') + 1]), '.wrangler', 'tmp'), {recursive:true});
-    process.exit(scenario === 'upload-failed' ? 1 : 0);
+    process.exit(scenario === 'upload-failed' ? 1 : scenario === 'owner-upload-failed' ? 7 : 0);
   } else process.exit(95);
 } else process.exit(94);
 `;
@@ -93,6 +93,19 @@ if (tool === 'git') {
 async function attempt(t, scenario, args = [], responses = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'mcp-deploy-test-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
+  const cleanupHook = join(scratch, 'cleanup-failure.cjs');
+  if (scenario === 'cleanup-failed') {
+    await writeFile(cleanupHook, `const fs = require('node:fs');
+const { basename } = require('node:path');
+const original = fs.rmSync;
+fs.rmSync = (path, options) => {
+  if (basename(path).startsWith('fleet-owner-mcp-release-')) {
+    throw Object.assign(new Error('simulated cleanup failure'), { code: 'EACCES' });
+  }
+  return original(path, options);
+};
+require('node:module').syncBuiltinESMExports();`);
+  }
   const capture = join(scratch, 'calls.jsonl');
   await writeFile(capture, '');
   for (const name of ['git', 'gh', 'pnpm']) {
@@ -107,6 +120,7 @@ async function attempt(t, scenario, args = [], responses = {}) {
       MCP_DEPLOY_SCENARIO: scenario,
       MCP_DEPLOY_METADATA: JSON.stringify({ deployment, version: metadata, secondDeployment: deployment, ...responses }),
       MCP_DEPLOY_CAPTURE: capture,
+      ...(scenario === 'cleanup-failed' ? { NODE_OPTIONS: `--require=${JSON.stringify(cleanupHook)}` } : {}),
     },
   });
   assert.ifError(result.error);
@@ -349,12 +363,22 @@ test('explicit Fleet owner read activation derives a complete config from the ex
 });
 
 test('owner deployment failure retains its exit status and cleans Wrangler scratch files', async t => {
-  const result = await attempt(t, 'upload-failed', ['--fleet-owner-read', 'enable'], {
+  const result = await attempt(t, 'owner-upload-failed', ['--fleet-owner-read', 'enable'], {
     version: versionWith([...secretBindings, selector]),
   });
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /wrangler deploy exited with status 1/u);
+  assert.equal(result.status, 7);
+  assert.match(result.stderr, /wrangler deploy exited with status 7/u);
   await assert.rejects(stat(dirname(result.calls.at(-1).args.at(-1))), {code:'ENOENT'});
+});
+
+test('a scratch cleanup error reports a warning without masking a successful owner deployment', async t => {
+  const result = await attempt(t, 'cleanup-failed', ['--fleet-owner-read', 'enable'], {
+    version: versionWith([...secretBindings, selector]),
+  });
+  const directory = dirname(result.calls.at(-1).args.at(-1));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /deploy cleanup warning:.*EACCES/u);
 });
 
 test('a valid active owner route survives ordinary deploy, including an explicit public Food change', async t => {
