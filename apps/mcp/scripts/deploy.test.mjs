@@ -117,6 +117,7 @@ require('node:module').syncBuiltinESMExports();`);
     env: {
       ...process.env,
       PATH: `${scratch}${delimiter}${process.env.PATH}`,
+      TMPDIR: scratch,
       MCP_DEPLOY_SCENARIO: scenario,
       MCP_DEPLOY_METADATA: JSON.stringify({ deployment, version: metadata, secondDeployment: deployment, ...responses }),
       MCP_DEPLOY_CAPTURE: capture,
@@ -375,8 +376,6 @@ test('a scratch cleanup error reports a warning without masking a successful own
   const result = await attempt(t, 'cleanup-failed', ['--fleet-owner-read', 'enable'], {
     version: versionWith([...secretBindings, selector]),
   });
-  const directory = dirname(result.calls.at(-1).args.at(-1));
-  t.after(() => rm(directory, { recursive: true, force: true }));
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stderr, /deploy cleanup warning:.*EACCES/u);
 });
