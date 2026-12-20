@@ -191,6 +191,8 @@ async function createMetadata(client: CloudKitClient, owner: string, kind: "proj
     throw new CloudKitError("conflict", `This ${kind} ID has already been used. Read the record first.`);
   }
   if (kind === "project") checkName(rows, input.label, id, kind);
+  // Both native models and the Production schema define an empty notes default.
+  // Goal.themeRaw is optional; omitting it retains the native default.
   const fields: CloudObject = {
     CD_entityName: stringField(definitions[kind].recordType.slice(3)),
     CD_id: stringField(id), [`CD_${labelField}`]: stringField(input.label), CD_symbolName: stringField(symbol),
@@ -230,8 +232,9 @@ export const anchorTools = {
       const matching = asObjects(data.zones).find(item => asObject(item.zoneID).zoneName === anchorZone.zoneName);
       if (matching) { checkCloudKitError(matching); validateZone(matching.zoneID, owner); }
       const writableTypes = context.writesEnabled === false ? [] : context.qualificationGroups?.has("anchor-metadata") ? ["savedTag", "project", "goal"] : ["savedTag"];
-      const nativeCommands = context.qualificationGroups?.has("anchor-commands") === true && context.writesEnabled !== false;
-      const commandZone = nativeCommands ? asObjects(data.zones).find(item => asObject(item.zoneID).zoneName === "AnchorAgentCommands") : undefined;
+      const nativeCommandReads = context.qualificationGroups?.has("anchor-commands") === true;
+      const nativeCommands = nativeCommandReads && context.writesEnabled !== false;
+      const commandZone = nativeCommandReads ? asObjects(data.zones).find(item => asObject(item.zoneID).zoneName === "AnchorAgentCommands") : undefined;
       if (commandZone) {
         checkCloudKitError(commandZone);
         const zone = asObject(commandZone.zoneID);
@@ -239,7 +242,7 @@ export const anchorTools = {
       }
       const writeActions = writableTypes.length === 0 ? [] : ["create", "rename", "recolor", "archive", "restore"];
       if (writableTypes.includes("project")) writeActions.push("change_symbol");
-      return { journalReady: Boolean(matching), readTypes: kinds.options, writableTypes, writeActions, nativeCommands, nativeCommandZoneReady: Boolean(commandZone) };
+      return { journalReady: Boolean(matching), readTypes: kinds.options, writableTypes, writeActions, nativeCommandReads, nativeCommands, nativeCommandZoneReady: Boolean(commandZone) };
     }),
   anchor_list_records: journalTool("List a page of the selected native Anchor record type. Follow nextCursor until null.", z.strictObject({
     type: kinds, limit: z.number().int().min(1).max(100).default(25), cursor: z.string().min(1).max(8192).optional(),

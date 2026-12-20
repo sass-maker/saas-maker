@@ -188,7 +188,7 @@ export const anchorCommandTools = {
       });
       return { items, nextCursor: zone.moreComing ? zone.syncToken : null };
     }), "anchor-commands"),
-  anchor_queue_command: qualificationTool(journalTool("Queue one user-confirmed operation to an explicitly selected opted-in native device. Use an exact active session ID for focus controls and null when starting focus or planning. This queues a request; poll anchor_get_command_status for the actual device receipt.", queueInput,
+  anchor_queue_command: qualificationTool(journalTool("Queue one user-confirmed operation to an explicitly selected opted-in native device. Use an exact active session ID for focus controls. Starting focus or changing the planner requires an idle device and null expectedSessionID. This queues a request; poll anchor_get_command_status for the actual device receipt.", queueInput,
     async (client, owner, input) => {
       const id = input.id.toUpperCase(), targetDeviceID = input.targetDeviceID.toUpperCase();
       const expectedSessionID = input.expectedSessionID?.toUpperCase() ?? null;
@@ -207,7 +207,12 @@ export const anchorCommandTools = {
       if (!deviceRow) throw new CloudKitError("not_found", "The native device is not enrolled.");
       const device = decodeDevice(deviceRow, owner);
       if (!device.enabled || !device.online || !device.capabilities.includes(input.action)) throw new CloudKitError("device_unavailable", "Open Anchor and enable this action on the target device.");
-      if (device.activeSessionID !== expectedSessionID || (expectedSessionID === null) !== (device.sessionState === "idle")) throw new CloudKitError("conflict", "The native device's active session changed. Read its state again.");
+      if (expectedSessionID === null && (device.activeSessionID !== null || device.sessionState !== "idle")) {
+        throw new CloudKitError("device_busy", "Starting focus or changing the planner requires an idle device. Choose an idle device or retry once focus ends.");
+      }
+      if (expectedSessionID !== null && (device.activeSessionID !== expectedSessionID || device.sessionState === "idle")) {
+        throw new CloudKitError("conflict", "The native device's active session changed. Read its state again.");
+      }
       const now = Date.now();
       const recordName = `command-${id}`;
       const commandFields: CloudObject = {

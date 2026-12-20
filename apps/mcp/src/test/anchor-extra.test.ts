@@ -27,8 +27,9 @@ test("capabilities follow the activated product groups and write gate", async t 
     return response({ zones: [{ zoneID }, { zoneID: commandZoneID }] });
   });
   const ctx = { ...context(), writesEnabled: true, qualificationGroups: new Set<string>() };
-  const normal = await anchorTools.anchor_get_capabilities.call(ctx, {}) as { writableTypes: string[]; nativeCommands: boolean; nativeCommandZoneReady: boolean };
+  const normal = await anchorTools.anchor_get_capabilities.call(ctx, {}) as { writableTypes: string[]; nativeCommandReads: boolean; nativeCommands: boolean; nativeCommandZoneReady: boolean };
   assert.deepEqual(normal.writableTypes, ["savedTag"]);
+  assert.equal(normal.nativeCommandReads, false);
   assert.equal(normal.nativeCommands, false);
   assert.equal(normal.nativeCommandZoneReady, false);
   ctx.qualificationGroups.add("anchor-metadata");
@@ -37,14 +38,17 @@ test("capabilities follow the activated product groups and write gate", async t 
   assert.ok(metadata.writeActions.includes("change_symbol"));
   assert.equal(metadata.nativeCommands, false);
   ctx.qualificationGroups.add("anchor-commands");
-  const commands = await anchorTools.anchor_get_capabilities.call(ctx, {}) as { nativeCommands: boolean; nativeCommandZoneReady: boolean };
+  const commands = await anchorTools.anchor_get_capabilities.call(ctx, {}) as { nativeCommandReads: boolean; nativeCommands: boolean; nativeCommandZoneReady: boolean };
+  assert.equal(commands.nativeCommandReads, true);
   assert.equal(commands.nativeCommands, true);
   assert.equal(commands.nativeCommandZoneReady, true);
   ctx.writesEnabled = false;
-  const read = await anchorTools.anchor_get_capabilities.call(ctx, {}) as { writableTypes: string[]; writeActions: string[]; nativeCommands: boolean };
+  const read = await anchorTools.anchor_get_capabilities.call(ctx, {}) as { writableTypes: string[]; writeActions: string[]; nativeCommandReads: boolean; nativeCommands: boolean; nativeCommandZoneReady: boolean };
   assert.deepEqual(read.writableTypes, []);
   assert.deepEqual(read.writeActions, []);
+  assert.equal(read.nativeCommandReads, true);
   assert.equal(read.nativeCommands, false);
+  assert.equal(read.nativeCommandZoneReady, true);
 });
 
 test("project and goal create, retry and versioned archive preserve native record identity and exclude private fields", async t => {
@@ -139,6 +143,16 @@ test("native command queues once, validates exact device state, hides arguments 
   assert.equal(creates, 1);
   await assert.rejects(anchorCommandTools.anchor_queue_command.call(ctx, { ...request, args: { ...request.args, minutes: 20 } }), { code: "conflict" });
   await assert.rejects(anchorCommandTools.anchor_queue_command.call(ctx, { ...request, id: otherID, action: "pause_focus", expectedSessionID: sessionID, args: {} }), { code: "conflict" });
+  for (const state of ["running", "paused"]) {
+    device.fields.activeSessionID = field(sessionID);
+    device.fields.sessionState = field(state);
+    await assert.rejects(anchorCommandTools.anchor_queue_command.call(ctx, { ...request, id: otherID, action: "create_block", args: {
+      blockID: otherID, title: "Fixture block", plannedStart: "2026-12-20T12:00:00Z", plannedSeconds: 3600, kind: "focus", flexibility: "flexible",
+    } }), { code: "device_busy" });
+  }
+  device.fields.activeSessionID = field(null);
+  device.fields.sessionState = field("idle");
+  assert.equal(creates, 1);
   const receipt = { recordName: `receipt-${id}`, recordType: "AnchorAgentReceipt", recordChangeTag: "3", zoneID: commandZoneID, fields: {
     commandID: field(id), targetDeviceID: field(deviceID), consentGeneration: field(otherID), action: field("start_focus"), status: field("applied"), completedAt: field(Date.now()), sessionID: field(sessionID), sessionState: field("running"), capturePresented: field(0),
   } };

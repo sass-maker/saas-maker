@@ -43,8 +43,8 @@ Google/Apple owner pin was migrated with a NULL credential and requires fresh
 Apple authorization to that same owner.
 
 Migration `0003_browser_revocation.sql` has been applied to Anchor's dedicated
-companion database. Deploy the shared Worker to expose independent browser
-revocation there as well.
+companion database. Verify that its Wrangler migration list is empty before
+deploying the shared Worker to expose independent browser revocation there as well.
 
 The gateway's new `calorie-icloud-shared` switch remains disabled pending
 provisioning of the companion's verified Auth0 browser client and Apple API
