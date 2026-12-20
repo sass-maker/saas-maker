@@ -59,10 +59,17 @@ Migration `0003_browser_revocation.sql` has been applied to Anchor's dedicated
 companion database. Verify that its Wrangler migration list is empty before
 deploying the shared Worker to expose independent browser revocation there as well.
 
-The gateway's new `calorie-icloud-shared` switch remains disabled pending
-provisioning of the companion's verified Auth0 browser client and Apple API
-identifier, production deployment, owner pairing and real private journal
-qualification. The existing Calorie product Worker remains the active route.
+The next gateway configuration enables `calorie-icloud-shared` after the
+dedicated companion, verified Auth0 browser client, and Apple API identifier
+are live. Its journal mutations remain restricted to the exact qualification
+subject and delegated write consent. Fresh Apple pairing and real private
+journal qualification precede broader writes. Removing the marker restores
+the previous product Worker route.
+
+Both companion configurations enable owner-only device-assisted renewal using
+separate native API identifiers. Keep the gateway renewal markers disabled
+until the corresponding signed native builds are available for explicit
+owner enrollment and qualification.
 
 ## Calorie iCloud MCP (2026-12-19)
 
