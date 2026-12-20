@@ -200,11 +200,19 @@ function activatedConfig(config, active, foodSource) {
   };
 }
 
-function verifyCompanionMigrations(configPath) {
+function verifyCompanionReleaseConfig(configPath) {
   let expected;
   let rows;
   try {
     const config = JSON.parse(readFileSync(join(root, configPath), 'utf8'));
+    const observability = config.observability;
+    // CloudKit credentials appear in Apple request URLs. Disabling all three
+    // controls prevents collection, including when the provider normalizes
+    // the disabled invocation-log preference to its irrelevant default.
+    if (observability?.enabled !== false || observability.logs?.enabled !== false ||
+        observability.traces?.enabled !== false) {
+      fail('private iCloud companion observability, logs, and traces must be disabled');
+    }
     const bindings = config.d1_databases?.filter(binding => binding.binding === 'ICLOUD_DB') ?? [];
     if (bindings.length !== 1 || typeof bindings[0].migrations_dir !== 'string') throw new Error('missing migration binding');
     expected = readdirSync(resolve(root, dirname(configPath), bindings[0].migrations_dir), { withFileTypes: true })
@@ -253,7 +261,7 @@ if (runId) verifyExactRun(releaseRepository, sha, runId);
 else verifyCi(releaseRepository, sha);
 if (privateICloud) {
   const configPath = `private-icloud/wrangler.${privateICloud}.jsonc`;
-  verifyCompanionMigrations(configPath);
+  verifyCompanionReleaseConfig(configPath);
   verifyGitState(runId);
   if (run('git', ['rev-parse', 'HEAD']) !== sha) fail('source changed after exact main CI was verified');
   const result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', configPath],

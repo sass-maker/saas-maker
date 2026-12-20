@@ -103,7 +103,7 @@ if (tool === 'git') {
 } else process.exit(94);
 `;
 
-async function attempt(t, scenario, args = [], responses = {}) {
+async function attempt(t, scenario, args = [], responses = {}, deployPath = deploy) {
   const scratch = await mkdtemp(join(tmpdir(), 'mcp-deploy-test-'));
   t.after(() => rm(scratch, { recursive: true, force: true }));
   const cleanupHook = join(scratch, 'cleanup-failure.cjs');
@@ -124,7 +124,7 @@ require('node:module').syncBuiltinESMExports();`);
   for (const name of ['git', 'gh', 'pnpm']) {
     await writeFile(join(scratch, name), stub, { mode: 0o755 });
   }
-  const result = spawnSync(process.execPath, [deploy, ...args], {
+  const result = spawnSync(process.execPath, [deployPath, ...args], {
     cwd: tmpdir(),
     encoding: 'utf8',
     env: {
@@ -195,6 +195,8 @@ test('deploy can release the Anchor private iCloud Worker without changing the g
   ]);
   assert.equal(commands[0].config.name, 'anchor-icloud-mcp');
   assert.equal(commands[0].config.observability.enabled, false);
+  assert.equal(commands[0].config.observability.logs.enabled, false);
+  assert.equal(commands[0].config.observability.traces.enabled, false);
 });
 
 test('deploy can release the Calorie private iCloud Worker without changing the gateway', async t => {
@@ -207,6 +209,9 @@ test('deploy can release the Calorie private iCloud Worker without changing the 
   ]);
   assert.equal(commands[0].config.name, 'calorie-icloud-mcp');
   assert.equal(commands[0].config.observability.enabled, false);
+  assert.equal(commands[0].config.observability.logs.enabled, false);
+  assert.equal(commands[0].config.observability.traces.enabled, false);
+  assert.equal(commands[0].config.observability.logs.invocation_logs, undefined);
 });
 
 for (const [scenario, message] of [
@@ -222,6 +227,26 @@ for (const [scenario, message] of [
     assert.equal(result.calls.filter(call => call.tool === 'pnpm' && call.args.slice(0, 3).join(' ') === 'exec wrangler deploy').length, 0);
   });
 }
+
+test('private iCloud deployment requires every logging and tracing switch disabled', async t => {
+  const fixture = await mkdtemp(join(tmpdir(), 'mcp-companion-logging-guard-'));
+  t.after(() => rm(fixture, { recursive: true, force: true }));
+  await mkdir(join(fixture, 'scripts'), { recursive: true });
+  await mkdir(join(fixture, 'private-icloud'), { recursive: true });
+  const deployPath = join(fixture, 'scripts/deploy.mjs');
+  await copyFile(deploy, deployPath);
+  const original = JSON.parse(await readFile(join(root, 'private-icloud/wrangler.calorie.jsonc'), 'utf8'));
+  for (const toggle of ['enabled', 'logs', 'traces']) {
+    const config = structuredClone(original);
+    if (toggle === 'enabled') config.observability.enabled = true;
+    else config.observability[toggle].enabled = true;
+    await writeFile(join(fixture, 'private-icloud/wrangler.calorie.jsonc'), JSON.stringify(config));
+    const result = await attempt(t, 'exact-success', ['--', ...exactRunArgs, '--private-icloud', 'calorie'], {}, deployPath);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /private iCloud companion observability, logs, and traces must be disabled/u);
+    assert.equal(result.calls.some(call => call.tool === 'pnpm'), false);
+  }
+});
 
 test('rejects a simultaneous companion and gateway configuration change', async t => {
   const result = await attempt(t, 'success', ['--private-icloud', 'anchor', '--food-source', 'food']);

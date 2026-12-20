@@ -18,7 +18,12 @@ web credential, pairing metadata and authorized device public keys in a dedicate
    Google identity connection as its MCP. Configure Apple's Production
    container API identifier with the companion origin and the exact
    `/icloud/connect/apple-callback` URL. Disable Worker invocation logs and
-   traces for the query-bearing Apple callback and web-service requests.
+   traces for the query-bearing Apple callback and web-service requests. The
+   deploy guard requires explicit `observability.enabled`,
+   `observability.logs.enabled` and `observability.traces.enabled` false.
+   Cloudflare may omit the disabled invocation-log preference from remote
+   metadata, so Calorie omits that nested preference while all collection
+   remains disabled. The strict configuration comparison remains enabled.
 3. Define an explicit product adapter with `journalTool`, schemas and semantic
    record operations. For native PersonalSyncKit apps, use their product-owned
    explicit record schema. For managed SwiftData apps, validate the native
