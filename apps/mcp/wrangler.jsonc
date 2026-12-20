@@ -7,7 +7,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "MCP_ENABLED_WRITE_PRODUCTS": "anchor,anime-list,swe-interview-prep,calorie-icloud-read,calorie,anchor-icloud-read,anchor-icloud"
+    "MCP_ENABLED_WRITE_PRODUCTS": "anchor,anime-list,swe-interview-prep,calorie-icloud-read,calorie,anchor-icloud-read,anchor-icloud,anchor-icloud-metadata"
   },
   "routes": [
     { "pattern": "anchor-mcp.significanthobbies.com", "custom_domain": true },
