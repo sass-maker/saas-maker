@@ -198,6 +198,7 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   const link = await (await rpc("tools/call", "connect_icloud", legacy)).json() as { result: { structuredContent: { item: { url: string } } } };
   const ticket = new URL(link.result.structuredContent.item.url).searchParams.get("ticket")!;
   const form = await worker.fetch(new Request(link.result.structuredContent.item.url), workerEnv);
+  assert.match(await form.text(), /Keep me signed in<\/strong> on the Apple sign-in page for up to two weeks of access\. Otherwise the Apple session expires after 30 minutes\./u);
   assert.match(form.headers.get("Content-Security-Policy") ?? "", /form-action 'self' https:\/\/companion-fixture\.auth0\.com https:\/\/accounts\.google\.com/u);
   const submit = (origin: string) => worker.fetch(new Request(product.origin + "/icloud/connect", {
     method: "POST", headers: { Origin: origin }, body: new URLSearchParams({ ticket }),

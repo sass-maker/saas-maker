@@ -138,7 +138,8 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
       if (issuer.protocol !== "https:" || !issuer.hostname.endsWith(".auth0.com")) throw new CloudKitError("unavailable", "Browser sign-in is unavailable.");
       const purpose = path.endsWith("/disconnect") ? "disconnect" : "connect";
       const description = purpose === "disconnect" ? "Verify the Google account connected to the MCP to revoke the stored Apple session." : "Verify the Google account connected to the MCP, then sign in with the Apple Account used by your native app.";
-      return page(product, `<p>${description}</p><form method="post" action="/icloud/${purpose}"><input type="hidden" name="ticket" value="${ticket}"><button>Verify Google account</button></form>`, 200, undefined, issuer.origin);
+      const sessionHelp = purpose === "connect" ? "<p>On your own trusted device, select <strong>Keep me signed in</strong> on the Apple sign-in page for up to two weeks of access. Otherwise the Apple session expires after 30 minutes. If it expires, start a new connection from the MCP.</p>" : "";
+      return page(product, `<p>${description}</p>${sessionHelp}<form method="post" action="/icloud/${purpose}"><input type="hidden" name="ticket" value="${ticket}"><button>Verify Google account</button></form>`, 200, undefined, issuer.origin);
     }
     if ((path === "/icloud/connect" || path === "/icloud/disconnect") && form) {
       const opening = await sessions.open(form.get("ticket") ?? "", path.endsWith("/disconnect") ? "disconnect" : "connect");
