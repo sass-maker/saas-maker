@@ -186,6 +186,84 @@ export class ICloudSessions {
     };
   }
 
+  private async revocationKey() {
+    return crypto.subtle.importKey("raw", encoder.encode(this.env.ICLOUD_SESSION_SECRET),
+      { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  }
+
+  private revocationStateData(browser: string, expiresAt: number) {
+    return encoder.encode(`icloud-browser-revoke:${this.product.id}:${this.product.container}:${browser}:${expiresAt}`);
+  }
+
+  async beginBrowserRevocation() {
+    // This public endpoint must not allocate D1 rows before a Google identity
+    // is verified. The signed, expiring state binds the secret browser cookie
+    // to the product and the OAuth exchange.
+    const browser = randomTicket();
+    const expiresAt = Date.now() + pairingLifetime;
+    const signature = new Uint8Array(await crypto.subtle.sign("HMAC", await this.revocationKey(),
+      this.revocationStateData(browser, expiresAt)));
+    const hex = Array.from(signature, byte => byte.toString(16).padStart(2, "0")).join("");
+    return { browser, state: `revoke.${expiresAt}.${hex}` };
+  }
+
+  async verifyBrowserRevocationState(browser: string, state: string) {
+    requireTicket(browser);
+    const match = /^revoke\.(\d{13})\.([a-f0-9]{64})$/u.exec(state);
+    if (!match?.[1] || !match[2]) throw invalidPairing();
+    const expiresAt = Number(match[1]);
+    const signature = Uint8Array.from(match[2].match(/../gu) ?? [], byte => Number.parseInt(byte, 16));
+    const now = Date.now();
+    if (expiresAt <= now || expiresAt > now + pairingLifetime ||
+        !await crypto.subtle.verify("HMAC", await this.revocationKey(), signature,
+          this.revocationStateData(browser, expiresAt))) throw invalidPairing();
+    return expiresAt;
+  }
+
+  async verifyBrowserRevocation(browser: string, state: string, verifiedSubject: string) {
+    const expiresAt = await this.verifyBrowserRevocationState(browser, state);
+    const confirmation = randomTicket();
+    const db = this.env.ICLOUD_DB;
+    await db.prepare("DELETE FROM icloud_browser_revocations WHERE product = ? AND expires_at <= ?")
+      .bind(this.product.id, Date.now()).run();
+    const result = await db.prepare(`INSERT INTO icloud_browser_revocations
+      (product, browser_hash, oauth_state_hash, subject, confirmation_hash, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(product, browser_hash) DO NOTHING`)
+      .bind(this.product.id, await digest(browser), await digest(state), verifiedSubject, await digest(confirmation), expiresAt).run();
+    if (result.meta.changes !== 1) throw invalidPairing();
+    return confirmation;
+  }
+
+  async finishBrowserRevocation(browser: string, confirmation: string) {
+    requireTicket(browser);
+    requireTicket(confirmation);
+    const db = this.env.ICLOUD_DB;
+    const now = Date.now();
+    const product = this.product.id;
+    const match = [product, await digest(browser), await digest(confirmation), now] as const;
+    const selector = `SELECT subject FROM icloud_browser_revocations
+      WHERE product = ? AND browser_hash = ? AND confirmation_hash = ? AND subject IS NOT NULL AND expires_at > ?`;
+    // Revoke the session, pending pairing, and one-shot confirmation in a
+    // single D1 transaction. Keep the confirmation if a live session lease
+    // prevents revocation, so a verified browser can retry without the MCP.
+    const [, , consumed] = await db.batch([
+      db.prepare(`DELETE FROM icloud_sessions WHERE product = ? AND subject = (${selector})
+        AND (lease_id IS NULL OR lease_until <= ?)`).bind(product, ...match, now),
+      db.prepare(`DELETE FROM icloud_pairings WHERE product = ? AND subject = (${selector})
+        AND NOT EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product = icloud_pairings.product
+          AND s.subject = icloud_pairings.subject AND s.lease_id IS NOT NULL AND s.lease_until > ?)`).bind(product, ...match, now),
+      db.prepare(`DELETE FROM icloud_browser_revocations
+        WHERE product = ? AND browser_hash = ? AND confirmation_hash = ? AND subject IS NOT NULL AND expires_at > ?
+        AND NOT EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product = icloud_browser_revocations.product
+          AND s.subject = icloud_browser_revocations.subject AND s.lease_id IS NOT NULL AND s.lease_until > ?)`).bind(...match, now),
+    ]);
+    if (consumed?.meta.changes === 1) return { connected: false };
+    if (await db.prepare(selector).bind(...match).first()) {
+      throw new CloudKitError("busy", "An iCloud operation is running. Wait for it to finish and retry revocation.");
+    }
+    throw invalidPairing();
+  }
+
   async disconnect(subject: string) {
     const db = this.env.ICLOUD_DB;
     const [removed] = await db.batch([

@@ -27,7 +27,8 @@ web credential and pairing metadata in a dedicated D1 database.
    capabilities when native invariants differ.
 4. Run the existing MCP CI (which builds the companion and executes the
    shared qualification tests). From clean, exact-main CI use
-   `pnpm run deploy -- --private-icloud anchor --ci-run-id <run>` for Anchor.
+   `pnpm run deploy -- --private-icloud <product> --ci-run-id <run>` with
+   `anchor` or `calorie`.
    Apply its dedicated D1 migrations before deployment. Keep adapter writes
    disabled until an authenticated private read is qualified. For a reversible
    native write test, set `ICLOUD_WRITES_ENABLED=qualification` and bind the
@@ -84,7 +85,38 @@ planner operations; those require separate qualification. Restrict qualification
 to the authorized tester until native import and reverse-edit evidence establishes parity.
 
 Anchor's new route uses separate read and write activation markers; its earlier
-Hub write flag cannot activate the companion. Calorie's already-qualified
-private connection retains its deployed product-owned Worker and session store.
-A future migration to this framework should preserve its verified account and
-read/write contracts, with a staged token migration or explicit reconnect.
+Hub write flag cannot activate the companion.
+
+## Calorie boundary
+
+Calorie can switch to its dedicated companion using the separate
+`calorie-icloud-shared` marker alongside `calorie-icloud-read`. The existing
+`calorie` write marker and `calorie.write` scope still govern its journal writes.
+
+Calorie uses its PersonalSyncKit-owned private `Sync` zone and `MirrorRecord`
+payload. The companion retains the eleven original record schemas, optimistic
+version checks, tombstones, saved-food atomic writes, daily summaries, fasting
+windows and existing MCP tool/result contracts. Its status also supports an
+explicit live journal check. Confirmed record creation can bootstrap an absent
+native zone after verifying the paired private account.
+
+Calorie's configuration requires its own browser client ID as a runtime binding,
+alongside the API token, encryption secret and qualification subject. Provision
+the verified first-party client before exact-main deployment. The deployment
+guard rejects missing required bindings.
+
+The old product Worker used stripped Google subjects and a different encryption
+key derivation. Migrate only exact subject/Apple-owner pins, normalized to full
+`google-oauth2|…` subjects. Initialize encrypted tokens to NULL and require
+fresh Apple authorization to the same pinned owner. The legacy route remains
+available before the shared activation marker is enabled. A new product must
+use its own CloudKit API token and session encryption secret.
+
+The stable companion browser URL `/icloud/disconnect` lets a user verify their
+Google identity and explicitly revoke the corresponding stored Apple session.
+This uses a separate, signed and expiring PKCE challenge and browser cookie.
+Only a verified Google identity creates a revocation row. Its confirmation is
+consumed atomically with the revocation, and a busy lease allows retry on the
+same page. It neither creates nor cancels MCP pairing tickets until a verified
+user confirms revocation. The ticketed
+`request_icloud_disconnect` tool also works with read consent.

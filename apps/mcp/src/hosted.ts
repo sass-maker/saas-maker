@@ -489,6 +489,15 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
       },
     };
   }
+  if (route.kind === "native" && route.id === "calorie" && writeProducts.includes("calorie-icloud-read") &&
+      writeProducts.includes("calorie-icloud-shared")) {
+    route = {
+      ...route,
+      upstreamUrl: "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
+      upstreamTimeoutMs: 45_000,
+      toolScopes: { ...route.toolScopes, request_icloud_disconnect: ["calorie.read"] },
+    };
+  }
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;
   if (route.id === "calorie" && !writeProducts.includes("calorie-icloud-read")) {
     // The previous connection remains available until the product's new private

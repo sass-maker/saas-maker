@@ -1,0 +1,42 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "calorie-icloud-mcp",
+  "main": "../src/private-icloud/calorie.ts",
+  "compatibility_date": "2026-08-11",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "global_fetch_strictly_public"
+  ],
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
+    "ICLOUD_WRITES_ENABLED": "qualification"
+  },
+  "d1_databases": [
+    {
+      "binding": "ICLOUD_DB",
+      "database_name": "calorie-private-icloud",
+      "database_id": "3cc1ede9-52bd-4a98-a4dc-9c1bfe5a79fd",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "secrets": {
+    "required": [
+      "AUTH0_BROWSER_CLIENT_ID",
+      "CLOUDKIT_API_TOKEN",
+      "ICLOUD_SESSION_SECRET",
+      "ICLOUD_QUALIFICATION_SUBJECT"
+    ]
+  },
+  "observability": {
+    "enabled": false,
+    "logs": {
+      "enabled": false,
+      "invocation_logs": false
+    },
+    "traces": {
+      "enabled": false
+    }
+  }
+}
