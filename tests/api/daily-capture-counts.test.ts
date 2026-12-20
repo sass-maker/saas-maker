@@ -305,13 +305,14 @@ describe('daily PII-free capture receipts', () => {
       Object.values(result.nativeSessionsApplicabilityByCatalogId).filter(
         (value) => value === 'applicable'
       )
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(result.nativeSessionsApplicabilityByCatalogId.motion).toBe('applicable');
+    expect(result.nativeSessionsApplicabilityByCatalogId.daddyrad).toBe('applicable');
     expect(
       Object.values(result.nativeSessionsApplicabilityByCatalogId).filter(
         (value) => value === 'not_applicable'
       )
-    ).toHaveLength(reportProjects.length - 1);
+    ).toHaveLength(reportProjects.length - 2);
     expect(nativeApplicability.products.map(({ id }) => id).sort()).toEqual([...catalogIds].sort());
     for (const {
       id,
@@ -362,7 +363,7 @@ describe('daily PII-free capture receipts', () => {
       expect(result.nativeSessionsApplicabilityByCatalogId[id]).toBeUndefined();
       expect(result.browserVisitorsApplicabilityByCatalogId[id]).toBeUndefined();
     }
-    const nativeProducts = ['codevetter', 'pace', 'calorie', 'anchor', 'daddyrad'];
+    const nativeProducts = ['codevetter', 'pace', 'calorie', 'anchor'];
     for (const id of nativeProducts) {
       expect(result.nativeSessionsApplicabilityByCatalogId[id]).toBe('not_applicable');
     }
