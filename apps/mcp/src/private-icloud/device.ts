@@ -11,7 +11,7 @@ const maxDevices = 10;
 const enrollmentLifetime = 10 * 60_000;
 const challengeLifetime = 5 * 60_000;
 const replayRetention = 60 * 60_000;
-const privateAccessAllowed = "(native_apple_error IS NULL OR native_apple_error != 'PRIVATE_DB_ACCESS_DISABLED')";
+const privateAccessAllowed = "native_browser_required_at IS NULL";
 // Only an expired prior lease is reclaimable. Its old credential may have
 // been consumed by an interrupted journal operation, so discard it before
 // attempting renewal. A failed renewal of an idle, valid session keeps its
@@ -74,7 +74,7 @@ function invalidDevice() {
 
 function browserPairingRequired() {
   return new CloudKitError("browser_pairing_required",
-    "Apple rejected device-issued authorization for this private iCloud account. Use connect_icloud to authorize the same Apple Account in your browser.");
+    "Apple rejected device-issued private database authorization for this connection. Use connect_icloud to authorize the same Apple Account in your browser.");
 }
 
 function busy() {
@@ -133,9 +133,9 @@ export class NativeICloudDevices {
   }
 
   private async requirePrivateAccess(subject: string) {
-    const row = await this.env.ICLOUD_DB.prepare("SELECT native_apple_error FROM icloud_sessions WHERE product = ? AND subject = ?")
-      .bind(this.product.id, subject).first<{ native_apple_error: string | null }>();
-    if (row?.native_apple_error === "PRIVATE_DB_ACCESS_DISABLED") throw browserPairingRequired();
+    const row = await this.env.ICLOUD_DB.prepare("SELECT native_browser_required_at FROM icloud_sessions WHERE product = ? AND subject = ?")
+      .bind(this.product.id, subject).first<{ native_browser_required_at: number | null }>();
+    if (row?.native_browser_required_at != null) throw browserPairingRequired();
   }
 
   async begin(subject: string) {
@@ -225,21 +225,21 @@ export class NativeICloudDevices {
     const db = this.env.ICLOUD_DB;
     const deleteEnrollment = () => db.prepare("DELETE FROM icloud_device_enrollments WHERE product = ? AND subject = ? AND claimed_lease = ?")
       .bind(this.product.id, subject, lease);
+    const denied = attempt.apple?.status === 403 && attempt.apple.error === "PRIVATE_DB_ACCESS_DISABLED";
+    const mandatoryFields = denied ? ", native_browser_required_at = COALESCE(native_browser_required_at, ?)" : "";
+    const mandatoryValues = denied ? [Date.now()] : [];
+    const release = (diagnostics: boolean) => db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0${mandatoryFields}${diagnostics ? ", " + attemptFields : ""}
+      WHERE product = ? AND subject = ? AND lease_id = ?`)
+      .bind(...mandatoryValues, ...(diagnostics ? attemptValues(Date.now(), attempt) : []), this.product.id, subject, lease);
     try {
-      const release = db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0, ${attemptFields} WHERE product = ? AND subject = ? AND lease_id = ?`)
-        .bind(...attemptValues(Date.now(), attempt), this.product.id, subject, lease);
-      if (consumeEnrollment) await db.batch([deleteEnrollment(), release]);
-      else await release.run();
+      if (consumeEnrollment) await db.batch([deleteEnrollment(), release(true)]);
+      else await release(true).run();
     } catch {
       // Diagnostic persistence must never strand the lease or consume a
-      // previously usable credential on a later attempt.
-      if (consumeEnrollment) {
-        await db.batch([
-          deleteEnrollment(),
-          db.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE product = ? AND subject = ? AND lease_id = ?")
-            .bind(this.product.id, subject, lease),
-        ]);
-      } else await this.release(subject, lease);
+      // previously usable credential on a later attempt. The mandatory
+      // browser requirement remains in the fallback cleanup.
+      if (consumeEnrollment) await db.batch([deleteEnrollment(), release(false)]);
+      else await release(false).run();
     }
   }
 

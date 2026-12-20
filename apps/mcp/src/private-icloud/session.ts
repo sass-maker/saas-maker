@@ -190,11 +190,11 @@ export class ICloudSessions {
 
   async status(subject: string) {
     const row = await this.env.ICLOUD_DB.prepare(`SELECT encrypted_token IS NOT NULL AS has_token, lease_id, lease_until,
-      token_updated_at, disconnected_at, disconnect_reason, credential_source, native_apple_error FROM icloud_sessions WHERE product = ? AND subject = ?`)
+      token_updated_at, disconnected_at, disconnect_reason, credential_source, native_browser_required_at FROM icloud_sessions WHERE product = ? AND subject = ?`)
       .bind(this.product.id, subject).first<{
         has_token: number; lease_id: string | null; lease_until: number;
         token_updated_at: number | null; disconnected_at: number | null; disconnect_reason: SessionDisconnectReason | null; credential_source: CredentialSource;
-        native_apple_error: string | null;
+        native_browser_required_at: number | null;
       }>();
     const now = Date.now();
     const expiredLease = Boolean(row?.lease_id && row.lease_until <= now);
@@ -208,7 +208,7 @@ export class ICloudSessions {
       disconnectedAt: disconnectedAt == null ? null : new Date(disconnectedAt).toISOString(),
       disconnectReason: connected ? null : !row ? "not_paired" :
         !row.has_token ? row.disconnect_reason ?? "unknown" : expiredLease ? "lease_expired" : "native_api_identifier_unavailable",
-      ...(row?.native_apple_error === "PRIVATE_DB_ACCESS_DISABLED" ? {
+      ...(row?.native_browser_required_at != null ? {
         nativeRenewal: { available: false, reason: "browser_pairing_required", reconnectTool: "connect_icloud" },
       } : {}),
     };

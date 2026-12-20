@@ -24,10 +24,10 @@ export interface AppleRequestDiagnostic {
   response: "transport_failed" | "http_response" | "invalid_json" | "decoded" | "missing_rotation" | "rotated";
 }
 
-function diagnosticError(data: CloudObject): AppleDiagnosticError | null {
+function diagnosticError(data: CloudObject, status: number): AppleDiagnosticError | null {
   switch (data.serverErrorCode) {
     case "ACCESS_DENIED":
-      return typeof data.reason === "string" && data.reason.trim().toLowerCase() === "private db access disabled for this account"
+      return status === 403 && data.reason === "private db access disabled for this account"
         ? "PRIVATE_DB_ACCESS_DISABLED" : "ACCESS_DENIED";
     case "AUTHENTICATION_REQUIRED": case "AUTHENTICATION_FAILED": case "BAD_REQUEST":
     case "SERVICE_UNAVAILABLE": case "THROTTLED": case "INTERNAL_ERROR":
@@ -188,7 +188,7 @@ export class CloudKitClient {
         }
         throw new CloudKitError("upstream_error", "Apple did not return a usable response.");
       }
-      const error = this.observe ? diagnosticError(data) : null;
+      const error = this.observe ? diagnosticError(data, response.status) : null;
       this.recordDiagnostic({ status: response.status, error, response: "decoded" });
       if (data.serverErrorCode === "AUTHENTICATION_REQUIRED" || data.serverErrorCode === "AUTHENTICATION_FAILED") {
         await this.saveToken(null, "apple_authentication_rejected");
