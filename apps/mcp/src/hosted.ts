@@ -469,6 +469,8 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
   if (route.kind === "native" && route.id === "anchor" && writeProducts.includes("anchor-icloud-read")) {
     const { writeScope: _legacyWriteScope, ...rest } = route;
     const anchorWrites = writeProducts.includes("anchor-icloud") && writeProducts.includes("anchor");
+    const metadataQualification = anchorWrites && writeProducts.includes("anchor-icloud-metadata");
+    const commandQualification = writeProducts.includes("anchor-icloud-commands");
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
@@ -485,6 +487,17 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           disconnect_icloud: ["anchor.read", "anchor.icloud.write"],
           anchor_create_tag: ["anchor.read", "anchor.icloud.write"],
           anchor_update_tag: ["anchor.read", "anchor.icloud.write"],
+        } : {}),
+        ...(metadataQualification ? {
+          anchor_create_project: ["anchor.read", "anchor.icloud.write"],
+          anchor_update_project: ["anchor.read", "anchor.icloud.write"],
+          anchor_create_goal: ["anchor.read", "anchor.icloud.write"],
+          anchor_update_goal: ["anchor.read", "anchor.icloud.write"],
+        } : {}),
+        ...(commandQualification ? {
+          anchor_list_devices: ["anchor.read"],
+          anchor_get_command_status: ["anchor.read"],
+          ...(anchorWrites ? { anchor_queue_command: ["anchor.read", "anchor.icloud.write"] } : {}),
         } : {}),
       },
     };

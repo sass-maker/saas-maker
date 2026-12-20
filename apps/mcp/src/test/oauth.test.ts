@@ -1067,7 +1067,10 @@ test("worker authorizes the active Anchor iCloud route using its independent del
     const href = input instanceof Request ? input.url : String(input);
     if (href === `${anchorIssuer}.well-known/jwks.json`) return Response.json({ keys: [fixture.publicJwk] });
     assert.equal(href, upstream);
-    const body = await new Response(init?.body).json() as { id: number; params: { name: string } };
+    const body = await new Response(init?.body).json() as { id: number; method: string; params: { name: string } };
+    if (body.method === "tools/list") return Response.json({ jsonrpc: "2.0", id: body.id, result: {
+      tools: ["anchor_create_tag", "anchor_create_project", "anchor_update_goal", "anchor_list_devices", "anchor_queue_command", "anchor_get_command_status"].map(name => ({ name, inputSchema: { type: "object" } })),
+    } });
     calls.push({ name: body.params.name, authorization: new Headers(init?.headers).get("authorization") });
     return Response.json({ jsonrpc: "2.0", id: body.id, result: { content: [{ type: "text", text: "confirmed by fixture" }] } });
   });
@@ -1096,6 +1099,41 @@ test("worker authorizes the active Anchor iCloud route using its independent del
   const read = await worker.fetch(request(legacy, "anchor_get_capabilities"), readOnly);
   assert.equal(read.status, 200);
   assert.deepEqual(calls[1], { name: "anchor_get_capabilities", authorization: `Bearer ${legacy}` });
+
+  const metadata = { ...active, MCP_ENABLED_WRITE_PRODUCTS: active.MCP_ENABLED_WRITE_PRODUCTS + ",anchor-icloud-metadata" };
+  const commands = { ...active, MCP_ENABLED_WRITE_PRODUCTS: active.MCP_ENABLED_WRITE_PRODUCTS + ",anchor-icloud-commands" };
+  const toolUnavailable = async (name: string, config: HostedWorkerEnv) => {
+    const count = calls.length;
+    const denied = await worker.fetch(request(full, name), config);
+    assert.equal(denied.status, 200);
+    assert.equal((await denied.json() as { result: { isError?: boolean } }).result.isError, true);
+    assert.equal(calls.length, count);
+  };
+  await toolUnavailable("anchor_create_project", active);
+  await toolUnavailable("anchor_queue_command", metadata);
+  await toolUnavailable("anchor_create_project", commands);
+  await toolUnavailable("anchor_create_project", { ...readOnly, MCP_ENABLED_WRITE_PRODUCTS: readOnly.MCP_ENABLED_WRITE_PRODUCTS + ",anchor-icloud-metadata" });
+  const deniedMetadata = await worker.fetch(request(legacy, "anchor_create_project"), metadata);
+  assert.equal(deniedMetadata.status, 403);
+  const allowedMetadata = await worker.fetch(request(full, "anchor_create_project"), metadata);
+  assert.equal(allowedMetadata.status, 200);
+  assert.deepEqual(calls.at(-1), { name: "anchor_create_project", authorization: `Bearer ${full}` });
+  const deniedCommand = await worker.fetch(request(legacy, "anchor_queue_command"), commands);
+  assert.equal(deniedCommand.status, 403);
+  const allowedCommand = await worker.fetch(request(full, "anchor_queue_command"), commands);
+  assert.equal(allowedCommand.status, 200);
+  assert.deepEqual(calls.at(-1), { name: "anchor_queue_command", authorization: `Bearer ${full}` });
+  const commandRead = await worker.fetch(request(legacy, "anchor_list_devices"), commands);
+  assert.equal(commandRead.status, 200);
+  assert.deepEqual(calls.at(-1), { name: "anchor_list_devices", authorization: `Bearer ${legacy}` });
+
+  const list = await worker.fetch(new Request(audience, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${full}` },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  }), metadata);
+  const tools = (await list.json() as { result: { tools: Array<{ name: string; securitySchemes: unknown }> } }).result.tools;
+  assert.deepEqual(tools.map(tool => tool.name), ["anchor_create_tag", "anchor_create_project", "anchor_update_goal"]);
+  assert.deepEqual(tools[1]!.securitySchemes, [{ type: "oauth2", scopes: [readScope, writeScope] }]);
 });
 
 test("canonical Anchor discovery binds metadata to the client resource URL", async () => {

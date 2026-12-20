@@ -6,29 +6,35 @@ import { ICloudSessions, type ICloudSessionBindings } from "./session.js";
 export interface PrivateICloudBindings extends ICloudSessionBindings, OAuthBindings {
   ICLOUD_WRITES_ENABLED?: string;
   ICLOUD_QUALIFICATION_SUBJECT?: string;
+  ICLOUD_QUALIFICATION_GROUPS?: string;
 }
 
-type ToolContext = { sessions: ICloudSessions; subject: string };
+type ToolContext = { sessions: ICloudSessions; subject: string; qualificationGroups?: ReadonlySet<string>; writesEnabled?: boolean };
 export interface ProductTool {
   description: string;
   schema: object;
   write: boolean;
   destructive: boolean;
+  qualificationGroup?: string;
   call(context: ToolContext, args: unknown): Promise<object>;
 }
 
 export function journalTool<T>(
   description: string, schema: z.ZodType<T>,
-  operation: (client: CloudKitClient, owner: string, input: T) => Promise<object>,
+  operation: (client: CloudKitClient, owner: string, input: T, context: ToolContext) => Promise<object>,
   write = false, destructive = false,
 ): ProductTool {
   return {
     description, schema: z.toJSONSchema(schema), write, destructive,
     async call(context, args) {
       const input = schema.parse(args);
-      return context.sessions.withSession(context.subject, (client, owner) => operation(client, owner, input));
+      return context.sessions.withSession(context.subject, (client, owner) => operation(client, owner, input, context));
     },
   };
+}
+
+export function qualificationTool(tool: ProductTool, group: string): ProductTool {
+  return { ...tool, qualificationGroup: group };
 }
 
 const empty = z.strictObject({});
@@ -261,8 +267,11 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         if (!message.success) return rpcError(null, -32600, "Invalid request.");
         const { id, method, params } = message.data;
         if (id === undefined) return new Response(null, { status: 202 });
+        const qualificationApproved = env.ICLOUD_QUALIFICATION_SUBJECT === grant.subject;
+        const qualificationGroups = new Set(qualificationApproved ? (env.ICLOUD_QUALIFICATION_GROUPS ?? "").split(",").map(group => group.trim()).filter(Boolean) : []);
         const writeEnabled = env.ICLOUD_WRITES_ENABLED === "1" ||
-          (env.ICLOUD_WRITES_ENABLED === "qualification" && env.ICLOUD_QUALIFICATION_SUBJECT === grant.subject);
+          (env.ICLOUD_WRITES_ENABLED === "qualification" && qualificationApproved);
+        const eligible = (tool: ProductTool) => (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled);
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
@@ -270,18 +279,18 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         });
         if (method === "ping") return rpc(id, {});
         if (method === "tools/list") return rpc(id, { tools: Object.entries(tools)
-          .filter(([, tool]) => !tool.write || writeEnabled)
+          .filter(([, tool]) => eligible(tool))
           .map(([name, tool]) => ({ name, description: tool.description, inputSchema: tool.schema,
             annotations: options.annotations?.(name, tool) ?? { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
         if (method !== "tools/call") return rpcError(id, -32601, "Method unavailable.");
         const name = params?.name ?? "";
         const tool = Object.hasOwn(tools, name) ? tools[name] : undefined;
         if (!tool) return rpcError(id, -32602, "Tool unavailable.");
-        if (tool.write && (!writeEnabled || !grant.write)) {
+        if (!eligible(tool) || (tool.write && !grant.write)) {
           return rpc(id, result(name, { code: "insufficient_scope", message: "Write access requires activation and delegated consent." }, true));
         }
         try {
-          const data = await tool.call({ sessions, subject: grant.subject }, params?.arguments ?? {});
+          const data = await tool.call({ sessions, subject: grant.subject, qualificationGroups, writesEnabled: writeEnabled }, params?.arguments ?? {});
           return rpc(id, result(name, data));
         } catch (error) {
           return rpc(id, result(name, formatError(error), true));

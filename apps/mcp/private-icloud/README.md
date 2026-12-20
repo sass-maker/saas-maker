@@ -76,16 +76,28 @@ Anchor already has a SwiftData-owned private zone
 separate CloudKit record names and native UUIDs, so record lookups resolve the
 native identity and updates use the actual CloudKit version.
 
-The adapter projects tags, goals, projects, planned blocks, focus sessions and
-distraction classifications without private distraction text, private notes
-payloads, learned keywords or integration identifiers. The first write
-candidate is SavedTag create, rename, recolor, archive/restore. Existing native
-focus and planner state machines own timer/session mutations and relational
-planner operations; those require separate qualification. Restrict qualification
-to the authorized tester until native import and reverse-edit evidence establishes parity.
+The adapter projects tags, goals, projects, planned blocks, schedule templates,
+focus sessions and distraction classifications using approved scalar fields.
+Saved-tag create, rename, recolor, archive and restore have passed native
+qualification. Project and goal metadata are now owner-only qualification
+candidates. They use deterministic native record names for creates, native UUIDs
+and optimistic CloudKit record versions. Existing native focus and planner
+state machines own timer/session mutations and relational planner operations.
+The command adapter queues a confirmed action to an opted-in native device,
+validates its consent generation and active session, and reports applied only
+for a matching terminal device receipt.
 
-Anchor's new route uses separate read and write activation markers; its earlier
-Hub write flag cannot activate the companion.
+An additional capability uses `qualificationTool` with a named group. Both
+its listing and invocation at the companion require the exact configured
+`ICLOUD_QUALIFICATION_SUBJECT` and an enabled `ICLOUD_QUALIFICATION_GROUPS`
+entry, independent of general write mode. Writes also require delegated
+`anchor.icloud.write` and explicit confirmation. The companion currently has
+`anchor-metadata` and the gateway has `anchor-icloud-metadata`; general saved-tag
+writes stay enabled. Keep `anchor-commands` and `anchor-icloud-commands` disabled
+until the production CloudKit schema and installed native opt-in, command
+execution and receipt are qualified. Complete the native import, reverse edit
+and archive/restore evidence before broader metadata activation. The earlier
+Hub write marker cannot activate these groups.
 
 ## Calorie boundary
 

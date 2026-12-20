@@ -247,7 +247,7 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   const keyPair = await generateKeyPair("RS256");
   const workerEnv = { ...env, AUTH0_ISSUER: "https://companion-fixture.auth0.com/", ICLOUD_DB: db,
     CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions", ICLOUD_WRITES_ENABLED: "0",
-    ICLOUD_QUALIFICATION_SUBJECT: "" };
+    ICLOUD_QUALIFICATION_SUBJECT: "", ICLOUD_QUALIFICATION_GROUPS: "" };
   const jwk = { ...await exportJWK(keyPair.publicKey), kid: "fixture", alg: "RS256", use: "sig" };
   t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
     assert.equal(String(input), workerEnv.AUTH0_ISSUER + ".well-known/jwks.json");
@@ -259,7 +259,7 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   const legacy = await sign("anchor.read anchor.write");
   const full = await sign("anchor.read anchor.icloud.write");
   const worker = createPrivateICloudWorker(product, anchorTools);
-  const rpc = (method: string, name?: string, token?: string, args = name === "disconnect_icloud" ? { confirm: true } : {}) => worker.fetch(new Request(product.origin + "/mcp", {
+  const rpc = (method: string, name?: string, token?: string, args: unknown = name === "disconnect_icloud" ? { confirm: true } : {}) => worker.fetch(new Request(product.origin + "/mcp", {
     method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: args } }),
   }), workerEnv);
@@ -287,6 +287,56 @@ test("companion HTTP authenticates the bearer, binds browser forms and enforces 
   assert.match(await (await rpc("tools/call", "anchor_create_tag", otherFull, tag)).text(), /reconnect_required/u);
   assert.match(await (await rpc("tools/call", "disconnect_icloud", legacy)).text(), /insufficient_scope/u);
   assert.match(await (await rpc("tools/call", "disconnect_icloud", full)).text(), /"connected":false/u);
+
+  // General saved-tag writes remain open to every independently paired and
+  // consented subject. New groups are independently owner-qualified.
+  const metadataTools = ["anchor_create_project", "anchor_update_project", "anchor_create_goal", "anchor_update_goal"];
+  const commandTools = ["anchor_list_devices", "anchor_queue_command", "anchor_get_command_status"];
+  const groupTools = [...metadataTools, ...commandTools];
+  for (const name of groupTools) {
+    assert.match(await (await rpc("tools/call", name, full)).text(), /insufficient_scope/u);
+  }
+  workerEnv.ICLOUD_QUALIFICATION_GROUPS = "anchor-metadata";
+  const metadataOwnerTools = await (await rpc("tools/list", undefined, full)).text();
+  const metadataOtherTools = await (await rpc("tools/list", undefined, otherFull)).text();
+  assert.match(metadataOtherTools, /anchor_update_tag/u);
+  for (const name of metadataTools) {
+    assert.ok(metadataOwnerTools.includes(`"name":"${name}"`));
+    assert.ok(!metadataOtherTools.includes(`"name":"${name}"`));
+    assert.match(await (await rpc("tools/call", name, otherFull)).text(), /insufficient_scope/u);
+    assert.match(await (await rpc("tools/call", name, legacy)).text(), /insufficient_scope/u);
+  }
+  for (const name of commandTools) {
+    assert.ok(!metadataOwnerTools.includes(`"name":"${name}"`));
+    assert.match(await (await rpc("tools/call", name, full)).text(), /insufficient_scope/u);
+  }
+  assert.match(await (await rpc("tools/call", "anchor_create_project", full, { ...tag, confirm: false })).text(), /invalid_input/u);
+  assert.match(await (await rpc("tools/call", "anchor_create_project", full, tag)).text(), /reconnect_required/u);
+
+  // Command qualification is separate and its reads remain owner-restricted.
+  workerEnv.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands";
+  const commandOwnerTools = await (await rpc("tools/list", undefined, full)).text();
+  const commandOtherTools = await (await rpc("tools/list", undefined, otherFull)).text();
+  for (const name of commandTools) {
+    assert.ok(commandOwnerTools.includes(`"name":"${name}"`));
+    assert.ok(!commandOtherTools.includes(`"name":"${name}"`));
+    assert.match(await (await rpc("tools/call", name, otherFull)).text(), /insufficient_scope/u);
+  }
+  for (const name of metadataTools) assert.ok(!commandOwnerTools.includes(`"name":"${name}"`));
+  const command = { id: tagId, targetDeviceID: tagId, expectedSessionID: null, action: "start_focus", args: { intent: "Fixture", minutes: 1 }, confirm: true };
+  assert.match(await (await rpc("tools/call", "anchor_queue_command", legacy, command)).text(), /insufficient_scope/u);
+  assert.match(await (await rpc("tools/call", "anchor_queue_command", full, command)).text(), /reconnect_required/u);
+  assert.match(await (await rpc("tools/call", "anchor_list_devices", legacy)).text(), /reconnect_required/u);
+  workerEnv.ICLOUD_WRITES_ENABLED = "0";
+  const commandReadTools = await (await rpc("tools/list", undefined, full)).text();
+  assert.match(commandReadTools, /anchor_list_devices/u);
+  assert.ok(!commandReadTools.includes('"name":"anchor_queue_command"'));
+  assert.match(await (await rpc("tools/call", "anchor_queue_command", full, command)).text(), /insufficient_scope/u);
+  workerEnv.ICLOUD_QUALIFICATION_SUBJECT = "";
+  assert.ok(!(await (await rpc("tools/list", undefined, full)).text()).includes('"name":"anchor_list_devices"'));
+  workerEnv.ICLOUD_WRITES_ENABLED = "1";
+  workerEnv.ICLOUD_QUALIFICATION_GROUPS = "";
+  workerEnv.ICLOUD_QUALIFICATION_SUBJECT = subject;
 
   const link = await (await rpc("tools/call", "connect_icloud", legacy)).json() as { result: { structuredContent: { item: { url: string } } } };
   const ticket = new URL(link.result.structuredContent.item.url).searchParams.get("ticket")!;
@@ -365,6 +415,20 @@ test("gateway activation preserves the legacy Anchor route and does not infer iC
   assert.equal(read.toolScopes?.anchor_create_tag, undefined);
   const write = routeForActivation(legacy, ["anchor", "anchor-icloud-read", "anchor-icloud"]);
   assert.deepEqual(write.toolScopes?.anchor_create_tag, ["anchor.read", "anchor.icloud.write"]);
+  const base = ["anchor", "anchor-icloud-read", "anchor-icloud"];
+  const metadata = routeForActivation(legacy, [...base, "anchor-icloud-metadata"]);
+  assert.deepEqual(metadata.toolScopes?.anchor_create_project, ["anchor.read", "anchor.icloud.write"]);
+  assert.deepEqual(metadata.toolScopes?.anchor_update_goal, ["anchor.read", "anchor.icloud.write"]);
+  assert.equal(metadata.toolScopes?.anchor_queue_command, undefined);
+  assert.equal(metadata.toolScopes?.anchor_list_devices, undefined);
+  assert.equal(write.toolScopes?.anchor_create_project, undefined);
+  const commands = routeForActivation(legacy, [...base, "anchor-icloud-commands"]);
+  assert.deepEqual(commands.toolScopes?.anchor_list_devices, ["anchor.read"]);
+  assert.deepEqual(commands.toolScopes?.anchor_get_command_status, ["anchor.read"]);
+  assert.deepEqual(commands.toolScopes?.anchor_queue_command, ["anchor.read", "anchor.icloud.write"]);
+  assert.equal(commands.toolScopes?.anchor_create_project, undefined);
+  assert.equal(routeForActivation(legacy, ["anchor", "anchor-icloud-read", "anchor-icloud-metadata"]).toolScopes?.anchor_create_project, undefined);
+  assert.equal(routeForActivation(legacy, ["anchor", "anchor-icloud-metadata", "anchor-icloud-commands"]).toolScopes?.anchor_queue_command, undefined);
 });
 
 test("Anchor stops a long scan between pages without clearing the rotated credential and isolates duplicate IDs", async t => {

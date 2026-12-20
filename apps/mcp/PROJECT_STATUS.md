@@ -15,10 +15,16 @@ This source enables general saved-tag mutations at the companion after
 qualification. Every mutation still requires the
 separately consented `anchor.icloud.write` scope, product-specific runtime
 activation, explicit operation confirmation and a verified Apple session for
-the same OAuth subject. Only saved-tag create, rename, recolor, archive and
-restore are enabled as native data writes. Native timer and planner mutations
-remain separate. The operator can restore account-restricted qualification by
-redeploying the preceding companion version. See [the framework setup](private-icloud/README.md).
+the same OAuth subject. Saved-tag create, rename, recolor, archive and restore
+are generally enabled. Project and goal creation, renaming, recoloring, symbol
+changes, archive and restore are a separate owner-only qualification group.
+The candidate companion exposes their safe scalar fields with native UUIDs and
+optimistic record versions. Native import, reverse edit and archive/restore
+qualification are required before broader metadata activation. The command
+adapter can queue device-confirmed focus and planner operations and read
+receipts; its companion group and gateway marker remain disabled pending
+production schema and native device execution qualification. See
+[the framework setup](private-icloud/README.md).
 
 Session diagnostics source adds nullable last-rotation and disconnect metadata.
 Apple authorization expiry and ambiguous single-use-token failures require
@@ -36,9 +42,9 @@ has the shared pairing, diagnostic and browser-revocation schema. Its existing
 Google/Apple owner pin was migrated with a NULL credential and requires fresh
 Apple authorization to that same owner.
 
-Apply `0003_browser_revocation.sql` to Anchor's dedicated companion database
-before its next deployment of the shared Worker so independent browser
-revocation is available there too.
+Migration `0003_browser_revocation.sql` has been applied to Anchor's dedicated
+companion database. Verify that its Wrangler migration list is empty before
+deploying the shared Worker to expose independent browser revocation there as well.
 
 The gateway's new `calorie-icloud-shared` switch remains disabled pending
 provisioning of the companion's verified Auth0 browser client and Apple API
