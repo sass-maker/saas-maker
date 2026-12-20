@@ -11,6 +11,14 @@ const maxDevices = 10;
 const enrollmentLifetime = 10 * 60_000;
 const challengeLifetime = 5 * 60_000;
 const replayRetention = 60 * 60_000;
+// Only an expired prior lease is reclaimable. Its old credential may have
+// been consumed by an interrupted journal operation, so discard it before
+// attempting renewal. A failed renewal of an idle, valid session keeps its
+// previous credential.
+const claimLeaseFields = `encrypted_token = CASE WHEN lease_id IS NOT NULL THEN NULL ELSE encrypted_token END,
+  disconnected_at = CASE WHEN lease_id IS NOT NULL AND encrypted_token IS NOT NULL THEN lease_until ELSE disconnected_at END,
+  disconnect_reason = CASE WHEN lease_id IS NOT NULL AND encrypted_token IS NOT NULL THEN NULL ELSE disconnect_reason END,
+  lease_id = ?, lease_until = ?`;
 const encoder = new TextEncoder();
 const id = z.string().regex(/^[a-f0-9]{64}$/u);
 const publicKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/u);
@@ -193,7 +201,7 @@ export class NativeICloudDevices {
     const pending = `SELECT 1 FROM icloud_device_enrollments WHERE product = ? AND subject = ? AND apple_owner = ?
       AND ticket_hash = ? AND device_id = ? AND challenge = ? AND expires_at > ? AND claimed_lease IS NULL`;
     const [acquired, consumed] = await db.batch([
-      db.prepare(`UPDATE icloud_sessions SET lease_id = ?, lease_until = ? WHERE product = ? AND subject = ? AND apple_owner = ?
+      db.prepare(`UPDATE icloud_sessions SET ${claimLeaseFields} WHERE product = ? AND subject = ? AND apple_owner = ?
         AND (lease_id IS NULL OR lease_until <= ?) AND EXISTS (${pending})`)
         .bind(lease, now + leaseLifetime, this.product.id, row.subject, row.apple_owner, now, ...enrollmentMatch),
       db.prepare(`UPDATE icloud_device_enrollments SET claimed_lease = ? WHERE product = ? AND subject = ? AND apple_owner = ?
@@ -302,7 +310,7 @@ export class NativeICloudDevices {
     const match = [this.product.id, input.deviceId, device.subject, device.apple_owner] as const;
     const current = `SELECT 1 FROM icloud_devices WHERE product = ? AND device_id = ? AND subject = ? AND apple_owner = ?`;
     const [acquired, consumed] = await db.batch([
-      db.prepare(`UPDATE icloud_sessions SET lease_id = ?, lease_until = ? WHERE product = ? AND subject = ? AND apple_owner = ?
+      db.prepare(`UPDATE icloud_sessions SET ${claimLeaseFields} WHERE product = ? AND subject = ? AND apple_owner = ?
         AND (lease_id IS NULL OR lease_until <= ?) AND EXISTS (${current})
         AND NOT EXISTS (SELECT 1 FROM icloud_device_replays WHERE product = ? AND challenge_hash = ?)`)
         .bind(lease, now + leaseLifetime, this.product.id, device.subject, device.apple_owner, now, ...match, this.product.id, challengeHash),

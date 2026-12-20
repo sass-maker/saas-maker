@@ -182,12 +182,13 @@ export class ICloudSessions {
         has_token: number; lease_id: string | null; lease_until: number;
         token_updated_at: number | null; disconnected_at: number | null; disconnect_reason: SessionDisconnectReason | null;
       }>();
-    const expiredLease = Boolean(row?.lease_id && row.lease_until <= Date.now());
+    const now = Date.now();
+    const expiredLease = Boolean(row?.lease_id && row.lease_until <= now);
     const connected = Boolean(row?.has_token && !expiredLease);
     const disconnectedAt = connected ? null : row?.disconnected_at ?? (row?.has_token && expiredLease ? row.lease_until : null);
     return {
       connected,
-      busy: connected && Boolean(row?.lease_id),
+      busy: Boolean(row?.lease_id && row.lease_until > now),
       lastTokenUpdatedAt: row?.token_updated_at == null ? null : new Date(row.token_updated_at).toISOString(),
       disconnectedAt: disconnectedAt == null ? null : new Date(disconnectedAt).toISOString(),
       disconnectReason: connected ? null : !row ? "not_paired" :
@@ -303,7 +304,8 @@ export class ICloudSessions {
       .first<{ encrypted_token: string; apple_owner: string; credential_source: CredentialSource }>();
     if (!row) {
       const state = await this.status(subject);
-      throw new CloudKitError(state.connected ? "busy" : "reconnect_required", state.connected ? "Another iCloud operation is running." : "Connect your Apple Account using connect_icloud.");
+      const retry = state.busy || state.connected;
+      throw new CloudKitError(retry ? "busy" : "reconnect_required", retry ? "Another iCloud operation is running." : "Connect your Apple Account using connect_icloud.");
     }
     let persisted = true;
     const persist: PersistWebToken = async (token, reason) => {

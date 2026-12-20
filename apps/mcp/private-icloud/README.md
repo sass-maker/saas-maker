@@ -141,7 +141,9 @@ ticket expiry plus the maximum 60-second lease, because a delayed finish may
 still complete before that deadline.
 
 The companion uses the dedicated API identifier to verify the fresh token's
-Apple owner. It preserves the prior credential if verification fails, stores
+Apple owner. It preserves a previously idle credential if verification fails. An expired
+prior lease makes its credential ambiguous, so reclaiming that lease discards
+the old credential. The companion stores
 only the verified rotated credential under the session lease, and uses the
 matching identifier for subsequent CloudKit operations. A signed-out or
 different Apple Account cannot replace the pin. A revoked or unknown device

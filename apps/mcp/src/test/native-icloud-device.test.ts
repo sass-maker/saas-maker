@@ -314,6 +314,8 @@ test("busy enroll and renewal preserve challenges, and disconnected active lease
     .run(Date.now() + 60_000, subject);
   const before = requests.length;
   await assert.rejects(devices.finish(pending.finish), { code: "busy" });
+  assert.equal((await sessions.status(subject)).busy, true);
+  await assert.rejects(sessions.withSession(subject, client => client.currentAccount()), { code: "busy" });
   await assert.rejects(sessions.disconnect(subject), { code: "busy" });
   assert.equal(count(sql, "icloud_device_enrollments"), 1);
   assert.equal(requests.length, before);
@@ -393,6 +395,24 @@ test("renewal failure preserves previous token, consumes replay, and interrupted
   assert.equal(current()?.encrypted_token, original);
   assert.equal(current()?.lease_id, null);
   await assert.rejects(devices.renew(next), { code: "invalid_device" });
+  await devices.renew(await renewal(device, start.deviceId));
+  assert.equal((await sessions.status(subject)).connected, true);
+});
+
+test("failed native renewal after reclaiming an expired lease cannot resurrect an ambiguous prior credential", async t => {
+  const { sql, devices, sessions, pair, enrollment, enroll, renewal, current } = await setup(t);
+  await pair();
+  sql.prepare("UPDATE icloud_sessions SET lease_id = 'interrupted-browser', lease_until = ? WHERE subject = ?").run(Date.now() - 1, subject);
+  const wrongEnrollment = await enrollment(subject, otherOwner);
+  await assert.rejects(devices.finish(wrongEnrollment.finish), { code: "account_mismatch" });
+  assert.equal(current()?.encrypted_token, null);
+  await assert.rejects(sessions.withSession(subject, client => client.currentAccount()), { code: "reconnect_required" });
+  const { start, device } = await enroll();
+  sql.prepare("UPDATE icloud_sessions SET lease_id = 'interrupted-device', lease_until = ? WHERE subject = ?").run(Date.now() - 1, subject);
+  await assert.rejects(devices.renew(await renewal(device, start.deviceId, otherOwner)), { code: "account_mismatch" });
+  assert.equal(current()?.encrypted_token, null);
+  assert.equal(current()?.lease_id, null);
+  await assert.rejects(sessions.withSession(subject, client => client.currentAccount()), { code: "reconnect_required" });
   await devices.renew(await renewal(device, start.deviceId));
   assert.equal((await sessions.status(subject)).connected, true);
 });
