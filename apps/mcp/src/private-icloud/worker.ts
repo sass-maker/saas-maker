@@ -70,7 +70,7 @@ function commonTools(): Record<string, ProductTool> {
 function nativeDeviceTools(devices: NativeICloudDevices): Record<string, ProductTool> {
   return {
     begin_icloud_device_enrollment: {
-      description: "Generate a short-lived one-time enrollment ticket after user consent. Enter it in the native app to authorize that device to renew the pinned Apple Account session.",
+      description: "Generate a short-lived one-time enrollment ticket after user consent. Enter it in the native app to qualify device renewal. If Apple rejects device-issued private database authorization, use connect_icloud in a browser.",
       schema: z.toJSONSchema(confirmed), write: true, destructive: false,
       async call({ subject }, args) { confirmed.parse(args); return devices.begin(subject); },
     },
@@ -175,7 +175,7 @@ async function deviceRequest(request: Request, devices: NativeICloudDevices) {
   } catch (error) {
     const reason = publicError(error);
     const status = reason.code === "busy" ? 409 :
-      ["invalid_enrollment", "invalid_device", "account_mismatch"].includes(reason.code) ? 403 :
+      ["invalid_enrollment", "invalid_device", "account_mismatch", "browser_pairing_required"].includes(reason.code) ? 403 :
       reason.code === "unavailable" ? 503 : reason.code === "upstream_error" ? 502 : 400;
     return Response.json({ error: reason }, { status, headers: secureHeaders });
   }

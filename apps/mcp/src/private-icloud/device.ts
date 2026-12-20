@@ -11,6 +11,7 @@ const maxDevices = 10;
 const enrollmentLifetime = 10 * 60_000;
 const challengeLifetime = 5 * 60_000;
 const replayRetention = 60 * 60_000;
+const privateAccessAllowed = "(native_apple_error IS NULL OR native_apple_error != 'PRIVATE_DB_ACCESS_DISABLED')";
 // Only an expired prior lease is reclaimable. Its old credential may have
 // been consumed by an interrupted journal operation, so discard it before
 // attempting renewal. A failed renewal of an idle, valid session keeps its
@@ -71,6 +72,11 @@ function invalidDevice() {
   return new CloudKitError("invalid_device", "The device is not authorized. Enroll it again from the MCP.");
 }
 
+function browserPairingRequired() {
+  return new CloudKitError("browser_pairing_required",
+    "Apple rejected device-issued authorization for this private iCloud account. Use connect_icloud to authorize the same Apple Account in your browser.");
+}
+
 function busy() {
   return new CloudKitError("busy", "Another iCloud operation is running. Wait and retry.");
 }
@@ -126,8 +132,15 @@ export class NativeICloudDevices {
     return this.env.ICLOUD_NATIVE_API_TOKEN!;
   }
 
+  private async requirePrivateAccess(subject: string) {
+    const row = await this.env.ICLOUD_DB.prepare("SELECT native_apple_error FROM icloud_sessions WHERE product = ? AND subject = ?")
+      .bind(this.product.id, subject).first<{ native_apple_error: string | null }>();
+    if (row?.native_apple_error === "PRIVATE_DB_ACCESS_DISABLED") throw browserPairingRequired();
+  }
+
   async begin(subject: string) {
     this.requireEnabled(subject);
+    await this.requirePrivateAccess(subject);
     const db = this.env.ICLOUD_DB;
     const ticket = randomTicket();
     const now = Date.now();
@@ -143,13 +156,14 @@ export class NativeICloudDevices {
     if ((count?.count ?? 0) >= maxDevices) throw new CloudKitError("device_limit", "Revoke an old device before enrolling another.");
     const eligible = await db.prepare(`INSERT INTO icloud_device_enrollments
       (product, subject, apple_owner, ticket_hash, expires_at)
-      SELECT product, subject, apple_owner, ?, ? FROM icloud_sessions WHERE product = ? AND subject = ?
+      SELECT product, subject, apple_owner, ?, ? FROM icloud_sessions WHERE product = ? AND subject = ? AND ${privateAccessAllowed}
       ON CONFLICT(product, subject) DO UPDATE SET apple_owner = excluded.apple_owner, ticket_hash = excluded.ticket_hash,
         expires_at = excluded.expires_at, device_id = NULL, public_key = NULL, name = NULL, challenge = NULL, claimed_lease = NULL
       WHERE NOT EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product = icloud_device_enrollments.product
         AND s.subject = icloud_device_enrollments.subject AND s.lease_id = icloud_device_enrollments.claimed_lease AND s.lease_until > ?)`)
       .bind(await digest(ticket), expiresAt, this.product.id, subject, now).run();
     if (eligible.meta.changes !== 1) {
+      await this.requirePrivateAccess(subject);
       if (await db.prepare("SELECT 1 FROM icloud_sessions WHERE product = ? AND subject = ?").bind(this.product.id, subject).first()) {
         throw busy();
       }
@@ -186,6 +200,7 @@ export class NativeICloudDevices {
     const before = await this.enrollment(ticketHash, now);
     if (!before) throw invalidEnrollment();
     const apiToken = this.requireEnabled(before.subject);
+    await this.requirePrivateAccess(before.subject);
     if (!before.public_key) {
       await this.env.ICLOUD_DB.prepare(`UPDATE icloud_device_enrollments SET device_id = ?, public_key = ?, name = ?, challenge = ?
         WHERE product = ? AND ticket_hash = ? AND expires_at > ? AND public_key IS NULL AND claimed_lease IS NULL`)
@@ -194,6 +209,7 @@ export class NativeICloudDevices {
     const row = await this.enrollment(ticketHash, Date.now());
     if (!row?.device_id || !row.challenge || row.public_key !== input.publicKey || row.name !== input.name) throw invalidEnrollment();
     this.requireEnabled(row.subject);
+    await this.requirePrivateAccess(row.subject);
     const serverNow = Date.now();
     if (row.expires_at <= serverNow) throw invalidEnrollment();
     return { deviceId: row.device_id, challenge: row.challenge, expiresAt: new Date(row.expires_at).toISOString(),
@@ -231,7 +247,12 @@ export class NativeICloudDevices {
     let rotated: string | null = null;
     const client = new CloudKitClient(this.product, this.requireEnabled(subject), token, async next => { rotated = next; },
       diagnostic => { attempt.apple = diagnostic; });
-    const account = await client.currentAccount();
+    const account = await client.currentAccount().catch(error => {
+      // This exact Apple refusal is different from transient Web Services
+      // errors. The native credential cannot authorize the private database.
+      if (attempt.apple?.error === "PRIVATE_DB_ACCESS_DISABLED") throw browserPairingRequired();
+      throw error;
+    });
     attempt.result = "apple_account_mismatch";
     if (account.owner !== owner) throw new CloudKitError("account_mismatch", "Use the Apple Account previously connected to this MCP.");
     attempt.result = "apple_rotation_missing";
@@ -246,6 +267,7 @@ export class NativeICloudDevices {
     const row = await this.enrollment(ticketHash, Date.now());
     if (!row?.public_key || !row.name || row.device_id !== input.deviceId || row.challenge !== input.challenge) throw invalidEnrollment();
     this.requireEnabled(row.subject);
+    await this.requirePrivateAccess(row.subject);
     await verifySignature(this.product, row.public_key, "enroll", input.deviceId, input.challenge, input.webToken, input.signature);
     const now = Date.now();
     const lease = crypto.randomUUID();
@@ -254,7 +276,7 @@ export class NativeICloudDevices {
       AND ticket_hash = ? AND device_id = ? AND challenge = ? AND expires_at > ? AND claimed_lease IS NULL`;
     const [acquired, consumed] = await db.batch([
       db.prepare(`UPDATE icloud_sessions SET ${claimLeaseFields} WHERE product = ? AND subject = ? AND apple_owner = ?
-        AND (lease_id IS NULL OR lease_until <= ?) AND EXISTS (${pending})`)
+        AND ${privateAccessAllowed} AND (lease_id IS NULL OR lease_until <= ?) AND EXISTS (${pending})`)
         .bind(lease, now + leaseLifetime, this.product.id, row.subject, row.apple_owner, now, ...enrollmentMatch),
       db.prepare(`UPDATE icloud_device_enrollments SET claimed_lease = ? WHERE product = ? AND subject = ? AND apple_owner = ?
         AND ticket_hash = ? AND device_id = ? AND challenge = ? AND expires_at > ? AND claimed_lease IS NULL
@@ -263,6 +285,7 @@ export class NativeICloudDevices {
     ]);
     if (acquired?.meta.changes !== 1 || consumed?.meta.changes !== 1) {
       if (acquired?.meta.changes === 1) await this.release(row.subject, lease);
+      await this.requirePrivateAccess(row.subject);
       if (await this.enrollment(ticketHash, Date.now())) throw busy();
       throw invalidEnrollment();
     }
@@ -322,7 +345,10 @@ export class NativeICloudDevices {
 
   async challenge(input: z.infer<typeof challengeInput>) {
     const device = await this.device(input.deviceId, true);
-    if (input.purpose === "renew") this.requireEnabled(device.subject);
+    if (input.purpose === "renew") {
+      this.requireEnabled(device.subject);
+      await this.requirePrivateAccess(device.subject);
+    }
     const serverNow = Date.now();
     const expiresAt = serverNow + challengeLifetime;
     const nonce = randomTicket();
@@ -348,6 +374,7 @@ export class NativeICloudDevices {
     const db = this.env.ICLOUD_DB;
     const device = await this.device(input.deviceId);
     this.requireEnabled(device.subject);
+    await this.requirePrivateAccess(device.subject);
     const expiresAt = await this.verifyChallenge(input.deviceId, "renew", input.challenge);
     await verifySignature(this.product, device.public_key, "renew", input.deviceId, input.challenge, input.webToken, input.signature);
     // Purge only after authenticating the device, and retain expired nonces
@@ -362,7 +389,7 @@ export class NativeICloudDevices {
     const current = `SELECT 1 FROM icloud_devices WHERE product = ? AND device_id = ? AND subject = ? AND apple_owner = ?`;
     const [acquired, consumed] = await db.batch([
       db.prepare(`UPDATE icloud_sessions SET ${claimLeaseFields} WHERE product = ? AND subject = ? AND apple_owner = ?
-        AND (lease_id IS NULL OR lease_until <= ?) AND EXISTS (${current})
+        AND ${privateAccessAllowed} AND (lease_id IS NULL OR lease_until <= ?) AND EXISTS (${current})
         AND NOT EXISTS (SELECT 1 FROM icloud_device_replays WHERE product = ? AND challenge_hash = ?)`)
         .bind(lease, now + leaseLifetime, this.product.id, device.subject, device.apple_owner, now, ...match, this.product.id, challengeHash),
       db.prepare(`INSERT INTO icloud_device_replays (product, challenge_hash, device_id, expires_at)
@@ -372,6 +399,7 @@ export class NativeICloudDevices {
     ]);
     if (acquired?.meta.changes !== 1 || consumed?.meta.changes !== 1) {
       if (acquired?.meta.changes === 1) await this.release(device.subject, lease);
+      await this.requirePrivateAccess(device.subject);
       const replay = await db.prepare("SELECT 1 FROM icloud_device_replays WHERE product = ? AND challenge_hash = ?")
         .bind(this.product.id, challengeHash).first();
       if (replay) throw invalidDevice();

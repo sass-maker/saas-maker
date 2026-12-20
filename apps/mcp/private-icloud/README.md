@@ -105,6 +105,12 @@ all enrolled devices and pending enrollments along with the pinned session.
   confirmed write, foreground/manual renewal, multiple-device contention,
   browser fallback, account change and revocation. Test eligible background
   execution on real devices before reporting it as verified.
+- Apple can refuse private database access for a device-issued web token even
+  when the native operation succeeds. An exact private database refusal stops
+  further native enrollment and renewal for the affected product and account.
+  The existing browser authorization and device revocation remain available.
+  Use `connect_icloud` for fresh browser authorization to the same pinned Apple
+  Account. A browser reconnect does not erase the recorded native refusal.
 - Set the mode to `1` after qualification. Mode `0` disables new enrollments
   and renewals while allowing device revocation. Existing browser pairing
   remains available. A changed native API identifier requires re-enrollment. Retain the binding
