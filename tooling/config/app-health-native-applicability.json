@@ -176,7 +176,7 @@
       "id": "domain-inbox",
       "nativeSessions": "not-applicable",
       "browserVisitors": "not-applicable",
-      "browserVisitorsReason": "Private owner email inbox; email content and browsing are not sent to hosted analytics. First-party usage qualification remains pending.",
+      "browserVisitorsReason": "Private owner email inbox; email content and browsing are not sent to hosted analytics. Owner approved a separate bounded, content-free production workflow command aggregate; browser visitor telemetry remains intentionally out of scope.",
       "browserVisitorsSourceIssue": "https://github.com/sass-maker/fleet-mail/issues/1",
       "serverRequests": "not-applicable"
     },
