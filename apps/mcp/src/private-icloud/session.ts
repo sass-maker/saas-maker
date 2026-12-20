@@ -1,7 +1,7 @@
 import { appleSignInURL, CloudKitClient, CloudKitError, type CloudKitProduct, type PersistWebToken, type SessionDisconnectReason } from "./cloudkit.js";
 
 const pairingLifetime = 10 * 60 * 1000;
-const leaseLifetime = 60 * 1000;
+export const leaseLifetime = 60 * 1000;
 const ticketPattern = /^[a-f0-9]{64}$/u;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -10,13 +10,14 @@ export interface ICloudSessionBindings {
   ICLOUD_DB: D1Database;
   CLOUDKIT_API_TOKEN: string;
   ICLOUD_SESSION_SECRET: string;
+  ICLOUD_NATIVE_API_TOKEN?: string;
 }
 
-function randomTicket() {
+export function randomTicket() {
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function digest(value: string) {
+export async function digest(value: string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value))), byte =>
     byte.toString(16).padStart(2, "0")).join("");
 }
@@ -39,18 +40,26 @@ async function encryptionKey(secret: string, product: CloudKitProduct) {
   }, source, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
 }
 
-async function encrypt(secret: string, product: CloudKitProduct, subject: string, token: string) {
+type CredentialSource = "browser" | "device";
+
+function credentialContext(subject: string, source: CredentialSource) {
+  // Legacy browser ciphertexts retain their original AAD. Native tokens are
+  // separately bound to the native API identifier selection.
+  return encoder.encode(source === "browser" ? subject : `${subject}\ndevice`);
+}
+
+export async function encrypt(secret: string, product: CloudKitProduct, subject: string, token: string, source: CredentialSource = "browser") {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, additionalData: encoder.encode(subject) },
+    { name: "AES-GCM", iv, additionalData: credentialContext(subject, source) },
     await encryptionKey(secret, product), encoder.encode(token));
   return JSON.stringify([Array.from(iv), Array.from(new Uint8Array(ciphertext))]);
 }
 
-async function decrypt(secret: string, product: CloudKitProduct, subject: string, stored: string) {
+async function decrypt(secret: string, product: CloudKitProduct, subject: string, stored: string, source: CredentialSource) {
   const [iv, ciphertext] = JSON.parse(stored) as [number[], number[]];
   return decoder.decode(await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: new Uint8Array(iv), additionalData: encoder.encode(subject) },
+    { name: "AES-GCM", iv: new Uint8Array(iv), additionalData: credentialContext(subject, source) },
     await encryptionKey(secret, product), new Uint8Array(ciphertext)));
 }
 
@@ -143,7 +152,7 @@ export class ICloudSessions {
         SELECT product, subject, pending_owner, pending_token, ? FROM icloud_pairings
         WHERE product = ? AND browser_hash = ? AND confirmation_hash = ? AND purpose = 'connect' AND verified = 1 AND expires_at > ?
         AND pending_owner IS NOT NULL AND pending_token IS NOT NULL
-        ON CONFLICT DO UPDATE SET encrypted_token = excluded.encrypted_token, lease_id = NULL, lease_until = 0,
+        ON CONFLICT DO UPDATE SET encrypted_token = excluded.encrypted_token, credential_source = 'browser', lease_id = NULL, lease_until = 0,
           token_updated_at = excluded.token_updated_at, disconnected_at = NULL, disconnect_reason = NULL
         WHERE icloud_sessions.product = excluded.product AND icloud_sessions.subject = excluded.subject
           AND icloud_sessions.apple_owner = excluded.apple_owner AND (lease_id IS NULL OR lease_until <= ?)`)
@@ -266,12 +275,21 @@ export class ICloudSessions {
 
   async disconnect(subject: string) {
     const db = this.env.ICLOUD_DB;
+    const now = Date.now();
     const [removed] = await db.batch([
       db.prepare("DELETE FROM icloud_sessions WHERE product = ? AND subject = ? AND (lease_id IS NULL OR lease_until <= ?)")
-        .bind(this.product.id, subject, Date.now()),
-      db.prepare("DELETE FROM icloud_pairings WHERE product = ? AND subject = ?").bind(this.product.id, subject),
+        .bind(this.product.id, subject, now),
+      db.prepare(`DELETE FROM icloud_pairings WHERE product = ? AND subject = ?
+        AND NOT EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product = icloud_pairings.product
+          AND s.subject = icloud_pairings.subject AND s.lease_id IS NOT NULL AND s.lease_until > ?)`)
+        .bind(this.product.id, subject, now),
     ]);
-    if (removed?.meta.changes === 0 && (await this.status(subject)).connected) throw new CloudKitError("busy", "Wait for the current operation to finish and request a new disconnect link from the MCP.");
+    // A native enrollment or renewal can hold a lease on a disconnected pin.
+    // A disconnect must never report success while that pin can be renewed.
+    if (removed?.meta.changes === 0 && await db.prepare("SELECT 1 FROM icloud_sessions WHERE product = ? AND subject = ?")
+      .bind(this.product.id, subject).first()) {
+      throw new CloudKitError("busy", "Wait for the current operation to finish and retry disconnecting iCloud.");
+    }
     return { connected: false };
   }
 
@@ -280,9 +298,9 @@ export class ICloudSessions {
     const lease = crypto.randomUUID();
     const row = await db.prepare(`UPDATE icloud_sessions SET lease_id = ?, lease_until = ?
       WHERE product = ? AND subject = ? AND encrypted_token IS NOT NULL AND lease_id IS NULL
-      RETURNING encrypted_token, apple_owner`)
+      RETURNING encrypted_token, apple_owner, credential_source`)
       .bind(lease, Date.now() + leaseLifetime, this.product.id, subject)
-      .first<{ encrypted_token: string; apple_owner: string }>();
+      .first<{ encrypted_token: string; apple_owner: string; credential_source: CredentialSource }>();
     if (!row) {
       const state = await this.status(subject);
       throw new CloudKitError(state.connected ? "busy" : "reconnect_required", state.connected ? "Another iCloud operation is running." : "Connect your Apple Account using connect_icloud.");
@@ -290,7 +308,7 @@ export class ICloudSessions {
     let persisted = true;
     const persist: PersistWebToken = async (token, reason) => {
       persisted = false;
-      const encrypted = token ? await encrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, token) : null;
+      const encrypted = token ? await encrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, token, row.credential_source) : null;
       const now = Date.now();
       const saved = await db.prepare(`UPDATE icloud_sessions SET encrypted_token = ?, lease_until = ?,
         token_updated_at = COALESCE(?, token_updated_at), disconnected_at = ?, disconnect_reason = ?
@@ -302,9 +320,13 @@ export class ICloudSessions {
     };
     try {
       let token: string;
-      try { token = await decrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, row.encrypted_token); }
+      try { token = await decrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, row.encrypted_token, row.credential_source); }
       catch { await persist(null, "credential_unreadable"); throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud."); }
-      return await operation(new CloudKitClient(this.product, this.env.CLOUDKIT_API_TOKEN, token, persist), row.apple_owner);
+      const apiToken = row.credential_source === "device" ? this.env.ICLOUD_NATIVE_API_TOKEN : this.env.CLOUDKIT_API_TOKEN;
+      if (!apiToken || (row.credential_source === "device" && apiToken === this.env.CLOUDKIT_API_TOKEN)) {
+        throw new CloudKitError("unavailable", "The native iCloud API identifier is unavailable.");
+      }
+      return await operation(new CloudKitClient(this.product, apiToken, token, persist), row.apple_owner);
     } finally {
       if (persisted) await db.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE product = ? AND subject = ? AND lease_id = ?")
         .bind(this.product.id, subject, lease).run();

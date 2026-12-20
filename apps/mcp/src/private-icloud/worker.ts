@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { CloudKitError, type CloudKitClient, type CloudKitProduct } from "./cloudkit.js";
 import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant, type OAuthBindings } from "./oauth.js";
-import { ICloudSessions, type ICloudSessionBindings } from "./session.js";
+import { ICloudSessions } from "./session.js";
+import { NativeICloudDevices, type NativeICloudBindings, enrollStartInput, enrollFinishInput, challengeInput,
+  renewInput, revokeInput, revokeDeviceInput } from "./device.js";
 
-export interface PrivateICloudBindings extends ICloudSessionBindings, OAuthBindings {
+export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings {
   ICLOUD_WRITES_ENABLED?: string;
   ICLOUD_QUALIFICATION_SUBJECT?: string;
   ICLOUD_QUALIFICATION_GROUPS?: string;
@@ -61,6 +63,26 @@ function commonTools(): Record<string, ProductTool> {
       description: "Disconnect the stored Apple session. Requires explicit confirmation.",
       schema: z.toJSONSchema(confirmed), write: true, destructive: true,
       async call({ sessions, subject }, args) { confirmed.parse(args); return sessions.disconnect(subject); },
+    },
+  };
+}
+
+function nativeDeviceTools(devices: NativeICloudDevices): Record<string, ProductTool> {
+  return {
+    begin_icloud_device_enrollment: {
+      description: "Generate a short-lived one-time enrollment ticket after user consent. Enter it in the native app to authorize that device to renew the pinned Apple Account session.",
+      schema: z.toJSONSchema(confirmed), write: true, destructive: false,
+      async call({ subject }, args) { confirmed.parse(args); return devices.begin(subject); },
+    },
+    list_icloud_devices: {
+      description: "List devices explicitly enrolled to renew this private iCloud MCP connection.",
+      schema: z.toJSONSchema(empty), write: false, destructive: false,
+      async call({ subject }, args) { empty.parse(args); return devices.list(subject); },
+    },
+    revoke_icloud_device: {
+      description: "Revoke one enrolled device's ability to renew this iCloud connection. Requires explicit confirmation.",
+      schema: z.toJSONSchema(revokeDeviceInput), write: true, destructive: true,
+      async call({ subject }, args) { return devices.revoke(subject, revokeDeviceInput.parse(args).deviceId); },
     },
   };
 }
@@ -127,6 +149,35 @@ async function limitedText(request: Request, maximum: number) {
   } finally {
     await stream.cancel().catch(() => {});
     stream.releaseLock();
+  }
+}
+
+async function deviceRequest(request: Request, devices: NativeICloudDevices) {
+  if (!devices.provisioned || request.method !== "POST") return new Response(null, { status: 404, headers: secureHeaders });
+  try {
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers.get("Content-Type") ?? "")) {
+      throw new CloudKitError("invalid_input", "Use a JSON request.");
+    }
+    let input: unknown;
+    try { input = JSON.parse(await limitedText(request, 32_000)); }
+    catch { throw new CloudKitError("invalid_input", "Check the device request."); }
+    const path = new URL(request.url).pathname;
+    let result: object;
+    switch (path) {
+      case "/icloud/device/enroll/start": result = await devices.start(enrollStartInput.parse(input)); break;
+      case "/icloud/device/enroll/finish": result = await devices.finish(enrollFinishInput.parse(input)); break;
+      case "/icloud/device/challenge": result = await devices.challenge(challengeInput.parse(input)); break;
+      case "/icloud/device/renew": result = await devices.renew(renewInput.parse(input)); break;
+      case "/icloud/device/revoke": result = await devices.selfRevoke(revokeInput.parse(input)); break;
+      default: return new Response(null, { status: 404, headers: secureHeaders });
+    }
+    return Response.json(result, { headers: secureHeaders });
+  } catch (error) {
+    const reason = publicError(error);
+    const status = reason.code === "busy" ? 409 :
+      ["invalid_enrollment", "invalid_device", "account_mismatch"].includes(reason.code) ? 403 :
+      reason.code === "unavailable" ? 503 : reason.code === "upstream_error" ? 502 : 400;
+    return Response.json({ error: reason }, { status, headers: secureHeaders });
   }
 }
 
@@ -253,6 +304,9 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
       if (url.pathname === "/health" && request.method === "GET") return Response.json({ ok: true, product: product.id }, { headers: secureHeaders });
       try {
         const sessions = new ICloudSessions(product, env);
+        const devices = new NativeICloudDevices(product, env);
+        if (url.pathname.startsWith("/icloud/device/")) return deviceRequest(request, devices);
+        const availableTools = devices.provisioned ? { ...tools, ...nativeDeviceTools(devices) } : tools;
         if (url.pathname.startsWith("/icloud/connect") || url.pathname.startsWith("/icloud/disconnect")) return await browserRequest(request, product, env, sessions);
         if (url.pathname !== "/mcp" || request.method !== "POST") return new Response(null, { status: 404 });
 
@@ -271,22 +325,24 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const qualificationGroups = new Set(qualificationApproved ? (env.ICLOUD_QUALIFICATION_GROUPS ?? "").split(",").map(group => group.trim()).filter(Boolean) : []);
         const writeEnabled = env.ICLOUD_WRITES_ENABLED === "1" ||
           (env.ICLOUD_WRITES_ENABLED === "qualification" && qualificationApproved);
-        const eligible = (tool: ProductTool) => (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled);
+        const eligible = (name: string, tool: ProductTool) =>
+          (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled) &&
+          (name !== "begin_icloud_device_enrollment" || devices.canEnroll(grant.subject));
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
           ...options.initialize,
         });
         if (method === "ping") return rpc(id, {});
-        if (method === "tools/list") return rpc(id, { tools: Object.entries(tools)
-          .filter(([, tool]) => eligible(tool))
+        if (method === "tools/list") return rpc(id, { tools: Object.entries(availableTools)
+          .filter(([name, tool]) => eligible(name, tool))
           .map(([name, tool]) => ({ name, description: tool.description, inputSchema: tool.schema,
             annotations: options.annotations?.(name, tool) ?? { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
         if (method !== "tools/call") return rpcError(id, -32601, "Method unavailable.");
         const name = params?.name ?? "";
-        const tool = Object.hasOwn(tools, name) ? tools[name] : undefined;
+        const tool = Object.hasOwn(availableTools, name) ? availableTools[name] : undefined;
         if (!tool) return rpcError(id, -32602, "Tool unavailable.");
-        if (!eligible(tool) || (tool.write && !grant.write)) {
+        if (!eligible(name, tool) || (tool.write && !grant.write)) {
           return rpc(id, result(name, { code: "insufficient_scope", message: "Write access requires activation and delegated consent." }, true));
         }
         try {

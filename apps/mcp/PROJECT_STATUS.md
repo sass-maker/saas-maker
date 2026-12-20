@@ -1,5 +1,16 @@
 # SaaS Maker MCP Connections
 
+## Native iCloud renewal preparation (2026-12-20)
+
+The shared companion has a dormant native-device enrollment and renewal
+protocol for the existing pinned Apple owner. It requires the additive
+`0004_native_devices.sql` migration before its next release, a separate
+product-specific native CloudKit API identifier, explicitly authorized device
+signing identity, and matching native-client integration. Browser credentials
+retain their original encrypted format and API identifier. The native renewal
+binding and gateway markers remain disabled pending real-device and Apple
+qualification. The production browser pairing remains available.
+
 ## Anchor private iCloud MCP write qualification (2026-12-20)
 
 The shared private iCloud companion framework connects Anchor through its own
