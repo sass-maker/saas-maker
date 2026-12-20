@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CloudKitClient, CloudKitError, type CloudKitProduct } from "./cloudkit.js";
+import { CloudKitClient, CloudKitError, type AppleRequestDiagnostic, type CloudKitProduct } from "./cloudkit.js";
 import { digest, encrypt, leaseLifetime, randomTicket, type ICloudSessionBindings } from "./session.js";
 
 export interface NativeICloudBindings extends ICloudSessionBindings {
@@ -50,6 +50,18 @@ type Device = {
   public_key: string;
   device_id: string;
 };
+
+type NativeAttempt = {
+  result: "apple_request_failed" | "apple_account_mismatch" | "apple_rotation_missing" |
+    "credential_encryption_failed" | "credential_persistence_failed" | "succeeded";
+  apple?: AppleRequestDiagnostic;
+};
+const attemptFields = "native_attempt_at = ?, native_attempt_result = ?, native_apple_http_status = ?, native_apple_error = ?, native_apple_response = ?";
+
+function attemptValues(at: number, attempt: NativeAttempt, succeeded = false) {
+  return [at, succeeded ? "succeeded" : attempt.result, attempt.apple?.status ?? null,
+    attempt.apple?.error ?? null, attempt.apple?.response ?? null] as const;
+}
 
 function invalidEnrollment() {
   return new CloudKitError("invalid_enrollment", "Start a new device enrollment from the MCP.");
@@ -193,12 +205,16 @@ export class NativeICloudDevices {
       .bind(this.product.id, subject, lease).run();
   }
 
-  private async verifyApple(subject: string, owner: string, token: string) {
+  private async verifyApple(subject: string, owner: string, token: string, attempt: NativeAttempt) {
     let rotated: string | null = null;
-    const client = new CloudKitClient(this.product, this.requireEnabled(subject), token, async next => { rotated = next; });
+    const client = new CloudKitClient(this.product, this.requireEnabled(subject), token, async next => { rotated = next; },
+      diagnostic => { attempt.apple = diagnostic; });
     const account = await client.currentAccount();
+    attempt.result = "apple_account_mismatch";
     if (account.owner !== owner) throw new CloudKitError("account_mismatch", "Use the Apple Account previously connected to this MCP.");
+    attempt.result = "apple_rotation_missing";
     if (!rotated) throw new CloudKitError("reconnect_required", "Apple did not return a usable renewal credential.");
+    attempt.result = "credential_encryption_failed";
     return encrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, rotated, "device");
   }
 
@@ -228,8 +244,10 @@ export class NativeICloudDevices {
       if (await this.enrollment(ticketHash, Date.now())) throw busy();
       throw invalidEnrollment();
     }
+    const attempt: NativeAttempt = { result: "apple_request_failed" };
     try {
-      const encrypted = await this.verifyApple(row.subject, row.apple_owner, input.webToken);
+      const encrypted = await this.verifyApple(row.subject, row.apple_owner, input.webToken, attempt);
+      attempt.result = "credential_persistence_failed";
       const renewedAt = Date.now();
       const authorized = `SELECT 1 FROM icloud_device_enrollments e JOIN icloud_sessions s ON s.product = e.product AND s.subject = e.subject
         WHERE e.product = ? AND e.subject = ? AND e.apple_owner = ? AND e.ticket_hash = ? AND e.device_id = ? AND e.claimed_lease = ?
@@ -242,10 +260,10 @@ export class NativeICloudDevices {
           .bind(this.product.id, input.deviceId, row.subject, row.apple_owner, row.public_key, row.name, renewedAt, renewedAt,
             ...match, this.product.id, row.subject, maxDevices),
         db.prepare(`UPDATE icloud_sessions SET encrypted_token = ?, credential_source = 'device', token_updated_at = ?,
-          disconnected_at = NULL, disconnect_reason = NULL, lease_id = NULL, lease_until = 0
+          disconnected_at = NULL, disconnect_reason = NULL, lease_id = NULL, lease_until = 0, ${attemptFields}
           WHERE product = ? AND subject = ? AND apple_owner = ? AND lease_id = ? AND lease_until > ?
           AND EXISTS (${authorized}) AND EXISTS (SELECT 1 FROM icloud_devices WHERE product = ? AND device_id = ? AND subject = ?)`)
-          .bind(encrypted, renewedAt, this.product.id, row.subject, row.apple_owner, lease, renewedAt, ...match,
+          .bind(encrypted, renewedAt, ...attemptValues(renewedAt, attempt, true), this.product.id, row.subject, row.apple_owner, lease, renewedAt, ...match,
             this.product.id, input.deviceId, row.subject),
       ]);
       if (inserted?.meta.changes !== 1 || saved?.meta.changes !== 1) throw invalidEnrollment();
@@ -255,8 +273,8 @@ export class NativeICloudDevices {
       await db.batch([
         db.prepare("DELETE FROM icloud_device_enrollments WHERE product = ? AND subject = ? AND claimed_lease = ?")
           .bind(this.product.id, row.subject, lease),
-        db.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE product = ? AND subject = ? AND lease_id = ?")
-          .bind(this.product.id, row.subject, lease),
+        db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0, ${attemptFields} WHERE product = ? AND subject = ? AND lease_id = ?`)
+          .bind(...attemptValues(Date.now(), attempt), this.product.id, row.subject, lease),
       ]);
     }
   }
@@ -343,22 +361,25 @@ export class NativeICloudDevices {
       await this.device(input.deviceId);
       throw busy();
     }
+    const attempt: NativeAttempt = { result: "apple_request_failed" };
     try {
-      const encrypted = await this.verifyApple(device.subject, device.apple_owner, input.webToken);
+      const encrypted = await this.verifyApple(device.subject, device.apple_owner, input.webToken, attempt);
+      attempt.result = "credential_persistence_failed";
       const renewedAt = Date.now();
       const [updated, saved] = await db.batch([
         db.prepare(`UPDATE icloud_devices SET last_renewed_at = ? WHERE product = ? AND device_id = ? AND subject = ? AND apple_owner = ?
           AND EXISTS (SELECT 1 FROM icloud_sessions WHERE product = ? AND subject = ? AND apple_owner = ? AND lease_id = ? AND lease_until > ?)`)
           .bind(renewedAt, ...match, this.product.id, device.subject, device.apple_owner, lease, renewedAt),
         db.prepare(`UPDATE icloud_sessions SET encrypted_token = ?, credential_source = 'device', token_updated_at = ?,
-          disconnected_at = NULL, disconnect_reason = NULL, lease_id = NULL, lease_until = 0
+          disconnected_at = NULL, disconnect_reason = NULL, lease_id = NULL, lease_until = 0, ${attemptFields}
           WHERE product = ? AND subject = ? AND apple_owner = ? AND lease_id = ? AND lease_until > ? AND EXISTS (${current})`)
-          .bind(encrypted, renewedAt, this.product.id, device.subject, device.apple_owner, lease, renewedAt, ...match),
+          .bind(encrypted, renewedAt, ...attemptValues(renewedAt, attempt, true), this.product.id, device.subject, device.apple_owner, lease, renewedAt, ...match),
       ]);
       if (updated?.meta.changes !== 1 || saved?.meta.changes !== 1) throw invalidDevice();
       return { renewedAt: new Date(renewedAt).toISOString() };
     } finally {
-      await this.release(device.subject, lease);
+      await db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0, ${attemptFields} WHERE product = ? AND subject = ? AND lease_id = ?`)
+        .bind(...attemptValues(Date.now(), attempt), this.product.id, device.subject, lease).run();
     }
   }
 

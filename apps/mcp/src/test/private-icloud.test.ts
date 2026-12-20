@@ -25,6 +25,7 @@ async function database(beforeDiagnostics?: (sql: DatabaseSync) => void) {
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0002_session_diagnostics.sql", import.meta.url), "utf8"));
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0003_browser_revocation.sql", import.meta.url), "utf8"));
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0004_native_devices.sql", import.meta.url), "utf8"));
+  sql.exec(await readFile(new URL("../../private-icloud/migrations/0005_native_attempt_diagnostics.sql", import.meta.url), "utf8"));
   const db = {
     prepare(query: string) {
       const statement = sql.prepare(query);
