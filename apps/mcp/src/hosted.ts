@@ -471,6 +471,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     const anchorWrites = writeProducts.includes("anchor-icloud") && writeProducts.includes("anchor");
     const metadataQualification = anchorWrites && writeProducts.includes("anchor-icloud-metadata");
     const commandQualification = writeProducts.includes("anchor-icloud-commands");
+    const renewal = writeProducts.includes("anchor-icloud-renewal");
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
@@ -494,6 +495,13 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           anchor_create_goal: ["anchor.read", "anchor.icloud.write"],
           anchor_update_goal: ["anchor.read", "anchor.icloud.write"],
         } : {}),
+        ...(renewal ? {
+          list_icloud_devices: ["anchor.read"],
+          ...(anchorWrites ? {
+            begin_icloud_device_enrollment: ["anchor.read", "anchor.icloud.write"],
+            revoke_icloud_device: ["anchor.read", "anchor.icloud.write"],
+          } : {}),
+        } : {}),
         ...(commandQualification ? {
           anchor_list_devices: ["anchor.read"],
           anchor_get_command_status: ["anchor.read"],
@@ -508,7 +516,13 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
       ...route,
       upstreamUrl: "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
       upstreamTimeoutMs: 45_000,
-      toolScopes: { ...route.toolScopes, request_icloud_disconnect: ["calorie.read"] },
+      toolScopes: { ...route.toolScopes, request_icloud_disconnect: ["calorie.read"],
+        ...(writeProducts.includes("calorie-icloud-renewal") ? {
+          list_icloud_devices: ["calorie.read"],
+          begin_icloud_device_enrollment: ["calorie.read", "calorie.write"],
+          revoke_icloud_device: ["calorie.read", "calorie.write"],
+        } : {}),
+      },
     };
   }
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;

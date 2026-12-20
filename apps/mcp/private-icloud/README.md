@@ -4,7 +4,7 @@ One product companion Worker connects an explicitly authorized MCP account to
 the user's native private CloudKit database. The public gateway forwards the
 delegated bearer and the companion independently verifies its exact audience
 and read/write scopes. The companion retains only the encrypted rotating Apple
-web credential and pairing metadata in a dedicated D1 database.
+web credential, pairing metadata and authorized device public keys in a dedicated D1 database.
 
 ## Add an iOS product
 
@@ -29,7 +29,8 @@ web credential and pairing metadata in a dedicated D1 database.
    shared qualification tests). From clean, exact-main CI use
    `pnpm run deploy -- --private-icloud <product> --ci-run-id <run>` with
    `anchor` or `calorie`.
-   Apply its dedicated D1 migrations before deployment. Keep adapter writes
+   Apply its dedicated D1 migrations before deployment. The companion release
+   command checks for pending or unverifiable migrations before upload. Keep adapter writes
    disabled until an authenticated private read is qualified. For a reversible
    native write test, set `ICLOUD_WRITES_ENABLED=qualification` and bind the
    exact tester's OAuth subject as `ICLOUD_QUALIFICATION_SUBJECT`. Only that
@@ -60,14 +61,106 @@ expired. Pre-migration events have unknown history; do not infer Apple expiry
 from those records. Apply `0002_session_diagnostics.sql` before releasing this
 source. It adds nullable metadata only and preserves existing session pins.
 
+## Native-device-assisted renewal
+
 The native [CKFetchWebAuthTokenOperation](https://developer.apple.com/documentation/cloudkit/ckfetchwebauthtokenoperation)
-can request a fresh token from the logged-in app's private database. A future
-native refresh feature requires explicit device enrollment, a revocable device
-key, exact product and subject binding, and verification of each returned Apple
-owner against the pinned account before replacing the encrypted session.
-Refresh depends on native app execution and Apple's authorization; iOS cannot
-guarantee an always-available background refresh. No automatic native renewal
-is implemented by the current web companion.
+requests a short-lived web credential for a specific CloudKit API identifier
+from the signed-in user's private database. The companion supports explicit
+native enrollment and verifies every fresh credential against the already
+pinned Apple owner before replacing the encrypted session. The client keeps a
+non-migrating device signing key, an enrollment ID and its dedicated API
+identifier in device-local Keychain storage. Revoking one device removes its
+renewal authorization. Disconnecting the entire iCloud connection removes
+all enrolled devices and pending enrollments along with the pinned session.
+
+### Provision and qualify a product
+
+- Apply `0004_native_devices.sql` before deploying any companion built from
+  this source, including browser-only deployments. The companion deploy guard
+  checks the tracked migration history before uploading. The additive migration defaults every existing credential to
+  its browser API identifier and preserves the existing encrypted bytes.
+- Create a separate CloudKit Production API identifier for the same product
+  container, allowing its exact companion origin. Bind it as
+  `ICLOUD_NATIVE_API_TOKEN`. The existing browser API identifier
+  `CLOUDKIT_API_TOKEN` remains separate. Native enrollment delivers only the
+  dedicated API identifier to the authorized device.
+- Set `ICLOUD_DEVICE_RENEWAL_ENABLED=qualification`, keeping the exact
+  `ICLOUD_QUALIFICATION_SUBJECT` binding. The product must also have its
+  delegated write consent and existing journal write activation. Enable
+  `<product>-icloud-renewal` in the gateway only after the companion and
+  corresponding native client are ready to qualify.
+- In the MCP generate an enrollment ticket with
+  `begin_icloud_device_enrollment({confirm:true})`. In the native app, explicitly
+  consent to device-assisted renewal and enter the ticket. Verify the fresh
+  credential against the same private database, subsequent MCP read and
+  confirmed write, foreground/manual renewal, multiple-device contention,
+  browser fallback, account change and revocation. Test eligible background
+  execution on real devices before reporting it as verified.
+- Set the mode to `1` after qualification. Mode `0` disables new enrollments
+  and renewals while allowing device revocation. Existing browser pairing
+  remains available. A changed native API identifier requires re-enrollment. Retain the binding
+  while existing device-sourced sessions are in use. If the binding becomes
+  unavailable, those sessions report the reason and can be connected again
+  through the existing browser flow.
+
+### Native protocol
+
+All requests are HTTPS JSON POSTs to the product's exact companion origin
+under `/icloud/device`. Every response is non-cacheable. Keep credentials in
+the request body and keep request/response logging disabled.
+
+| Path | Request | Success response |
+| --- | --- | --- |
+| `/enroll/start` | `ticket, publicKey, name` | `deviceId, challenge, expiresAt, serverNow, apiToken` |
+| `/enroll/finish` | `ticket, deviceId, challenge, webToken, signature` | `deviceId, renewedAt` |
+| `/challenge` | `deviceId, purpose` | `challenge, expiresAt, serverNow` |
+| `/renew` | `deviceId, challenge, webToken, signature` | `renewedAt` |
+| `/revoke` | `deviceId, challenge, signature` | `revoked` |
+
+Ticket and device ID are 64 lowercase hex characters. Public key is unpadded
+base64url X9.63 uncompressed P-256 (65 bytes), and signature is unpadded
+base64url raw ECDSA P1363 (64 bytes) using SHA-256. Sign the UTF-8 fields below
+separated by exactly one LF, without a trailing LF.
+
+```text
+fleet-icloud-device-v1
+<product ID>
+<enroll|renew|revoke>
+<device ID>
+<opaque challenge>
+<SHA-256 of UTF-8 token (empty UTF-8 string for revoke), lowercase hex>
+```
+
+Dates are UTC ISO 8601. The response's serverNow and expiresAt express TTL independently
+of the device's wall clock. The MCP ticket expires in ten minutes, and repeating
+enrollment start with its same key and name returns the existing challenge.
+Renewal and revocation challenges expire in five minutes and are signed by
+the server without a database write. The one-time renewal proof is consumed
+atomically with acquiring the existing session lease. A busy response leaves
+the challenge available. After an Apple verification attempt, use a fresh
+challenge and a newly fetched Apple credential. The initial failed enrollment
+requires a new ticket. A lost successful enrollment response can be recovered
+by requesting a renewal challenge with the device's stored ID and signing key.
+While an enrollment is pending or holds an active lease, challenge requests return busy.
+If the first response was lost, retain its pending device identity until the
+ticket expiry plus the maximum 60-second lease, because a delayed finish may
+still complete before that deadline.
+
+The companion uses the dedicated API identifier to verify the fresh token's
+Apple owner. It preserves a previously idle credential if verification fails. An expired
+prior lease makes its credential ambiguous, so reclaiming that lease discards
+the old credential and records the interrupted operation. The companion stores
+only the verified rotated credential under the session lease, and uses the
+matching identifier for subsequent CloudKit operations. A signed-out or
+different Apple Account cannot replace the pin. A revoked or unknown device
+cannot renew. The user may always revoke all access through the existing
+browser account-verification flow.
+
+Foreground app activation and an explicit native refresh action can request
+renewal. iOS background execution is discretionary and Apple token issuance
+depends on native account and network availability. A disconnected device
+may still require explicit browser reauthentication.
+
 
 ## Anchor boundary
 
