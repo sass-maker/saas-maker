@@ -88,12 +88,12 @@ function page(product: CloudKitProduct, html: string, status = 200, cookie?: str
   );
 }
 
-function cookieName(product: CloudKitProduct) { return `__Host-${product.id}-icloud-pairing`; }
-function cookie(product: CloudKitProduct, browser: string, seconds: number, sameSite = "Lax") {
-  return `${cookieName(product)}=${browser}; Path=/; Secure; HttpOnly; SameSite=${sameSite}; Max-Age=${seconds}`;
+function cookieName(product: CloudKitProduct, purpose = "pairing") { return `__Host-${product.id}-icloud-${purpose}`; }
+function cookie(product: CloudKitProduct, browser: string, seconds: number, sameSite = "Lax", purpose = "pairing") {
+  return `${cookieName(product, purpose)}=${browser}; Path=/; Secure; HttpOnly; SameSite=${sameSite}; Max-Age=${seconds}`;
 }
-function browserSecret(request: Request, product: CloudKitProduct) {
-  const prefix = `${cookieName(product)}=`;
+function browserSecret(request: Request, product: CloudKitProduct, purpose = "pairing") {
+  const prefix = `${cookieName(product, purpose)}=`;
   return (request.headers.get("Cookie") ?? "").split(";").map(part => part.trim())
     .find(part => part.startsWith(prefix))?.slice(prefix.length) ?? "";
 }
@@ -131,6 +131,15 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
   if (request.method === "POST" && request.headers.get("Origin") !== product.origin) return page(product, "<p>Open the link directly from the MCP.</p>", 403);
   const form = request.method === "POST" ? new URLSearchParams(await limitedText(request, 30_000)) : null;
   try {
+    if (path === "/icloud/disconnect" && request.method === "GET" && !url.searchParams.has("ticket")) {
+      const issuer = new URL(env.AUTH0_ISSUER);
+      if (issuer.protocol !== "https:" || !issuer.hostname.endsWith(".auth0.com")) throw new CloudKitError("unavailable", "Browser sign-in is unavailable.");
+      return page(product, '<p>Verify your Google account to revoke this product’s stored Apple authorization. Your native records remain in iCloud.</p><form method="post" action="/icloud/disconnect/start"><button>Verify Google account</button></form>', 200, undefined, issuer.origin);
+    }
+    if (path === "/icloud/disconnect/start" && form) {
+      const opening = await sessions.beginBrowserRevocation();
+      return redirect(await browserAuthorizationURL(product, env, opening.browser, opening.state), cookie(product, opening.browser, 600, "Lax", "revoke"));
+    }
     if ((path === "/icloud/connect" || path === "/icloud/disconnect") && request.method === "GET") {
       const ticket = url.searchParams.get("ticket") ?? "";
       if (!/^[a-f0-9]{64}$/u.test(ticket)) return page(product, "<p>Start a new connection from the MCP.</p>", 400);
@@ -146,6 +155,14 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
       return redirect(await browserAuthorizationURL(product, env, opening.browser, opening.state), cookie(product, opening.browser, 600));
     }
     if (path === "/icloud/connect/oauth-callback" && request.method === "GET") {
+      const state = url.searchParams.get("state") ?? "";
+      if (state.startsWith("revoke.")) {
+        const revocation = browserSecret(request, product, "revoke");
+        await sessions.claimBrowserRevocation(revocation, state);
+        const verified = await exchangeBrowserIdentity(product, env, revocation, url.searchParams.get("code") ?? "", null);
+        const confirmation = await sessions.verifyBrowserRevocation(revocation, verified);
+        return page(product, `<p>Remove stored Apple authorization for the Google account you just verified? Your native iCloud records remain in iCloud.</p><form method="post" action="/icloud/disconnect/standalone-confirm"><input type="hidden" name="confirmation" value="${escapeHTML(confirmation)}"><button>Disconnect iCloud</button></form>`, 200, cookie(product, revocation, 600, "Strict", "revoke"));
+      }
       const pairing = await sessions.claimOAuthCallback(browser, url.searchParams.get("state") ?? "");
       const verified = await exchangeBrowserIdentity(product, env, browser, url.searchParams.get("code") ?? "", pairing.subject);
       const apple = await sessions.verifyBrowser(browser, verified, pairing.purpose);
@@ -165,6 +182,10 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
       await sessions.finish(browser, form.get("confirmation") ?? "");
       return redirect(`${product.origin}/icloud/connect/done`, cookie(product, "", 0));
     }
+    if (path === "/icloud/disconnect/standalone-confirm" && form) {
+      await sessions.finishBrowserRevocation(browserSecret(request, product, "revoke"), form.get("confirmation") ?? "");
+      return page(product, "<p>Disconnected. Your native journal remains in iCloud.</p>", 200, cookie(product, "", 0, "Strict", "revoke"));
+    }
     if (path === "/icloud/disconnect/confirm" && form) {
       await sessions.finishDisconnect(browser);
       return page(product, "<p>Disconnected. Your native journal remains in iCloud.</p>", 200, cookie(product, "", 0));
@@ -172,7 +193,9 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
     if (path === "/icloud/connect/done" && request.method === "GET") return page(product, "<p>iCloud connected. Return to your MCP conversation.</p>");
     return page(product, "<p>Page unavailable.</p>", 404);
   } catch (error) {
-    return page(product, `<p>${escapeHTML(publicError(error).message)}</p>`, 400, cookie(product, "", 0));
+    const standalone = path === "/icloud/disconnect/start" || path === "/icloud/disconnect/standalone-confirm" ||
+      (path === "/icloud/connect/oauth-callback" && url.searchParams.get("state")?.startsWith("revoke."));
+    return page(product, `<p>${escapeHTML(publicError(error).message)}</p>`, 400, cookie(product, "", 0, "Strict", standalone ? "revoke" : "pairing"));
   }
 }
 
@@ -187,10 +210,22 @@ function rpcError(id: unknown, code: number, message: string) {
   return Response.json({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }, { headers: secureHeaders });
 }
 
+interface WorkerOptions {
+  formatResult?: (name: string, data: object, isError: boolean) => object;
+  formatError?: (error: unknown) => { code: string; message: string };
+  initialize?: { serverInfo: { name: string; version: string }; capabilities: { tools: { listChanged?: boolean } }; instructions: string };
+  annotations?: (name: string, tool: ProductTool) => object;
+}
+
 /** Build a companion Worker for exactly one product. The gateway may forward
  * its delegated bearer, but the companion verifies authorization independently. */
-export function createPrivateICloudWorker(product: CloudKitProduct, productTools: Record<string, ProductTool>) {
-  const tools = { ...productTools, ...commonTools() };
+export function createPrivateICloudWorker(product: CloudKitProduct, productTools: Record<string, ProductTool>, options: WorkerOptions = {}) {
+  const tools = { ...commonTools(), ...productTools };
+  const formatError = options.formatError ?? publicError;
+  function result(name: string, data: object, isError = false) {
+    return toolResult(options.formatResult?.(name, data, isError) ??
+      (isError ? { ok: false, error: data } : { ok: true, item: data }), isError);
+  }
   return {
     async fetch(request: Request, env: PrivateICloudBindings): Promise<Response> {
       const url = new URL(request.url);
@@ -217,23 +252,25 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
+          ...options.initialize,
         });
         if (method === "ping") return rpc(id, {});
         if (method === "tools/list") return rpc(id, { tools: Object.entries(tools)
           .filter(([, tool]) => !tool.write || writeEnabled)
           .map(([name, tool]) => ({ name, description: tool.description, inputSchema: tool.schema,
-            annotations: { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
+            annotations: options.annotations?.(name, tool) ?? { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
         if (method !== "tools/call") return rpcError(id, -32601, "Method unavailable.");
-        const tool = params?.name && Object.hasOwn(tools, params.name) ? tools[params.name] : undefined;
+        const name = params?.name ?? "";
+        const tool = Object.hasOwn(tools, name) ? tools[name] : undefined;
         if (!tool) return rpcError(id, -32602, "Tool unavailable.");
         if (tool.write && (!writeEnabled || !grant.write)) {
-          return rpc(id, toolResult({ ok: false, error: { code: "insufficient_scope", message: "Write access requires activation and delegated consent." } }, true));
+          return rpc(id, result(name, { code: "insufficient_scope", message: "Write access requires activation and delegated consent." }, true));
         }
         try {
-          const result = await tool.call({ sessions, subject: grant.subject }, params?.arguments ?? {});
-          return rpc(id, toolResult({ ok: true, item: result }));
+          const data = await tool.call({ sessions, subject: grant.subject }, params?.arguments ?? {});
+          return rpc(id, result(name, data));
         } catch (error) {
-          return rpc(id, toolResult({ ok: false, error: publicError(error) }, true));
+          return rpc(id, result(name, formatError(error), true));
         }
       } catch (error) {
         return Response.json({ ok: false, error: publicError(error) }, { status: 400, headers: secureHeaders });

@@ -186,6 +186,47 @@ export class ICloudSessions {
     };
   }
 
+  async beginBrowserRevocation() {
+    const db = this.env.ICLOUD_DB;
+    const browser = randomTicket(), state = randomTicket();
+    await db.prepare("DELETE FROM icloud_browser_revocations WHERE product = ? AND expires_at <= ?")
+      .bind(this.product.id, Date.now()).run();
+    await db.prepare("INSERT INTO icloud_browser_revocations (product, browser_hash, oauth_state_hash, expires_at) VALUES (?, ?, ?, ?)")
+      .bind(this.product.id, await digest(browser), await digest(state), Date.now() + pairingLifetime).run();
+    return { browser, state: `revoke.${state}` };
+  }
+
+  async claimBrowserRevocation(browser: string, state: string) {
+    requireTicket(browser);
+    if (!state.startsWith("revoke.")) throw invalidPairing();
+    const nonce = state.slice("revoke.".length);
+    requireTicket(nonce);
+    const result = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_browser_revocations SET oauth_state_hash = NULL
+      WHERE product = ? AND browser_hash = ? AND oauth_state_hash = ? AND subject IS NULL AND expires_at > ?`)
+      .bind(this.product.id, await digest(browser), await digest(nonce), Date.now()).run();
+    if (result.meta.changes !== 1) throw invalidPairing();
+  }
+
+  async verifyBrowserRevocation(browser: string, verifiedSubject: string) {
+    requireTicket(browser);
+    const confirmation = randomTicket();
+    const result = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_browser_revocations SET subject = ?, confirmation_hash = ?
+      WHERE product = ? AND browser_hash = ? AND oauth_state_hash IS NULL AND subject IS NULL AND expires_at > ?`)
+      .bind(verifiedSubject, await digest(confirmation), this.product.id, await digest(browser), Date.now()).run();
+    if (result.meta.changes !== 1) throw invalidPairing();
+    return confirmation;
+  }
+
+  async finishBrowserRevocation(browser: string, confirmation: string) {
+    requireTicket(browser);
+    requireTicket(confirmation);
+    const revoked = await this.env.ICLOUD_DB.prepare(`DELETE FROM icloud_browser_revocations
+      WHERE product = ? AND browser_hash = ? AND confirmation_hash = ? AND subject IS NOT NULL AND expires_at > ? RETURNING subject`)
+      .bind(this.product.id, await digest(browser), await digest(confirmation), Date.now()).first<{ subject: string }>();
+    if (!revoked) throw invalidPairing();
+    return this.disconnect(revoked.subject);
+  }
+
   async disconnect(subject: string) {
     const db = this.env.ICLOUD_DB;
     const [removed] = await db.batch([

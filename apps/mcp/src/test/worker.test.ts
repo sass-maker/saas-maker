@@ -1179,3 +1179,21 @@ test("Calorie can qualify private iCloud under read-only activation before enabl
   assert.equal(staged.toolScopes?.disconnect_icloud, undefined);
   assert.equal(routeForActivation(route, []).kind, "adapter");
 });
+
+test("Calorie shared companion needs its explicit activation flag and preserves the delegated consent and legacy rollback", () => {
+  const route = HOSTED_ROUTES["/calorie/mcp"]!;
+  const legacy = routeForActivation(route, ["calorie-icloud-read", "calorie"]);
+  assert.equal(legacy.kind === "native" && legacy.upstreamUrl, "https://calorie.significanthobbies.com/api/icloud/mcp");
+  assert.equal(legacy.toolScopes?.request_icloud_disconnect, undefined);
+  const shared = routeForActivation(route, ["calorie-icloud-shared", "calorie-icloud-read", "calorie"]);
+  assert.equal(shared.kind === "native" && shared.upstreamUrl, "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
+  assert.equal(shared.kind === "native" && shared.upstreamTimeoutMs, 45_000);
+  assert.equal(shared.writeScope, "calorie.write");
+  for (const [name, scopes] of Object.entries(legacy.toolScopes ?? {})) assert.deepEqual(shared.toolScopes?.[name], scopes);
+  assert.deepEqual(shared.toolScopes?.request_icloud_disconnect, ["calorie.read"]);
+  const readOnly = routeForActivation(route, ["calorie-icloud-shared", "calorie-icloud-read"]);
+  assert.equal(readOnly.writeScope, undefined);
+  assert.equal(readOnly.toolScopes?.create_journal_record, undefined);
+  assert.deepEqual(readOnly.toolScopes?.request_icloud_disconnect, ["calorie.read"]);
+  assert.equal(routeForActivation(route, ["calorie-icloud-shared"]).kind, "adapter");
+});

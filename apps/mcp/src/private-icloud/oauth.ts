@@ -92,10 +92,10 @@ export async function browserAuthorizationURL(
 }
 
 export async function exchangeBrowserIdentity(
-  product: CloudKitProduct, env: OAuthBindings, browser: string, code: string, expectedSubject: string,
+  product: CloudKitProduct, env: OAuthBindings, browser: string, code: string, expectedSubject: string | null,
   key?: JWTVerifyGetKey,
 ) {
-  if (!code || code.length > 4096 || !subjectPattern.test(expectedSubject)) {
+  if (!code || code.length > 4096 || (expectedSubject !== null && !subjectPattern.test(expectedSubject))) {
     throw new CloudKitError("account_mismatch", "Start a new connection from the MCP and verify the Google account used by the MCP.");
   }
   try {
@@ -124,7 +124,7 @@ export async function exchangeBrowserIdentity(
       maxTokenAge: "10m",
       clockTolerance: 30,
     });
-    if (payload.aud !== env.AUTH0_BROWSER_CLIENT_ID || payload.sub !== expectedSubject || payload.nonce !== await derive(browser, product, "nonce")) {
+    if (payload.aud !== env.AUTH0_BROWSER_CLIENT_ID || !payload.sub || !subjectPattern.test(payload.sub) || (expectedSubject !== null && payload.sub !== expectedSubject) || payload.nonce !== await derive(browser, product, "nonce")) {
       throw new Error("Identity mismatch");
     }
     return payload.sub;

@@ -27,6 +27,20 @@ is retained if the response body cannot be decoded. Apply migration 0002 before
 shipping the companion. Existing disconnected rows retain unknown historical
 causes. The pairing page explains Apple's longer sign-in option.
 
+## Calorie shared iCloud companion migration (2026-12-20)
+
+The shared framework now supports Calorie's existing native journal contract,
+including the eleven record schemas, nutrition and fasting reads, confirmed
+record writes and account revocation. The dedicated Calorie companion database
+has the shared pairing, diagnostic and browser-revocation schema. Its existing
+Google/Apple owner pin was migrated with a NULL credential and requires fresh
+Apple authorization to that same owner.
+
+The gateway's new `calorie-icloud-shared` switch remains disabled pending
+provisioning of the companion's verified Auth0 browser client and Apple API
+identifier, production deployment, owner pairing and real private journal
+qualification. The existing Calorie product Worker remains the active route.
+
 ## Calorie iCloud MCP (2026-12-19)
 
 The Calorie Worker is live at tag 94f5d20ec4e629a7117d5d2517839742cd7f2dba with migration 0009 applied and the production CloudKit API secret binding. The gateway read stage is live at tag 0724d54d7dc3c96489a4dd91c66b00de889fec35. A real connected ChatGPT read reached the private iCloud endpoint and correctly returned reconnect_required before Apple pairing. The existing ChatGPT plugin refreshed its tool catalog. Auth0 defines both delegated scopes and its third-party user grant permits both.
