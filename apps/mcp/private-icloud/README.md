@@ -11,7 +11,7 @@ web credential and pairing metadata in a dedicated D1 database.
 1. Register its static product ID, exact container, public companion origin,
    existing MCP audience and delegated scopes in an entrypoint. Use its own
    Worker and D1 binding, Apple CloudKit API identifier, and a random session
-   encryption secret. Apply the shared migration in this directory. Never
+   encryption secret. Apply the shared migrations in this directory. Never
    copy another product's session or credential.
 2. Create an Auth0 first-party authorization-code/PKCE browser client with the
    companion's exact `/icloud/connect/oauth-callback` URL and enable the same
@@ -28,7 +28,7 @@ web credential and pairing metadata in a dedicated D1 database.
 4. Run the existing MCP CI (which builds the companion and executes the
    shared qualification tests). From clean, exact-main CI use
    `pnpm run deploy -- --private-icloud anchor --ci-run-id <run>` for Anchor.
-   Apply its dedicated D1 migration before deployment. Keep adapter writes
+   Apply its dedicated D1 migrations before deployment. Keep adapter writes
    disabled until an authenticated private read is qualified. For a reversible
    native write test, set `ICLOUD_WRITES_ENABLED=qualification` and bind the
    exact tester's OAuth subject as `ICLOUD_QUALIFICATION_SUBJECT`. Only that
@@ -39,6 +39,34 @@ web credential and pairing metadata in a dedicated D1 database.
    existing ChatGPT app. A new `anchor.icloud.write` permission (distinct from
    the legacy `anchor.write` grant) and explicit operation confirmation are
    required for Anchor mutations. Provision this scope before write activation.
+
+## Session lifetime and reconnection
+
+Apple web authentication tokens are single-use. Each successful round trip
+returns a replacement. [Apple documents](https://developer.apple.com/library/archive/documentation/DataManagement/Conceptual/CloudKitWebServicesReference/SettingUpWebServices.html)
+a default 30-minute lifetime and two weeks if the person chooses Keep me signed
+in during Apple sign-in. The option is explained before pairing. Periodic
+reauthentication can still be required. An interrupted request without a valid
+replacement is ambiguous, so reconnect through `connect_icloud` instead of
+reusing the old credential. A malformed response with a valid replacement
+header preserves the new credential, while returning the operation error.
+
+`get_icloud_connection` reports the existing pairing/lease state,
+`lastTokenUpdatedAt`, `disconnectedAt`, and `disconnectReason`. These record the
+last persisted rotation or disconnect event, and are scoped to the authorized
+subject. It does not contact Apple or verify whether the current token has
+expired. Pre-migration events have unknown history; do not infer Apple expiry
+from those records. Apply `0002_session_diagnostics.sql` before releasing this
+source. It adds nullable metadata only and preserves existing session pins.
+
+The native [CKFetchWebAuthTokenOperation](https://developer.apple.com/documentation/cloudkit/ckfetchwebauthtokenoperation)
+can request a fresh token from the logged-in app's private database. A future
+native refresh feature requires explicit device enrollment, a revocable device
+key, exact product and subject binding, and verification of each returned Apple
+owner against the pinned account before replacing the encrypted session.
+Refresh depends on native app execution and Apple's authorization; iOS cannot
+guarantee an always-available background refresh. No automatic native renewal
+is implemented by the current web companion.
 
 ## Anchor boundary
 

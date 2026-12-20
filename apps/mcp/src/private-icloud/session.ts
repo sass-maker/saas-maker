@@ -1,4 +1,4 @@
-import { appleSignInURL, CloudKitClient, CloudKitError, type CloudKitProduct } from "./cloudkit.js";
+import { appleSignInURL, CloudKitClient, CloudKitError, type CloudKitProduct, type PersistWebToken, type SessionDisconnectReason } from "./cloudkit.js";
 
 const pairingLifetime = 10 * 60 * 1000;
 const leaseLifetime = 60 * 1000;
@@ -139,14 +139,15 @@ export class ICloudSessions {
     // The owner pin and app/subject uniqueness block cross-account attachment.
     // Deleting a consumed pairing in the same batch blocks replay.
     const [saved] = await db.batch([
-      db.prepare(`INSERT INTO icloud_sessions (product, subject, apple_owner, encrypted_token)
-        SELECT product, subject, pending_owner, pending_token FROM icloud_pairings
+      db.prepare(`INSERT INTO icloud_sessions (product, subject, apple_owner, encrypted_token, token_updated_at)
+        SELECT product, subject, pending_owner, pending_token, ? FROM icloud_pairings
         WHERE product = ? AND browser_hash = ? AND confirmation_hash = ? AND purpose = 'connect' AND verified = 1 AND expires_at > ?
         AND pending_owner IS NOT NULL AND pending_token IS NOT NULL
-        ON CONFLICT DO UPDATE SET encrypted_token = excluded.encrypted_token, lease_id = NULL, lease_until = 0
+        ON CONFLICT DO UPDATE SET encrypted_token = excluded.encrypted_token, lease_id = NULL, lease_until = 0,
+          token_updated_at = excluded.token_updated_at, disconnected_at = NULL, disconnect_reason = NULL
         WHERE icloud_sessions.product = excluded.product AND icloud_sessions.subject = excluded.subject
           AND icloud_sessions.apple_owner = excluded.apple_owner AND (lease_id IS NULL OR lease_until <= ?)`)
-        .bind(this.product.id, hash, confirmed, now, now),
+        .bind(now, this.product.id, hash, confirmed, now, now),
       db.prepare("DELETE FROM icloud_pairings WHERE product = ? AND browser_hash = ? AND confirmation_hash = ?")
         .bind(this.product.id, hash, confirmed),
     ]);
@@ -166,10 +167,23 @@ export class ICloudSessions {
   }
 
   async status(subject: string) {
-    const row = await this.env.ICLOUD_DB.prepare("SELECT encrypted_token, lease_id, lease_until FROM icloud_sessions WHERE product = ? AND subject = ?")
-      .bind(this.product.id, subject).first<{ encrypted_token: string | null; lease_id: string | null; lease_until: number }>();
-    if (!row?.encrypted_token || (row.lease_id && row.lease_until <= Date.now())) return { connected: false, busy: false };
-    return { connected: true, busy: Boolean(row.lease_id) };
+    const row = await this.env.ICLOUD_DB.prepare(`SELECT encrypted_token IS NOT NULL AS has_token, lease_id, lease_until,
+      token_updated_at, disconnected_at, disconnect_reason FROM icloud_sessions WHERE product = ? AND subject = ?`)
+      .bind(this.product.id, subject).first<{
+        has_token: number; lease_id: string | null; lease_until: number;
+        token_updated_at: number | null; disconnected_at: number | null; disconnect_reason: SessionDisconnectReason | null;
+      }>();
+    const expiredLease = Boolean(row?.lease_id && row.lease_until <= Date.now());
+    const connected = Boolean(row?.has_token && !expiredLease);
+    const disconnectedAt = connected ? null : row?.disconnected_at ?? (row?.has_token && expiredLease ? row.lease_until : null);
+    return {
+      connected,
+      busy: connected && Boolean(row?.lease_id),
+      lastTokenUpdatedAt: row?.token_updated_at == null ? null : new Date(row.token_updated_at).toISOString(),
+      disconnectedAt: disconnectedAt == null ? null : new Date(disconnectedAt).toISOString(),
+      disconnectReason: connected ? null : !row ? "not_paired" :
+        !row.has_token ? row.disconnect_reason ?? "unknown" : "lease_expired",
+    };
   }
 
   async disconnect(subject: string) {
@@ -193,22 +207,25 @@ export class ICloudSessions {
       .first<{ encrypted_token: string; apple_owner: string }>();
     if (!row) {
       const state = await this.status(subject);
-      throw new CloudKitError(state.connected ? "busy" : "reconnect_required", state.connected ? "Another iCloud operation is running." : "Connect your Apple Account first.");
+      throw new CloudKitError(state.connected ? "busy" : "reconnect_required", state.connected ? "Another iCloud operation is running." : "Connect your Apple Account using connect_icloud.");
     }
     let persisted = true;
-    const persist = async (token: string | null) => {
+    const persist: PersistWebToken = async (token, reason) => {
       persisted = false;
-      const saved = await db.prepare(`UPDATE icloud_sessions SET encrypted_token = ?, lease_until = ?
+      const encrypted = token ? await encrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, token) : null;
+      const now = Date.now();
+      const saved = await db.prepare(`UPDATE icloud_sessions SET encrypted_token = ?, lease_until = ?,
+        token_updated_at = COALESCE(?, token_updated_at), disconnected_at = ?, disconnect_reason = ?
         WHERE product = ? AND subject = ? AND lease_id = ?`)
-        .bind(token ? await encrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, token) : null,
-          Date.now() + leaseLifetime, this.product.id, subject, lease).run();
+        .bind(encrypted, now + leaseLifetime, token ? now : null, token ? null : now, reason ?? null,
+          this.product.id, subject, lease).run();
       if (saved.meta.changes !== 1) throw new CloudKitError("reconnect_required", "The session changed. Connect again.");
       persisted = true;
     };
     try {
       let token: string;
       try { token = await decrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, row.encrypted_token); }
-      catch { await persist(null); throw new CloudKitError("reconnect_required", "Connect your Apple Account again."); }
+      catch { await persist(null, "credential_unreadable"); throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud."); }
       return await operation(new CloudKitClient(this.product, this.env.CLOUDKIT_API_TOKEN, token, persist), row.apple_owner);
     } finally {
       if (persisted) await db.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE product = ? AND subject = ? AND lease_id = ?")

@@ -13,6 +13,9 @@ export interface CloudKitProduct {
 }
 
 export type CloudObject = Record<string, unknown>;
+export type SessionDisconnectReason = "apple_authentication_rejected" | "replacement_token_missing" |
+  "request_interrupted" | "response_unusable" | "credential_unreadable";
+export type PersistWebToken = (token: string | null, reason?: SessionDisconnectReason) => Promise<void>;
 export type CloudOperation = "users/current" | "zones/list" | "zones/lookup" | "zones/modify" |
   "changes/zone" | "records/query" | "records/lookup" | "records/modify";
 
@@ -40,7 +43,7 @@ export function checkCloudKitError(value: CloudObject) {
   if (!value.serverErrorCode) return;
   switch (value.serverErrorCode) {
     case "AUTHENTICATION_REQUIRED":
-      throw new CloudKitError("reconnect_required", "Connect your Apple Account again.");
+      throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud.");
     case "ZONE_NOT_FOUND":
       throw new CloudKitError("zone_not_found", "The requested private iCloud zone is unavailable.");
     case "CONFLICT":
@@ -76,14 +79,20 @@ async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject
       signal: AbortSignal.timeout(8_000),
     });
     if (response.status >= 300 && response.status < 400) throw new Error("Unexpected redirect");
-    return { response, data: asObject(await response.json()) };
+    return response;
   } catch {
     throw new CloudKitError("upstream_error", "Apple did not return a usable response.");
   }
 }
 
 export async function appleSignInURL(product: CloudKitProduct, apiToken: string) {
-  const { data } = await cloudFetch(product, apiURL(product, "users/current", apiToken));
+  let data: CloudObject;
+  try {
+    const response = await cloudFetch(product, apiURL(product, "users/current", apiToken));
+    data = asObject(await response.json());
+  } catch {
+    throw new CloudKitError("apple_sign_in_unavailable", "Apple Account sign-in is unavailable.");
+  }
   if (data.serverErrorCode !== "AUTHENTICATION_REQUIRED" || typeof data.redirectURL !== "string") {
     throw new CloudKitError("apple_sign_in_unavailable", "Apple Account sign-in is unavailable.");
   }
@@ -94,41 +103,81 @@ export async function appleSignInURL(product: CloudKitProduct, apiToken: string)
   return url.href;
 }
 
+function replacementToken(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 && value.length <= 8192 ? value : undefined;
+}
+
 export class CloudKitClient {
+  private requestInFlight = false;
+
   constructor(
     private readonly product: CloudKitProduct,
     private readonly apiToken: string,
-    private token: string,
-    private readonly persist: (next: string | null) => Promise<void>,
+    private token: string | null,
+    private readonly persist: PersistWebToken,
   ) {}
 
+  private async saveToken(...change: [token: string] | [token: null, reason: SessionDisconnectReason]) {
+    // A failed persistence must never leave an earlier, possibly consumed
+    // credential available to another request in the same operation.
+    this.token = null;
+    await this.persist(change[0], change[1]);
+    this.token = change[0];
+  }
+
   async request(path: CloudOperation, body?: CloudObject) {
-    let result: Awaited<ReturnType<typeof cloudFetch>>;
+    if (this.requestInFlight) throw new CloudKitError("busy", "Another iCloud request is running.");
+    if (!this.token) throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud.");
+    const token = this.token;
+    this.token = null;
+    this.requestInFlight = true;
     try {
-      result = await cloudFetch(this.product, apiURL(this.product, path, this.apiToken, this.token), body);
-    } catch (error) {
-      // Apple web tokens are single-use. An interrupted request may have consumed it.
-      await this.persist(null);
-      throw error;
-    }
-    const { response, data } = result;
-    if (data.serverErrorCode === "AUTHENTICATION_REQUIRED") {
-      await this.persist(null);
+      let response: Response;
+      try {
+        response = await cloudFetch(this.product, apiURL(this.product, path, this.apiToken, token), body);
+      } catch (error) {
+        // Apple web tokens are single-use. An interrupted request may have consumed it.
+        await this.saveToken(null, "request_interrupted");
+        throw error;
+      }
+      if (response.status === 401 || response.status === 421) {
+        void response.body?.cancel().catch(() => {});
+        await this.saveToken(null, "apple_authentication_rejected");
+        throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud.");
+      }
+      const headerToken = replacementToken(response.headers.get("X-Apple-CloudKit-Web-Auth-Token"));
+      let data: CloudObject;
+      try {
+        data = asObject(await response.json());
+      } catch {
+        // The response body may fail after Apple rotated the credential. A valid
+        // replacement header remains usable; never retry the previous token.
+        if (headerToken) {
+          await this.saveToken(headerToken);
+        } else {
+          await this.saveToken(null, "response_unusable");
+        }
+        throw new CloudKitError("upstream_error", "Apple did not return a usable response.");
+      }
+      if (data.serverErrorCode === "AUTHENTICATION_REQUIRED" || data.serverErrorCode === "AUTHENTICATION_FAILED") {
+        await this.saveToken(null, "apple_authentication_rejected");
+        throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud.");
+      }
+      const next = headerToken ?? replacementToken(data.ckWebAuthToken);
+      if (!next) {
+        await this.saveToken(null, "replacement_token_missing");
+        throw new CloudKitError("reconnect_required", "Apple did not return a replacement token. Connect again using connect_icloud.");
+      }
+      // Persist rotation before returning any response, including application errors.
+      await this.saveToken(next);
       checkCloudKitError(data);
+      if (!response.ok) throw new CloudKitError("upstream_error", "Apple could not complete the request.");
+      // Never expose a credential through a product adapter or MCP result.
+      const { ckWebAuthToken: _token, ...safeData } = data;
+      return safeData;
+    } finally {
+      this.requestInFlight = false;
     }
-    const next = response.headers.get("X-Apple-CloudKit-Web-Auth-Token") ?? data.ckWebAuthToken;
-    if (typeof next !== "string" || !next || next.length > 8192) {
-      await this.persist(null);
-      throw new CloudKitError("reconnect_required", "The Apple session expired. Connect again.");
-    }
-    // Persist rotation before returning any response, including application errors.
-    await this.persist(next);
-    this.token = next;
-    checkCloudKitError(data);
-    if (!response.ok) throw new CloudKitError("upstream_error", "Apple could not complete the request.");
-    // Never expose a credential through a product adapter or MCP result.
-    const { ckWebAuthToken: _token, ...safeData } = data;
-    return safeData;
   }
 
   async currentAccount() {
