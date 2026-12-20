@@ -11,7 +11,8 @@
   "preview_urls": false,
   "vars": {
     "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
-    "ICLOUD_WRITES_ENABLED": "qualification"
+    "ICLOUD_WRITES_ENABLED": "qualification",
+    "ICLOUD_DEVICE_RENEWAL_ENABLED": "qualification"
   },
   "d1_databases": [
     {
@@ -26,7 +27,8 @@
       "AUTH0_BROWSER_CLIENT_ID",
       "CLOUDKIT_API_TOKEN",
       "ICLOUD_SESSION_SECRET",
-      "ICLOUD_QUALIFICATION_SUBJECT"
+      "ICLOUD_QUALIFICATION_SUBJECT",
+      "ICLOUD_NATIVE_API_TOKEN"
     ]
   },
   "observability": {
