@@ -29,7 +29,8 @@ web credential, pairing metadata and authorized device public keys in a dedicate
    shared qualification tests). From clean, exact-main CI use
    `pnpm run deploy -- --private-icloud <product> --ci-run-id <run>` with
    `anchor` or `calorie`.
-   Apply its dedicated D1 migrations before deployment. Keep adapter writes
+   Apply its dedicated D1 migrations before deployment. The companion release
+   command checks for pending or unverifiable migrations before upload. Keep adapter writes
    disabled until an authenticated private read is qualified. For a reversible
    native write test, set `ICLOUD_WRITES_ENABLED=qualification` and bind the
    exact tester's OAuth subject as `ICLOUD_QUALIFICATION_SUBJECT`. Only that
@@ -75,7 +76,8 @@ all enrolled devices and pending enrollments along with the pinned session.
 ### Provision and qualify a product
 
 - Apply `0004_native_devices.sql` before deploying any companion built from
-  this source. The additive migration defaults every existing credential to
+  this source, including browser-only deployments. The companion deploy guard
+  checks the tracked migration history before uploading. The additive migration defaults every existing credential to
   its browser API identifier and preserves the existing encrypted bytes.
 - Create a separate CloudKit Production API identifier for the same product
   container, allowing its exact companion origin. Bind it as
@@ -96,7 +98,10 @@ all enrolled devices and pending enrollments along with the pinned session.
   execution on real devices before reporting it as verified.
 - Set the mode to `1` after qualification. Mode `0` disables new enrollments
   and renewals while allowing device revocation. Existing browser pairing
-  remains available. A changed native API identifier requires re-enrollment.
+  remains available. A changed native API identifier requires re-enrollment. Retain the binding
+  while existing device-sourced sessions are in use. If the binding becomes
+  unavailable, those sessions report the reason and can be connected again
+  through the existing browser flow.
 
 ### Native protocol
 
@@ -106,9 +111,9 @@ the request body and keep request/response logging disabled.
 
 | Path | Request | Success response |
 | --- | --- | --- |
-| `/enroll/start` | `ticket, publicKey, name` | `deviceId, challenge, expiresAt, apiToken` |
+| `/enroll/start` | `ticket, publicKey, name` | `deviceId, challenge, expiresAt, serverNow, apiToken` |
 | `/enroll/finish` | `ticket, deviceId, challenge, webToken, signature` | `deviceId, renewedAt` |
-| `/challenge` | `deviceId, purpose` | `challenge, expiresAt` |
+| `/challenge` | `deviceId, purpose` | `challenge, expiresAt, serverNow` |
 | `/renew` | `deviceId, challenge, webToken, signature` | `renewedAt` |
 | `/revoke` | `deviceId, challenge, signature` | `revoked` |
 
@@ -126,7 +131,8 @@ fleet-icloud-device-v1
 <SHA-256 of UTF-8 token (empty UTF-8 string for revoke), lowercase hex>
 ```
 
-Dates are UTC ISO 8601. The MCP ticket expires in ten minutes, and repeating
+Dates are UTC ISO 8601. The response's serverNow and expiresAt express TTL independently
+of the device's wall clock. The MCP ticket expires in ten minutes, and repeating
 enrollment start with its same key and name returns the existing challenge.
 Renewal and revocation challenges expire in five minutes and are signed by
 the server without a database write. The one-time renewal proof is consumed

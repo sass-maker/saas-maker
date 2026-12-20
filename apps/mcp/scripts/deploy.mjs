@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -200,6 +200,30 @@ function activatedConfig(config, active, foodSource) {
   };
 }
 
+function verifyCompanionMigrations(configPath) {
+  let expected;
+  let rows;
+  try {
+    const config = JSON.parse(readFileSync(join(root, configPath), 'utf8'));
+    const bindings = config.d1_databases?.filter(binding => binding.binding === 'ICLOUD_DB') ?? [];
+    if (bindings.length !== 1 || typeof bindings[0].migrations_dir !== 'string') throw new Error('missing migration binding');
+    expected = readdirSync(resolve(root, dirname(configPath), bindings[0].migrations_dir), { withFileTypes: true })
+      .filter(entry => entry.isFile() && entry.name.endsWith('.sql')).map(entry => entry.name).sort();
+    if (expected.length === 0) throw new Error('missing migration files');
+    const result = JSON.parse(run('pnpm', ['exec', 'wrangler', 'd1', 'execute', 'ICLOUD_DB', '--remote', '--json',
+      '--config', configPath, '--command', 'SELECT name FROM d1_migrations ORDER BY name']));
+    if (!Array.isArray(result) || result.length !== 1 || result[0].success !== true || !Array.isArray(result[0].results) ||
+        !result[0].results.every(row => typeof row.name === 'string')) throw new Error('invalid migration report');
+    rows = result[0].results.map(row => row.name);
+    if (new Set(rows).size !== rows.length) throw new Error('duplicate migration report');
+  } catch {
+    fail('could not verify the companion D1 migration history');
+  }
+  const applied = new Set(rows);
+  const pending = expected.filter(name => !applied.has(name));
+  if (pending.length > 0) fail(`apply pending companion D1 migrations before deployment: ${pending.join(', ')}`);
+}
+
 const inputs = process.argv.slice(2);
 if (inputs[0] === '--') inputs.shift();
 let runId;
@@ -228,9 +252,11 @@ const sha = run('git', ['rev-parse', 'HEAD']);
 if (runId) verifyExactRun(releaseRepository, sha, runId);
 else verifyCi(releaseRepository, sha);
 if (privateICloud) {
+  const configPath = `private-icloud/wrangler.${privateICloud}.jsonc`;
+  verifyCompanionMigrations(configPath);
   verifyGitState(runId);
   if (run('git', ['rev-parse', 'HEAD']) !== sha) fail('source changed after exact main CI was verified');
-  const result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', `private-icloud/wrangler.${privateICloud}.jsonc`],
+  const result = spawnSync('pnpm', ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', configPath],
     { cwd: root, env: process.env, stdio: 'inherit' });
   if (result.error) fail(result.error.message);
   if (result.status !== 0) fail('private iCloud Worker upload failed');

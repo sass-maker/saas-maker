@@ -4,7 +4,9 @@
 
 The shared companion has a dormant native-device enrollment and renewal
 protocol for the existing pinned Apple owner. It requires the additive
-`0004_native_devices.sql` migration before its next release, a separate
+`0004_native_devices.sql` migration before its next release, including browser-only
+deployments. The companion deploy guard enforces that prerequisite. Native
+renewal also requires a separate
 product-specific native CloudKit API identifier, explicitly authorized device
 signing identity, and matching native-client integration. Browser credentials
 retain their original encrypted format and API identifier. The native renewal

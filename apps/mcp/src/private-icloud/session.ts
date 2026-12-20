@@ -70,6 +70,12 @@ export class ICloudSessions {
     }
   }
 
+  private apiToken(source: CredentialSource) {
+    if (source === "browser") return this.env.CLOUDKIT_API_TOKEN;
+    const nativeToken = this.env.ICLOUD_NATIVE_API_TOKEN;
+    return nativeToken && nativeToken !== this.env.CLOUDKIT_API_TOKEN ? nativeToken : undefined;
+  }
+
   async begin(subject: string, purpose: "connect" | "disconnect" = "connect") {
     const db = this.env.ICLOUD_DB;
     const ticket = randomTicket();
@@ -172,19 +178,27 @@ export class ICloudSessions {
       WHERE product = ? AND browser_hash = ? AND purpose = 'disconnect' AND verified = 1 AND expires_at > ? RETURNING subject`)
       .bind(this.product.id, await digest(browser), Date.now()).first<{ subject: string }>();
     if (!pairing) throw invalidPairing();
-    return this.disconnect(pairing.subject);
+    try {
+      return await this.disconnect(pairing.subject);
+    } catch (error) {
+      if (error instanceof CloudKitError && error.code === "busy") {
+        throw new CloudKitError("busy", "Wait for the current operation to finish and request a new disconnect link from the MCP.");
+      }
+      throw error;
+    }
   }
 
   async status(subject: string) {
     const row = await this.env.ICLOUD_DB.prepare(`SELECT encrypted_token IS NOT NULL AS has_token, lease_id, lease_until,
-      token_updated_at, disconnected_at, disconnect_reason FROM icloud_sessions WHERE product = ? AND subject = ?`)
+      token_updated_at, disconnected_at, disconnect_reason, credential_source FROM icloud_sessions WHERE product = ? AND subject = ?`)
       .bind(this.product.id, subject).first<{
         has_token: number; lease_id: string | null; lease_until: number;
-        token_updated_at: number | null; disconnected_at: number | null; disconnect_reason: SessionDisconnectReason | null;
+        token_updated_at: number | null; disconnected_at: number | null; disconnect_reason: SessionDisconnectReason | null; credential_source: CredentialSource;
       }>();
     const now = Date.now();
     const expiredLease = Boolean(row?.lease_id && row.lease_until <= now);
-    const connected = Boolean(row?.has_token && !expiredLease);
+    const missingNativeIdentifier = Boolean(row?.has_token && row.credential_source === "device" && !this.apiToken("device"));
+    const connected = Boolean(row?.has_token && !expiredLease && !missingNativeIdentifier);
     const disconnectedAt = connected ? null : row?.disconnected_at ?? (row?.has_token && expiredLease ? row.lease_until : null);
     return {
       connected,
@@ -192,7 +206,7 @@ export class ICloudSessions {
       lastTokenUpdatedAt: row?.token_updated_at == null ? null : new Date(row.token_updated_at).toISOString(),
       disconnectedAt: disconnectedAt == null ? null : new Date(disconnectedAt).toISOString(),
       disconnectReason: connected ? null : !row ? "not_paired" :
-        !row.has_token ? row.disconnect_reason ?? "unknown" : "lease_expired",
+        !row.has_token ? row.disconnect_reason ?? "unknown" : expiredLease ? "lease_expired" : "native_api_identifier_unavailable",
     };
   }
 
@@ -321,13 +335,13 @@ export class ICloudSessions {
       persisted = true;
     };
     try {
+      const apiToken = this.apiToken(row.credential_source);
+      if (!apiToken) {
+        throw new CloudKitError("reconnect_required", "The native iCloud API identifier is unavailable. Connect your Apple Account again using connect_icloud.");
+      }
       let token: string;
       try { token = await decrypt(this.env.ICLOUD_SESSION_SECRET, this.product, subject, row.encrypted_token, row.credential_source); }
       catch { await persist(null, "credential_unreadable"); throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud."); }
-      const apiToken = row.credential_source === "device" ? this.env.ICLOUD_NATIVE_API_TOKEN : this.env.CLOUDKIT_API_TOKEN;
-      if (!apiToken || (row.credential_source === "device" && apiToken === this.env.CLOUDKIT_API_TOKEN)) {
-        throw new CloudKitError("unavailable", "The native iCloud API identifier is unavailable.");
-      }
       return await operation(new CloudKitClient(this.product, apiToken, token, persist), row.apple_owner);
     } finally {
       if (persisted) await db.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE product = ? AND subject = ? AND lease_id = ?")

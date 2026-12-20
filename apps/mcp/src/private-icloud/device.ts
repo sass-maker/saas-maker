@@ -120,8 +120,12 @@ export class NativeICloudDevices {
     const ticket = randomTicket();
     const now = Date.now();
     const expiresAt = now + enrollmentLifetime;
-    await db.prepare("DELETE FROM icloud_device_enrollments WHERE product = ? AND expires_at <= ?")
-      .bind(this.product.id, now).run();
+    // An accepted finish may run beyond the ticket's expiry while its lease
+    // is live. Never purge or supersede that enrollment while verifying Apple.
+    await db.prepare(`DELETE FROM icloud_device_enrollments WHERE product = ? AND expires_at <= ?
+      AND NOT EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product = icloud_device_enrollments.product
+        AND s.subject = icloud_device_enrollments.subject AND s.lease_id = icloud_device_enrollments.claimed_lease AND s.lease_until > ?)`)
+      .bind(this.product.id, now, now).run();
     const count = await db.prepare("SELECT COUNT(*) AS count FROM icloud_devices WHERE product = ? AND subject = ?")
       .bind(this.product.id, subject).first<{ count: number }>();
     if ((count?.count ?? 0) >= maxDevices) throw new CloudKitError("device_limit", "Revoke an old device before enrolling another.");
@@ -129,9 +133,16 @@ export class NativeICloudDevices {
       (product, subject, apple_owner, ticket_hash, expires_at)
       SELECT product, subject, apple_owner, ?, ? FROM icloud_sessions WHERE product = ? AND subject = ?
       ON CONFLICT(product, subject) DO UPDATE SET apple_owner = excluded.apple_owner, ticket_hash = excluded.ticket_hash,
-        expires_at = excluded.expires_at, device_id = NULL, public_key = NULL, name = NULL, challenge = NULL, claimed_lease = NULL`)
-      .bind(await digest(ticket), expiresAt, this.product.id, subject).run();
-    if (eligible.meta.changes !== 1) throw new CloudKitError("reconnect_required", "Pair the Apple Account before enrolling a native device.");
+        expires_at = excluded.expires_at, device_id = NULL, public_key = NULL, name = NULL, challenge = NULL, claimed_lease = NULL
+      WHERE NOT EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product = icloud_device_enrollments.product
+        AND s.subject = icloud_device_enrollments.subject AND s.lease_id = icloud_device_enrollments.claimed_lease AND s.lease_until > ?)`)
+      .bind(await digest(ticket), expiresAt, this.product.id, subject, now).run();
+    if (eligible.meta.changes !== 1) {
+      if (await db.prepare("SELECT 1 FROM icloud_sessions WHERE product = ? AND subject = ?").bind(this.product.id, subject).first()) {
+        throw busy();
+      }
+      throw new CloudKitError("reconnect_required", "Pair the Apple Account before enrolling a native device.");
+    }
     return { ticket, expiresAt: new Date(expiresAt).toISOString() };
   }
 
@@ -171,7 +182,10 @@ export class NativeICloudDevices {
     const row = await this.enrollment(ticketHash, Date.now());
     if (!row?.device_id || !row.challenge || row.public_key !== input.publicKey || row.name !== input.name) throw invalidEnrollment();
     this.requireEnabled(row.subject);
-    return { deviceId: row.device_id, challenge: row.challenge, expiresAt: new Date(row.expires_at).toISOString(), apiToken };
+    const serverNow = Date.now();
+    if (row.expires_at <= serverNow) throw invalidEnrollment();
+    return { deviceId: row.device_id, challenge: row.challenge, expiresAt: new Date(row.expires_at).toISOString(),
+      serverNow: new Date(serverNow).toISOString(), apiToken };
   }
 
   private async release(subject: string, lease: string) {
@@ -274,11 +288,13 @@ export class NativeICloudDevices {
   async challenge(input: z.infer<typeof challengeInput>) {
     const device = await this.device(input.deviceId, true);
     if (input.purpose === "renew") this.requireEnabled(device.subject);
-    const expiresAt = Date.now() + challengeLifetime;
+    const serverNow = Date.now();
+    const expiresAt = serverNow + challengeLifetime;
     const nonce = randomTicket();
     const mac = await crypto.subtle.sign("HMAC", await this.challengeKey(),
       this.challengeData(input.deviceId, input.purpose, expiresAt, nonce));
-    return { challenge: `v1.${expiresAt}.${nonce}.${hex(new Uint8Array(mac))}`, expiresAt: new Date(expiresAt).toISOString() };
+    return { challenge: `v1.${expiresAt}.${nonce}.${hex(new Uint8Array(mac))}`, expiresAt: new Date(expiresAt).toISOString(),
+      serverNow: new Date(serverNow).toISOString() };
   }
 
   private async verifyChallenge(deviceId: string, purpose: "renew" | "revoke", value: string) {

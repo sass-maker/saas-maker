@@ -201,7 +201,11 @@ test("enrollment proves P-256 key and exact product/Apple owner, keeps a single 
   await pair();
   const pending = await enrollment();
   const retry = await devices.start({ ticket: pending.ticket, publicKey: pending.device.publicKey, name: "Test device" });
-  assert.deepEqual(retry, pending.start);
+  assert.equal(retry.deviceId, pending.start.deviceId);
+  assert.equal(retry.challenge, pending.start.challenge);
+  assert.equal(retry.expiresAt, pending.start.expiresAt);
+  const remaining = Date.parse(retry.expiresAt) - Date.parse(retry.serverNow);
+  assert.ok(remaining > 0 && remaining <= 600_000);
   assert.equal(retry.apiToken, nativeAPI);
   assert.notEqual(retry.apiToken, browserAPI);
   assert.equal(count(sql, "icloud_devices"), 0);
@@ -439,6 +443,101 @@ test("verified independent browser disconnect cascades devices and enrollment wh
   await assert.rejects(devices.challenge({ deviceId: first.start.deviceId, purpose: "renew" }), { code: "invalid_device" });
   assert.ok(await devices.challenge({ deviceId: other.start.deviceId, purpose: "renew" }));
   assert.equal((await sessions.status(otherSubject)).connected, true);
+});
+
+test("worker challenge, renew, revoke and MCP device management enforce native activation and proof", async t => {
+  const { env, sql, worker, devices, pair, enroll, grant, rpc, post, mint, requests } = await setup(t);
+  const { ICLOUD_NATIVE_API_TOKEN: _token, ICLOUD_DEVICE_RENEWAL_ENABLED: _mode, ...dormant } = env;
+  const disabled = await worker.fetch(new Request(product.origin + "/icloud/device/challenge", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ deviceId: "0".repeat(64), purpose: "renew" }),
+  }), dormant);
+  assert.equal(disabled.status, 404);
+  await pair();
+  const first = await enroll();
+  const second = await enroll(subject, owner, "Second");
+  const read = await grant("calorie.read"), write = await grant("calorie.read calorie.write");
+  const listed = (await rpc(read, "tools/call", "list_icloud_devices", {})).result.structuredContent?.item as { items: Array<{ deviceId: string }> };
+  assert.deepEqual(new Set(listed.items.map(item => item.deviceId)), new Set([first.start.deviceId, second.start.deviceId]));
+  const denied = await rpc(read, "tools/call", "revoke_icloud_device", { deviceId: first.start.deviceId, confirm: true });
+  assert.equal(denied.result.structuredContent?.error?.code, "insufficient_scope");
+  assert.deepEqual((await rpc(write, "tools/call", "revoke_icloud_device", { deviceId: first.start.deviceId, confirm: true })).result.structuredContent?.item, { revoked: true });
+  const revoked = await post<{ error: { code: string } }>("challenge", { deviceId: first.start.deviceId, purpose: "renew" });
+  assert.equal(revoked.status, 403);
+  assert.equal(revoked.data.error.code, "invalid_device");
+  const opened = await post<{ challenge: string; expiresAt: string; serverNow: string }>("challenge", { deviceId: second.start.deviceId, purpose: "renew" });
+  assert.equal(opened.status, 200);
+  assert.equal(Date.parse(opened.data.expiresAt) - Date.parse(opened.data.serverNow), 300_000);
+  const token = mint(owner);
+  const input = { deviceId: second.start.deviceId, challenge: opened.data.challenge, webToken: token,
+    signature: await second.device.sign("renew", second.start.deviceId, opened.data.challenge, token) };
+  const before = requests.length;
+  sql.prepare("UPDATE icloud_sessions SET lease_id = 'busy', lease_until = ? WHERE subject = ?").run(Date.now() + 60_000, subject);
+  const busyResult = await post<{ error: { code: string } }>("renew", input);
+  assert.equal(busyResult.status, 409);
+  assert.equal(busyResult.data.error.code, "busy");
+  assert.equal(requests.length, before);
+  sql.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE subject = ?").run(subject);
+  const renewed = await post<{ renewedAt: string }>("renew", input);
+  assert.equal(renewed.status, 200);
+  assert.equal(renewed.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(Object.keys(renewed.data), ["renewedAt"]);
+  assert.equal((await post("renew", input)).status, 403);
+  const revokeChallenge = (await post<{ challenge: string }>("challenge", { deviceId: second.start.deviceId, purpose: "revoke" })).data.challenge;
+  const signed = { deviceId: second.start.deviceId, challenge: revokeChallenge,
+    signature: await second.device.sign("revoke", second.start.deviceId, revokeChallenge) };
+  assert.deepEqual((await post("revoke", signed)).data, { revoked: true });
+  assert.equal((await post("revoke", signed)).status, 403);
+  assert.equal((await devices.list(subject)).items.length, 0);
+});
+
+test("missing native API identifier prompts browser reconnect and never sends a device credential using the browser identifier", async t => {
+  const { env, sessions, pair, enroll, current, requests } = await setup(t);
+  await pair();
+  await enroll();
+  const encrypted = current()?.encrypted_token;
+  const before = requests.length;
+  env.ICLOUD_NATIVE_API_TOKEN = "";
+  const status = await sessions.status(subject);
+  assert.equal(status.connected, false);
+  assert.equal(status.disconnectReason, "native_api_identifier_unavailable");
+  await assert.rejects(sessions.withSession(subject, client => client.currentAccount()),
+    { code: "reconnect_required", message: /connect_icloud/u });
+  assert.equal(requests.length, before);
+  assert.equal(current()?.encrypted_token, encrypted);
+  await pair();
+  assert.equal((await sessions.withSession(subject, client => client.currentAccount())).owner, owner);
+  assert.equal(requests.at(-1)?.api, browserAPI);
+});
+
+test("a claimed enrollment cannot be superseded or purged by another enrollment during its live lease", async t => {
+  const { sql, devices, pair, enrollment, hold } = await setup(t);
+  await pair();
+  await pair(otherSubject, otherOwner);
+  const pending = await enrollment();
+  const paused = hold(pending.finish.webToken);
+  const running = devices.finish(pending.finish);
+  await paused.entered;
+  await assert.rejects(devices.begin(subject), { code: "busy" });
+  sql.prepare("UPDATE icloud_device_enrollments SET expires_at = ? WHERE subject = ?").run(Date.now() - 1, subject);
+  await devices.begin(otherSubject);
+  assert.equal(count(sql, "icloud_device_enrollments"), 2);
+  await assert.rejects(devices.challenge({ deviceId: pending.start.deviceId, purpose: "renew" }), { code: "busy" });
+  paused.resume();
+  assert.equal((await running).deviceId, pending.start.deviceId);
+  assert.equal(count(sql, "icloud_devices"), 1);
+  assert.equal(count(sql, "icloud_device_enrollments"), 1);
+});
+
+test("ticketed browser disconnect that encounters a native lease asks for a fresh verified link", async t => {
+  const { sql, sessions, pair } = await setup(t);
+  await pair();
+  const link = await sessions.begin(subject, "disconnect");
+  const opened = await sessions.open(new URL(link.url).searchParams.get("ticket")!, "disconnect");
+  await sessions.claimOAuthCallback(opened.browser, opened.state);
+  await sessions.verifyBrowser(opened.browser, subject, "disconnect");
+  sql.prepare("UPDATE icloud_sessions SET lease_id = 'busy', lease_until = ? WHERE subject = ?").run(Date.now() + 60_000, subject);
+  await assert.rejects(sessions.finishDisconnect(opened.browser), { code: "busy", message: /request a new disconnect link/u });
+  assert.equal((await sessions.status(subject)).connected, true);
 });
 
 test("gateway renewal scopes are independently activated on the companion route", () => {

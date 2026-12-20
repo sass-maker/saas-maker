@@ -23,7 +23,7 @@ const versionWith = (bindings, compatibility_flags = baseFlags) => ({
   id: versionId, resources: { bindings, script_runtime: { compatibility_flags } },
 });
 const stub = `#!${process.execPath}
-const { appendFileSync, mkdirSync, readFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, readFileSync, readdirSync } = require('node:fs');
 const { basename, dirname, join } = require('node:path');
 const tool = basename(process.argv[1]);
 const args = process.argv.slice(2);
@@ -81,6 +81,19 @@ if (tool === 'git') {
       process.exit(1);
     }
     process.stdout.write(scenario === 'malformed-json' ? 'PRIVATE_METADATA_CANARY' : JSON.stringify(data.version));
+  } else if (args.slice(0, 5).join(' ') === 'exec wrangler d1 execute ICLOUD_DB') {
+    if (scenario === 'migration-unavailable') {
+      process.stderr.write('PRIVATE_MIGRATION_DIAGNOSTIC_CANARY');
+      process.exit(1);
+    }
+    if (scenario === 'migration-malformed') {
+      process.stdout.write('PRIVATE_MIGRATION_DIAGNOSTIC_CANARY');
+      process.exit(0);
+    }
+    const migrationDirectory = join(dirname(args[args.indexOf('--config') + 1]), config.d1_databases.find(db => db.binding === 'ICLOUD_DB').migrations_dir);
+    const names = readdirSync(migrationDirectory).filter(name => name.endsWith('.sql')).sort();
+    if (scenario === 'migration-pending') names.pop();
+    process.stdout.write(JSON.stringify([{ success:true, results:names.map(name => ({ name })) }]));
   } else if (command === 'run verify:food-source candidate') {
     process.exit(scenario === 'unready-techdata' ? 1 : 0);
   } else if (args.slice(0,3).join(' ') === 'exec wrangler deploy') {
@@ -177,6 +190,7 @@ test('deploy can release the Anchor private iCloud Worker without changing the g
   assert.equal(result.status, 0, result.stderr);
   const commands = result.calls.filter(call => call.tool === 'pnpm');
   assert.deepEqual(commands.map(call => call.args), [
+    ['exec', 'wrangler', 'd1', 'execute', 'ICLOUD_DB', '--remote', '--json', '--config', 'private-icloud/wrangler.anchor.jsonc', '--command', 'SELECT name FROM d1_migrations ORDER BY name'],
     ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.anchor.jsonc'],
   ]);
   assert.equal(commands[0].config.name, 'anchor-icloud-mcp');
@@ -188,11 +202,26 @@ test('deploy can release the Calorie private iCloud Worker without changing the 
   assert.equal(result.status, 0, result.stderr);
   const commands = result.calls.filter(call => call.tool === 'pnpm');
   assert.deepEqual(commands.map(call => call.args), [
+    ['exec', 'wrangler', 'd1', 'execute', 'ICLOUD_DB', '--remote', '--json', '--config', 'private-icloud/wrangler.calorie.jsonc', '--command', 'SELECT name FROM d1_migrations ORDER BY name'],
     ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.calorie.jsonc'],
   ]);
   assert.equal(commands[0].config.name, 'calorie-icloud-mcp');
   assert.equal(commands[0].config.observability.enabled, false);
 });
+
+for (const [scenario, message] of [
+  ['migration-pending', /apply pending companion D1 migrations before deployment/u],
+  ['migration-unavailable', /could not verify the companion D1 migration history/u],
+  ['migration-malformed', /could not verify the companion D1 migration history/u],
+]) {
+  test(`companion deploy blocks ${scenario} before uploading source`, async t => {
+    const result = await attempt(t, scenario, ['--', ...exactRunArgs, '--private-icloud', 'calorie']);
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, message);
+    assert.ok(!result.stderr.includes('PRIVATE_MIGRATION_DIAGNOSTIC_CANARY'));
+    assert.equal(result.calls.filter(call => call.tool === 'pnpm' && call.args.slice(0, 3).join(' ') === 'exec wrangler deploy').length, 0);
+  });
+}
 
 test('rejects a simultaneous companion and gateway configuration change', async t => {
   const result = await attempt(t, 'success', ['--private-icloud', 'anchor', '--food-source', 'food']);
