@@ -212,6 +212,29 @@ test("verified native attempts retain only bounded Apple diagnostics without rep
   assert.equal(JSON.stringify(diagnostic()).includes("private-value"), false);
 });
 
+test("diagnostic persistence failure cannot strand a native attempt lease or discard its previous credential", async t => {
+  const { sql, pair, enrollment, enroll, renewal, devices, current } = await setup(t);
+  const failDiagnostic = () => sql.exec(`CREATE TRIGGER fail_diagnostic BEFORE UPDATE OF native_attempt_result
+    ON icloud_sessions BEGIN SELECT RAISE(ABORT, 'synthetic diagnostic write failure'); END;`);
+  await pair();
+  const original = current()?.encrypted_token;
+  const pending = await enrollment(subject, otherOwner);
+  failDiagnostic();
+  await assert.rejects(devices.finish(pending.finish), { code: "account_mismatch" });
+  assert.equal(current()?.encrypted_token, original);
+  assert.equal(current()?.lease_id, null);
+  assert.equal(count(sql, "icloud_device_enrollments"), 0);
+  sql.exec("DROP TRIGGER fail_diagnostic");
+  const { device, start } = await enroll();
+  const enrolled = current()?.encrypted_token;
+  failDiagnostic();
+  const fresh = await renewal(device, start.deviceId, otherOwner);
+  await assert.rejects(devices.renew(fresh), { code: "account_mismatch" });
+  assert.equal(current()?.encrypted_token, enrolled);
+  assert.equal(current()?.lease_id, null);
+  await assert.rejects(devices.renew(fresh), { code: "invalid_device" });
+});
+
 test("native enrollment is separately gated, needs existing pinned OAuth subject, write grant and explicit confirmation", async t => {
   const { env, grant, rpc, pair, post, devices } = await setup(t);
   const read = await grant("calorie.read"), write = await grant("calorie.read calorie.write");

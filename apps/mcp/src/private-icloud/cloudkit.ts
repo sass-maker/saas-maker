@@ -145,6 +145,12 @@ export class CloudKitClient {
     this.token = change[0];
   }
 
+  private recordDiagnostic(diagnostic: AppleRequestDiagnostic) {
+    // An optional diagnostic observer must never interrupt token rotation or
+    // disconnection, including if a future consumer fails unexpectedly.
+    try { this.observe?.(diagnostic); } catch { /* diagnostics are best effort */ }
+  }
+
   async request(path: CloudOperation, body?: CloudObject) {
     if (this.requestInFlight) throw new CloudKitError("busy", "Another iCloud request is running.");
     if (!this.token) throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud.");
@@ -156,12 +162,12 @@ export class CloudKitClient {
       try {
         response = await cloudFetch(this.product, apiURL(this.product, path, this.apiToken, token), body);
       } catch (error) {
-        this.observe?.({ status: null, error: null, response: "transport_failed" });
+        this.recordDiagnostic({ status: null, error: null, response: "transport_failed" });
         // Apple web tokens are single-use. An interrupted request may have consumed it.
         await this.saveToken(null, "request_interrupted");
         throw error;
       }
-      this.observe?.({ status: response.status, error: null, response: "http_response" });
+      this.recordDiagnostic({ status: response.status, error: null, response: "http_response" });
       if (response.status === 401 || response.status === 421) {
         void response.body?.cancel().catch(() => {});
         await this.saveToken(null, "apple_authentication_rejected");
@@ -172,7 +178,7 @@ export class CloudKitClient {
       try {
         data = asObject(await response.json());
       } catch {
-        this.observe?.({ status: response.status, error: null, response: "invalid_json" });
+        this.recordDiagnostic({ status: response.status, error: null, response: "invalid_json" });
         // The response body may fail after Apple rotated the credential. A valid
         // replacement header remains usable; never retry the previous token.
         if (headerToken) {
@@ -183,20 +189,20 @@ export class CloudKitClient {
         throw new CloudKitError("upstream_error", "Apple did not return a usable response.");
       }
       const error = this.observe ? diagnosticError(data) : null;
-      this.observe?.({ status: response.status, error, response: "decoded" });
+      this.recordDiagnostic({ status: response.status, error, response: "decoded" });
       if (data.serverErrorCode === "AUTHENTICATION_REQUIRED" || data.serverErrorCode === "AUTHENTICATION_FAILED") {
         await this.saveToken(null, "apple_authentication_rejected");
         throw new CloudKitError("reconnect_required", "Connect your Apple Account again using connect_icloud.");
       }
       const next = headerToken ?? replacementToken(data.ckWebAuthToken);
       if (!next) {
-        this.observe?.({ status: response.status, error, response: "missing_rotation" });
+        this.recordDiagnostic({ status: response.status, error, response: "missing_rotation" });
         await this.saveToken(null, "replacement_token_missing");
         throw new CloudKitError("reconnect_required", "Apple did not return a replacement token. Connect again using connect_icloud.");
       }
       // Persist rotation before returning any response, including application errors.
       await this.saveToken(next);
-      this.observe?.({ status: response.status, error, response: "rotated" });
+      this.recordDiagnostic({ status: response.status, error, response: "rotated" });
       checkCloudKitError(data);
       if (!response.ok) throw new CloudKitError("upstream_error", "Apple could not complete the request.");
       // Never expose a credential through a product adapter or MCP result.

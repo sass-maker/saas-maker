@@ -205,6 +205,28 @@ export class NativeICloudDevices {
       .bind(this.product.id, subject, lease).run();
   }
 
+  private async completeAttempt(subject: string, lease: string, attempt: NativeAttempt, consumeEnrollment = false) {
+    const db = this.env.ICLOUD_DB;
+    const deleteEnrollment = () => db.prepare("DELETE FROM icloud_device_enrollments WHERE product = ? AND subject = ? AND claimed_lease = ?")
+      .bind(this.product.id, subject, lease);
+    try {
+      const release = db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0, ${attemptFields} WHERE product = ? AND subject = ? AND lease_id = ?`)
+        .bind(...attemptValues(Date.now(), attempt), this.product.id, subject, lease);
+      if (consumeEnrollment) await db.batch([deleteEnrollment(), release]);
+      else await release.run();
+    } catch {
+      // Diagnostic persistence must never strand the lease or consume a
+      // previously usable credential on a later attempt.
+      if (consumeEnrollment) {
+        await db.batch([
+          deleteEnrollment(),
+          db.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE product = ? AND subject = ? AND lease_id = ?")
+            .bind(this.product.id, subject, lease),
+        ]);
+      } else await this.release(subject, lease);
+    }
+  }
+
   private async verifyApple(subject: string, owner: string, token: string, attempt: NativeAttempt) {
     let rotated: string | null = null;
     const client = new CloudKitClient(this.product, this.requireEnabled(subject), token, async next => { rotated = next; },
@@ -270,12 +292,7 @@ export class NativeICloudDevices {
       return { deviceId: input.deviceId, renewedAt: new Date(renewedAt).toISOString() };
     } finally {
       // Once Apple may have consumed the token, never retry the same enrollment.
-      await db.batch([
-        db.prepare("DELETE FROM icloud_device_enrollments WHERE product = ? AND subject = ? AND claimed_lease = ?")
-          .bind(this.product.id, row.subject, lease),
-        db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0, ${attemptFields} WHERE product = ? AND subject = ? AND lease_id = ?`)
-          .bind(...attemptValues(Date.now(), attempt), this.product.id, row.subject, lease),
-      ]);
+      await this.completeAttempt(row.subject, lease, attempt, true);
     }
   }
 
@@ -378,8 +395,7 @@ export class NativeICloudDevices {
       if (updated?.meta.changes !== 1 || saved?.meta.changes !== 1) throw invalidDevice();
       return { renewedAt: new Date(renewedAt).toISOString() };
     } finally {
-      await db.prepare(`UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0, ${attemptFields} WHERE product = ? AND subject = ? AND lease_id = ?`)
-        .bind(...attemptValues(Date.now(), attempt), this.product.id, device.subject, lease).run();
+      await this.completeAttempt(device.subject, lease, attempt);
     }
   }
 
