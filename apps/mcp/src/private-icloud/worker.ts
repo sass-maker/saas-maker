@@ -124,6 +124,12 @@ async function limitedText(request: Request, maximum: number) {
   }
 }
 
+function standaloneRevocationConfirmation(product: CloudKitProduct, confirmation: string, busy: boolean, setCookie?: string) {
+  const message = busy ? "An iCloud operation is running. Wait for it to finish and retry revocation." :
+    "Remove stored Apple authorization for the Google account you just verified? Your native iCloud records remain in iCloud.";
+  return page(product, `<p>${message}</p><form method="post" action="/icloud/disconnect/standalone-confirm"><input type="hidden" name="confirmation" value="${escapeHTML(confirmation)}"><button>Disconnect iCloud</button></form>`, busy ? 409 : 200, setCookie);
+}
+
 async function browserRequest(request: Request, product: CloudKitProduct, env: PrivateICloudBindings, sessions: ICloudSessions) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -158,10 +164,10 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
       const state = url.searchParams.get("state") ?? "";
       if (state.startsWith("revoke.")) {
         const revocation = browserSecret(request, product, "revoke");
-        await sessions.claimBrowserRevocation(revocation, state);
+        await sessions.verifyBrowserRevocationState(revocation, state);
         const verified = await exchangeBrowserIdentity(product, env, revocation, url.searchParams.get("code") ?? "", null);
-        const confirmation = await sessions.verifyBrowserRevocation(revocation, verified);
-        return page(product, `<p>Remove stored Apple authorization for the Google account you just verified? Your native iCloud records remain in iCloud.</p><form method="post" action="/icloud/disconnect/standalone-confirm"><input type="hidden" name="confirmation" value="${escapeHTML(confirmation)}"><button>Disconnect iCloud</button></form>`, 200, cookie(product, revocation, 600, "Strict", "revoke"));
+        const confirmation = await sessions.verifyBrowserRevocation(revocation, state, verified);
+        return standaloneRevocationConfirmation(product, confirmation, false, cookie(product, revocation, 600, "Strict", "revoke"));
       }
       const pairing = await sessions.claimOAuthCallback(browser, url.searchParams.get("state") ?? "");
       const verified = await exchangeBrowserIdentity(product, env, browser, url.searchParams.get("code") ?? "", pairing.subject);
@@ -183,7 +189,15 @@ async function browserRequest(request: Request, product: CloudKitProduct, env: P
       return redirect(`${product.origin}/icloud/connect/done`, cookie(product, "", 0));
     }
     if (path === "/icloud/disconnect/standalone-confirm" && form) {
-      await sessions.finishBrowserRevocation(browserSecret(request, product, "revoke"), form.get("confirmation") ?? "");
+      const confirmation = form.get("confirmation") ?? "";
+      try {
+        await sessions.finishBrowserRevocation(browserSecret(request, product, "revoke"), confirmation);
+      } catch (error) {
+        if (error instanceof CloudKitError && error.code === "busy") {
+          return standaloneRevocationConfirmation(product, confirmation, true);
+        }
+        throw error;
+      }
       return page(product, "<p>Disconnected. Your native journal remains in iCloud.</p>", 200, cookie(product, "", 0, "Strict", "revoke"));
     }
     if (path === "/icloud/disconnect/confirm" && form) {

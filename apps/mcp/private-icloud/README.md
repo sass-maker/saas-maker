@@ -114,7 +114,9 @@ use its own CloudKit API token and session encryption secret.
 
 The stable companion browser URL `/icloud/disconnect` lets a user verify their
 Google identity and explicitly revoke the corresponding stored Apple session.
-This uses a separate, expiring PKCE challenge and browser cookie and consumes
-its confirmation only once. It neither creates nor cancels MCP pairing tickets
-until a verified user confirms revocation. The ticketed
+This uses a separate, signed and expiring PKCE challenge and browser cookie.
+Only a verified Google identity creates a revocation row. Its confirmation is
+consumed atomically with the revocation, and a busy lease allows retry on the
+same page. It neither creates nor cancels MCP pairing tickets until a verified
+user confirms revocation. The ticketed
 `request_icloud_disconnect` tool also works with read consent.

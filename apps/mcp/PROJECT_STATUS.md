@@ -36,6 +36,10 @@ has the shared pairing, diagnostic and browser-revocation schema. Its existing
 Google/Apple owner pin was migrated with a NULL credential and requires fresh
 Apple authorization to that same owner.
 
+Apply `0003_browser_revocation.sql` to Anchor's dedicated companion database
+before its next deployment of the shared Worker so independent browser
+revocation is available there too.
+
 The gateway's new `calorie-icloud-shared` switch remains disabled pending
 provisioning of the companion's verified Auth0 browser client and Apple API
 identifier, production deployment, owner pairing and real private journal

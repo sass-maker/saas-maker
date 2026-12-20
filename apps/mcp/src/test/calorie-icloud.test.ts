@@ -211,13 +211,15 @@ async function setup(t: TestContext) {
   const grant = (scope: string, who = subject) => new SignJWT({ scope, permissions: ['calorie.read', 'calorie.write'] })
     .setProtectedHeader({ alg: 'RS256', kid: 'fixture' }).setIssuer(env.AUTH0_ISSUER)
     .setAudience(calorieProduct.audience).setSubject(who).setIssuedAt().setExpirationTime('5m').sign(key.privateKey);
-  let oidc: { authorization: URL; who: string } | undefined;
-  const authorizeBrowser = (authorization: URL, who: string) => { oidc = { authorization, who }; };
+  let oidc: { authorization: URL; who: string; exchanged: boolean } | undefined;
+  const authorizeBrowser = (authorization: URL, who: string) => { oidc = { authorization, who, exchanged: false }; };
   t.mock.method(globalThis, 'fetch', async (input: URL | Request | string, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.href === `${env.AUTH0_ISSUER}.well-known/jwks.json`) return Response.json({ keys: [jwk] });
     if (url.href === `${env.AUTH0_ISSUER}oauth/token`) {
       assert.ok(oidc);
+      if (oidc.exchanged) return Response.json({ error: 'invalid_grant' }, { status: 400 });
+      oidc.exchanged = true;
       const body = new URLSearchParams(String(init?.body));
       assert.equal(body.get('code'), 'test-auth-code');
       assert.equal(body.get('redirect_uri'), oidc.authorization.searchParams.get('redirect_uri'));
@@ -451,10 +453,20 @@ test('Calorie remaining journal kinds retain native payload fields and UTF-8 not
 });
 
 test('independent browser revoke uses verified Google identity, CSRF confirmation and one-time state without cancelling an in-progress connect', async t => {
-  const { env, sessions, pair, authorizeBrowser } = await setup(t);
+  const { env, sql, sessions, pair, authorizeBrowser } = await setup(t);
   await pair(subject, 'token-a-0');
   await pair(otherSubject, 'token-b-0');
   const pending = await sessions.begin(subject);
+  await sessions.begin(otherSubject);
+  const pendingOther = () => Number(sql.prepare('SELECT COUNT(*) AS count FROM icloud_pairings WHERE subject = ?').get(otherSubject)?.count);
+  const rowCount = () => Number(sql.prepare('SELECT COUNT(*) AS count FROM icloud_browser_revocations').get()?.count);
+  assert.equal(rowCount(), 0);
+  const expired = await sessions.beginBrowserRevocation();
+  const later = Date.now() + 601000;
+  const clock = t.mock.method(Date, 'now', () => later);
+  await assert.rejects(sessions.verifyBrowserRevocationState(expired.browser, expired.state), { code: 'invalid_pairing' });
+  clock.mock.restore();
+  assert.equal(rowCount(), 0);
   const page = await worker.fetch(new Request(origin + '/icloud/disconnect'), env);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Verify Google account/u);
@@ -465,6 +477,7 @@ test('independent browser revoke uses verified Google identity, CSRF confirmatio
   assert.equal((await post('/icloud/disconnect/start', new URLSearchParams(), undefined, 'https://evil.example')).status, 403);
   const start = await post('/icloud/disconnect/start', new URLSearchParams());
   assert.equal(start.status, 303);
+  assert.equal(rowCount(), 0);
   const cookie = start.headers.get('Set-Cookie')!.split(';')[0]!;
   assert.match(cookie, /^__Host-calorie-icloud-revoke=/u);
   const authorization = new URL(start.headers.get('Location')!);
@@ -472,8 +485,13 @@ test('independent browser revoke uses verified Google identity, CSRF confirmatio
   const callbackURL = new URL(authorization.searchParams.get('redirect_uri')!);
   callbackURL.search = new URLSearchParams({ code: 'test-auth-code', state: authorization.searchParams.get('state')! }).toString();
   assert.equal((await worker.fetch(new Request(callbackURL), env)).status, 400);
+  const tampered = new URL(callbackURL);
+  tampered.searchParams.set('state', authorization.searchParams.get('state')!.replace(/.$/u, char => char === '0' ? '1' : '0'));
+  assert.equal((await worker.fetch(new Request(tampered, { headers: { Cookie: cookie } }), env)).status, 400);
+  assert.equal(rowCount(), 0);
   const callback = await worker.fetch(new Request(callbackURL, { headers: { Cookie: cookie } }), env);
   assert.equal(callback.status, 200);
+  assert.equal(rowCount(), 1);
   const confirmation = (await callback.text()).match(/name="confirmation" value="([a-f0-9]{64})"/u)?.[1];
   assert.ok(confirmation);
   assert.equal((await worker.fetch(new Request(callbackURL, { headers: { Cookie: cookie } }), env)).status, 400);
@@ -481,7 +499,21 @@ test('independent browser revoke uses verified Google identity, CSRF confirmatio
   assert.equal((await post('/icloud/disconnect/standalone-confirm', payload, cookie, 'https://evil.example')).status, 403);
   assert.equal((await post('/icloud/disconnect/standalone-confirm', payload)).status, 400);
   assert.equal((await sessions.status(otherSubject)).connected, true);
+  // A lease blocks revocation without consuming its one-time confirmation or
+  // removing pending pairing state, so the user can retry on this same page.
+  sql.prepare('UPDATE icloud_sessions SET lease_id = ?, lease_until = ? WHERE subject = ?')
+    .run('active-operation', Date.now() + 60000, otherSubject);
+  const busy = await post('/icloud/disconnect/standalone-confirm', payload, cookie);
+  assert.equal(busy.status, 409);
+  assert.match(await busy.text(), /retry revocation/u);
+  assert.equal(busy.headers.has('Set-Cookie'), false);
+  assert.equal(rowCount(), 1);
+  assert.equal(pendingOther(), 1);
+  assert.equal((await sessions.status(otherSubject)).connected, true);
+  sql.prepare('UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE subject = ?').run(otherSubject);
   assert.equal((await post('/icloud/disconnect/standalone-confirm', payload, cookie)).status, 200);
+  assert.equal(rowCount(), 0);
+  assert.equal(pendingOther(), 0);
   assert.equal((await sessions.status(otherSubject)).connected, false);
   assert.equal((await sessions.status(subject)).connected, true);
   assert.equal((await post('/icloud/disconnect/standalone-confirm', payload, cookie)).status, 400);
