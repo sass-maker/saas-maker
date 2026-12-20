@@ -87,6 +87,7 @@ async function setup(t: TestContext) {
   const requests: Array<{ api: string; owner: string }> = [];
   let next = 0;
   let failure: string | null = null;
+  let rejected: { token: string; response: Response } | null = null;
   let pause: { token: string; entered: Promise<void>; enter(): void; continue: Promise<void>; resume(): void } | null = null;
   function mint(who: string, api = nativeAPI) {
     const token = `fixture-token-${++next}`;
@@ -117,6 +118,7 @@ async function setup(t: TestContext) {
       await pause.continue;
     }
     if (token === failure) throw new Error("Synthetic interrupted Apple request");
+    if (rejected?.token === token) return rejected.response;
     return Response.json({ userRecordName: credential.owner }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": mint(credential.owner, api) } });
   });
   const sessions = new ICloudSessions(product, env);
@@ -168,8 +170,70 @@ async function setup(t: TestContext) {
       .get(product.id, who);
   }
   return { sql, env, sessions, devices, worker, grant, rpc, post, pair, enrollment, enroll, renewal, current, requests, hold, mint,
-    interrupt(token: string) { failure = token; } };
+    interrupt(token: string) { failure = token; },
+    rejectApple(token: string, response: Response) { rejected = { token, response }; } };
 }
+
+test("verified native attempts retain only bounded Apple diagnostics without replacing an existing credential", async t => {
+  const { sql, pair, enrollment, enroll, renewal, devices, current, rejectApple } = await setup(t);
+  await pair();
+  const original = current()?.encrypted_token;
+  const diagnostic = () => sql.prepare(`SELECT native_attempt_result, native_apple_http_status,
+    native_apple_error, native_apple_response FROM icloud_sessions WHERE product = ? AND subject = ?`).get(product.id, subject);
+  const pending = await enrollment();
+  rejectApple(pending.finish.webToken, Response.json({
+    serverErrorCode: "ACCESS_DENIED", reason: "private db access disabled for this account",
+    unrelated: "private-value-never-retained",
+  }, { status: 403 }));
+  await assert.rejects(devices.finish(pending.finish), { code: "reconnect_required" });
+  assert.deepEqual({ ...diagnostic() }, {
+    native_attempt_result: "apple_request_failed", native_apple_http_status: 403,
+    native_apple_error: "PRIVATE_DB_ACCESS_DISABLED", native_apple_response: "missing_rotation",
+  });
+  assert.equal(current()?.encrypted_token, original);
+  assert.equal(current()?.lease_id, null);
+  assert.equal(count(sql, "icloud_device_enrollments"), 0);
+  assert.equal(count(sql, "icloud_devices"), 0);
+  const { device, start } = await enroll();
+  assert.equal(diagnostic()?.native_attempt_result, "succeeded");
+  const fresh = await renewal(device, start.deviceId);
+  const previous = current()?.encrypted_token;
+  rejectApple(fresh.webToken, Response.json({
+    serverErrorCode: "private-value-never-retained", reason: fresh.webToken, ckWebAuthToken: "unretained-rotation",
+  }, { status: 503 }));
+  await assert.rejects(devices.renew(fresh), { code: "upstream_error" });
+  assert.deepEqual({ ...diagnostic() }, {
+    native_attempt_result: "apple_request_failed", native_apple_http_status: 503,
+    native_apple_error: "OTHER", native_apple_response: "rotated",
+  });
+  assert.equal(current()?.encrypted_token, previous);
+  assert.equal(current()?.lease_id, null);
+  assert.equal(JSON.stringify(diagnostic()).includes(fresh.webToken), false);
+  assert.equal(JSON.stringify(diagnostic()).includes("private-value"), false);
+});
+
+test("diagnostic persistence failure cannot strand a native attempt lease or discard its previous credential", async t => {
+  const { sql, pair, enrollment, enroll, renewal, devices, current } = await setup(t);
+  const failDiagnostic = () => sql.exec(`CREATE TRIGGER fail_diagnostic BEFORE UPDATE OF native_attempt_result
+    ON icloud_sessions BEGIN SELECT RAISE(ABORT, 'synthetic diagnostic write failure'); END;`);
+  await pair();
+  const original = current()?.encrypted_token;
+  const pending = await enrollment(subject, otherOwner);
+  failDiagnostic();
+  await assert.rejects(devices.finish(pending.finish), { code: "account_mismatch" });
+  assert.equal(current()?.encrypted_token, original);
+  assert.equal(current()?.lease_id, null);
+  assert.equal(count(sql, "icloud_device_enrollments"), 0);
+  sql.exec("DROP TRIGGER fail_diagnostic");
+  const { device, start } = await enroll();
+  const enrolled = current()?.encrypted_token;
+  failDiagnostic();
+  const fresh = await renewal(device, start.deviceId, otherOwner);
+  await assert.rejects(devices.renew(fresh), { code: "account_mismatch" });
+  assert.equal(current()?.encrypted_token, enrolled);
+  assert.equal(current()?.lease_id, null);
+  await assert.rejects(devices.renew(fresh), { code: "invalid_device" });
+});
 
 test("native enrollment is separately gated, needs existing pinned OAuth subject, write grant and explicit confirmation", async t => {
   const { env, grant, rpc, pair, post, devices } = await setup(t);
@@ -246,6 +310,8 @@ test("wrong Apple owner and ambiguous Apple response consume attempt without rep
   const original = current()?.encrypted_token;
   const wrong = await enrollment(subject, otherOwner);
   await assert.rejects(devices.finish(wrong.finish), { code: "account_mismatch" });
+  assert.equal(sql.prepare("SELECT native_attempt_result FROM icloud_sessions WHERE subject = ?").get(subject)?.native_attempt_result,
+    "apple_account_mismatch");
   assert.equal(current()?.encrypted_token, original);
   assert.equal(current()?.lease_id, null);
   assert.equal(count(sql, "icloud_devices"), 0);
@@ -253,6 +319,8 @@ test("wrong Apple owner and ambiguous Apple response consume attempt without rep
   const failed = await enrollment();
   interrupt(failed.finish.webToken);
   await assert.rejects(devices.finish(failed.finish), { code: "upstream_error" });
+  assert.equal(sql.prepare("SELECT native_apple_response FROM icloud_sessions WHERE subject = ?").get(subject)?.native_apple_response,
+    "transport_failed");
   assert.equal(current()?.encrypted_token, original);
   assert.equal(current()?.credential_source, "browser");
   assert.equal(count(sql, "icloud_devices"), 0);

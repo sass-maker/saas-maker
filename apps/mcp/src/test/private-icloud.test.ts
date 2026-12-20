@@ -25,6 +25,7 @@ async function database(beforeDiagnostics?: (sql: DatabaseSync) => void) {
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0002_session_diagnostics.sql", import.meta.url), "utf8"));
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0003_browser_revocation.sql", import.meta.url), "utf8"));
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0004_native_devices.sql", import.meta.url), "utf8"));
+  sql.exec(await readFile(new URL("../../private-icloud/migrations/0005_native_attempt_diagnostics.sql", import.meta.url), "utf8"));
   const db = {
     prepare(query: string) {
       const statement = sql.prepare(query);
@@ -67,7 +68,8 @@ test("CloudKit binds the exact private container, preserves a rotated response h
     sent.push(input.searchParams.get("ckWebAuthToken"));
     return replies.shift()!;
   });
-  const client = new CloudKitClient(product, "api-token", "initial", async (token, reason) => { saved.push([token, reason]); });
+  const client = new CloudKitClient(product, "api-token", "initial", async (token, reason) => { saved.push([token, reason]); },
+    () => { throw new Error("synthetic diagnostic observer failure"); });
   assert.deepEqual(await client.request("zones/list"), { ok: true });
   await assert.rejects(client.request("records/modify", {}), (error: CloudKitError) => error.code === "conflict");
   await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "upstream_error");
@@ -93,7 +95,8 @@ test("CloudKit records only bounded disconnect reasons and never retries an ambi
   for (const scenario of cases) {
     response = scenario.response;
     const saved: Array<[string | null, SessionDisconnectReason | undefined]> = [];
-    const client = new CloudKitClient(product, "api-token", "initial", async (token, reason) => { saved.push([token, reason]); });
+    const client = new CloudKitClient(product, "api-token", "initial", async (token, reason) => { saved.push([token, reason]); },
+      () => { throw new Error("synthetic diagnostic observer failure"); });
     const before = calls;
     await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === scenario.code);
     await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "reconnect_required");

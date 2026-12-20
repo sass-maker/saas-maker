@@ -83,7 +83,11 @@ all enrolled devices and pending enrollments along with the pinned session.
 - Apply `0004_native_devices.sql` before deploying any companion built from
   this source, including browser-only deployments. The companion deploy guard
   checks the tracked migration history before uploading. The additive migration defaults every existing credential to
-  its browser API identifier and preserves the existing encrypted bytes.
+  its browser API identifier and preserves the existing encrypted bytes. Apply
+  `0005_native_attempt_diagnostics.sql` before deploying the native failure
+  diagnostics. It records only the terminal outcome of a verified native
+  attempt, its timestamp, HTTP status and fixed Apple error/response categories.
+  No raw Apple messages, request bodies or credentials are retained.
 - Create a separate CloudKit Production API identifier for the same product
   container, allowing its exact companion origin. Bind it as
   `ICLOUD_NATIVE_API_TOKEN`. The existing browser API identifier
@@ -189,12 +193,14 @@ An additional capability uses `qualificationTool` with a named group. Both
 its listing and invocation at the companion require the exact configured
 `ICLOUD_QUALIFICATION_SUBJECT` and an enabled `ICLOUD_QUALIFICATION_GROUPS`
 entry, independent of general write mode. Writes also require delegated
-`anchor.icloud.write` and explicit confirmation. The companion currently has
-`anchor-metadata` and the gateway has `anchor-icloud-metadata`; general saved-tag
-writes stay enabled. Keep `anchor-commands` and `anchor-icloud-commands` disabled
-until the production CloudKit schema and installed native opt-in, command
-execution and receipt are qualified. Complete the native import, reverse edit
-and archive/restore evidence before broader metadata activation. The earlier
+`anchor.icloud.write` and explicit confirmation. The companion enables
+`anchor-metadata` and `anchor-commands` for the exact qualification subject,
+and the gateway exposes their independent markers.
+General saved-tag writes stay enabled. The installed native device must opt in
+and report a fresh heartbeat before a command can be targeted. Broader command
+activation requires verified native command execution and the matching receipt.
+Complete the native import, reverse edit and archive/restore evidence before
+broader metadata activation. The earlier
 Hub write marker cannot activate these groups.
 
 ## Calorie boundary

@@ -35,8 +35,9 @@ The candidate companion exposes their safe scalar fields with native UUIDs and
 optimistic record versions. Native import, reverse edit and archive/restore
 qualification are required before broader metadata activation. The command
 adapter can queue device-confirmed focus and planner operations and read
-receipts; its companion group and gateway marker remain disabled pending
-production schema and native device execution qualification. See
+receipts. Its owner-only companion group and gateway marker allow qualification
+after native opt-in and a fresh device heartbeat; actual execution and receipt
+remain separate acceptance checks. See
 [the framework setup](private-icloud/README.md).
 
 Session diagnostics source adds nullable last-rotation and disconnect metadata.
