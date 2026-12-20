@@ -67,9 +67,10 @@ journal qualification precede broader writes. Removing the marker restores
 the previous product Worker route.
 
 Both companion configurations enable owner-only device-assisted renewal using
-separate native API identifiers. Keep the gateway renewal markers disabled
-until the corresponding signed native builds are available for explicit
-owner enrollment and qualification.
+separate native API identifiers. The gateway renewal markers expose the device
+management tools after the corresponding signed native builds are available for
+explicit owner enrollment and qualification. The companion independently
+checks the exact qualification subject and delegated write consent.
 
 ## Calorie iCloud MCP (2026-12-19)
 
