@@ -18,7 +18,7 @@ const product = { ...anchorProduct, origin: "https://test-anchor.example" };
 const zoneID = { zoneName: "com.apple.coredata.cloudkit.zone", ownerRecordName: "apple-owner-a" };
 const tagId = "db2bc87f-9a3a-47ac-a2b9-b9bdc4eb0a19";
 
-async function database(beforeDiagnostics?: (sql: DatabaseSync) => void) {
+async function database(beforeDiagnostics?: (sql: DatabaseSync) => void, beforeBrowserRequired?: (sql: DatabaseSync) => void) {
   const sql = new DatabaseSync(":memory:");
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0001_pairing.sql", import.meta.url), "utf8"));
   beforeDiagnostics?.(sql);
@@ -26,6 +26,8 @@ async function database(beforeDiagnostics?: (sql: DatabaseSync) => void) {
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0003_browser_revocation.sql", import.meta.url), "utf8"));
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0004_native_devices.sql", import.meta.url), "utf8"));
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0005_native_attempt_diagnostics.sql", import.meta.url), "utf8"));
+  beforeBrowserRequired?.(sql);
+  sql.exec(await readFile(new URL("../../private-icloud/migrations/0006_native_browser_required.sql", import.meta.url), "utf8"));
   const db = {
     prepare(query: string) {
       const statement = sql.prepare(query);
@@ -276,6 +278,24 @@ test("native-device migration keeps the original browser ciphertext usable with 
     ICLOUD_NATIVE_API_TOKEN: "synthetic-native-api", ICLOUD_SESSION_SECRET: secret });
   assert.equal((await sessions.withSession(subject, client => client.currentAccount())).owner, "apple-owner-a");
   assert.equal((await sessions.status(subject)).connected, true);
+});
+
+test("the browser requirement migration backfills only an exact 403 refusal and preserves pins and credentials", async t => {
+  const { sql } = await database(undefined, prior => {
+    const insert = prior.prepare(`INSERT INTO icloud_sessions (product, subject, apple_owner, encrypted_token,
+      native_attempt_at, native_apple_http_status, native_apple_error) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    insert.run("anchor", subject, "fixture-apple-a", "fixture-ciphertext-a", 1234, 403, "PRIVATE_DB_ACCESS_DISABLED");
+    insert.run("calorie", subject, "fixture-apple-a", "fixture-ciphertext-b", 1235, 500, "PRIVATE_DB_ACCESS_DISABLED");
+    insert.run("anchor", otherSubject, "fixture-apple-b", null, 1236, 403, "ACCESS_DENIED");
+  });
+  t.after(() => sql.close());
+  const rows = sql.prepare(`SELECT product, subject, apple_owner, encrypted_token, native_browser_required_at
+    FROM icloud_sessions ORDER BY product, subject`).all().map(row => ({ ...row }));
+  assert.deepEqual(rows, [
+    { product: "anchor", subject, apple_owner: "fixture-apple-a", encrypted_token: "fixture-ciphertext-a", native_browser_required_at: 1234 },
+    { product: "anchor", subject: otherSubject, apple_owner: "fixture-apple-b", encrypted_token: null, native_browser_required_at: null },
+    { product: "calorie", subject, apple_owner: "fixture-apple-a", encrypted_token: "fixture-ciphertext-b", native_browser_required_at: null },
+  ]);
 });
 
 test("companion HTTP authenticates the bearer, binds browser forms and enforces independent iCloud write consent", async t => {

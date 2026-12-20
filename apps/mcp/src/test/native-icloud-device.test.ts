@@ -174,42 +174,124 @@ async function setup(t: TestContext) {
     rejectApple(token: string, response: Response) { rejected = { token, response }; } };
 }
 
-test("verified native attempts retain only bounded Apple diagnostics without replacing an existing credential", async t => {
-  const { sql, pair, enrollment, enroll, renewal, devices, current, rejectApple } = await setup(t);
+test("verified private database refusal directs browser pairing and prevents further native attempts for only that owner", async t => {
+  const { sql, env, sessions, pair, enrollment, enroll, renewal, devices, current, rejectApple, post, rpc, grant, requests } = await setup(t);
   await pair();
   const original = current()?.encrypted_token;
-  const diagnostic = () => sql.prepare(`SELECT native_attempt_result, native_apple_http_status,
-    native_apple_error, native_apple_response FROM icloud_sessions WHERE product = ? AND subject = ?`).get(product.id, subject);
+  const diagnostic = (who = subject) => sql.prepare(`SELECT native_attempt_result, native_apple_http_status,
+    native_apple_error, native_apple_response FROM icloud_sessions WHERE product = ? AND subject = ?`).get(product.id, who);
   const pending = await enrollment();
   rejectApple(pending.finish.webToken, Response.json({
     serverErrorCode: "ACCESS_DENIED", reason: "private db access disabled for this account",
+    ckWebAuthToken: "unretained-rotation",
     unrelated: "private-value-never-retained",
   }, { status: 403 }));
-  await assert.rejects(devices.finish(pending.finish), { code: "reconnect_required" });
+  const denied = await post<{ error: { code: string; message: string } }>("enroll/finish", pending.finish);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.data.error.code, "browser_pairing_required");
+  assert.match(denied.data.error.message, /connect_icloud/u);
   assert.deepEqual({ ...diagnostic() }, {
     native_attempt_result: "apple_request_failed", native_apple_http_status: 403,
-    native_apple_error: "PRIVATE_DB_ACCESS_DISABLED", native_apple_response: "missing_rotation",
+    native_apple_error: "PRIVATE_DB_ACCESS_DISABLED", native_apple_response: "rotated",
   });
   assert.equal(current()?.encrypted_token, original);
   assert.equal(current()?.lease_id, null);
   assert.equal(count(sql, "icloud_device_enrollments"), 0);
   assert.equal(count(sql, "icloud_devices"), 0);
-  const { device, start } = await enroll();
-  assert.equal(diagnostic()?.native_attempt_result, "succeeded");
-  const fresh = await renewal(device, start.deviceId);
-  const previous = current()?.encrypted_token;
+  const before = requests.length;
+  await assert.rejects(devices.begin(subject), { code: "browser_pairing_required" });
+  assert.equal(requests.length, before);
+  assert.equal(count(sql, "icloud_device_enrollments"), 0);
+  const write = await grant("calorie.read calorie.write");
+  assert.equal((await rpc(write, "tools/call", "begin_icloud_device_enrollment", { confirm: true })).result.structuredContent?.error?.code,
+    "browser_pairing_required");
+  assert.deepEqual((await sessions.status(subject)).nativeRenewal,
+    { available: false, reason: "browser_pairing_required", reconnectTool: "connect_icloud" });
+  await pair();
+  assert.equal((await sessions.status(subject)).connected, true);
+  assert.equal((await sessions.withSession(subject, client => client.currentAccount())).owner, owner);
+  await assert.rejects(devices.begin(subject), { code: "browser_pairing_required" });
+  await pair(otherSubject, otherOwner);
+  const { device, start } = await enroll(otherSubject, otherOwner);
+  assert.equal(diagnostic(otherSubject)?.native_attempt_result, "succeeded");
+  assert.equal((await sessions.status(otherSubject)).nativeRenewal, undefined);
+  const fresh = await renewal(device, start.deviceId, otherOwner);
+  const previous = current(otherSubject)?.encrypted_token;
   rejectApple(fresh.webToken, Response.json({
     serverErrorCode: "private-value-never-retained", reason: fresh.webToken, ckWebAuthToken: "unretained-rotation",
   }, { status: 503 }));
   await assert.rejects(devices.renew(fresh), { code: "upstream_error" });
-  assert.deepEqual({ ...diagnostic() }, {
+  assert.deepEqual({ ...diagnostic(otherSubject) }, {
     native_attempt_result: "apple_request_failed", native_apple_http_status: 503,
     native_apple_error: "OTHER", native_apple_response: "rotated",
   });
-  assert.equal(current()?.encrypted_token, previous);
+  assert.equal(current(otherSubject)?.encrypted_token, previous);
+  assert.equal(current(otherSubject)?.lease_id, null);
+  assert.equal(JSON.stringify(diagnostic(otherSubject)).includes(fresh.webToken), false);
+  assert.equal(JSON.stringify(diagnostic(otherSubject)).includes("private-value"), false);
+  assert.equal(diagnostic()?.native_apple_error, "PRIVATE_DB_ACCESS_DISABLED");
+  sql.prepare("INSERT INTO icloud_sessions (product, subject, apple_owner) VALUES (?, ?, ?)").run(otherProduct.id, subject, owner);
+  const otherDevices = new NativeICloudDevices(otherProduct, env);
+  assert.ok((await otherDevices.begin(subject)).ticket);
+  await sessions.disconnect(subject);
+  await pair();
+  assert.ok((await devices.begin(subject)).ticket);
+});
+
+test("a private database refusal on renewal blocks even an earlier native challenge while preserving revocation", async t => {
+  const { sql, sessions, pair, enrollment, enroll, renewal, devices, current, rejectApple, requests } = await setup(t);
+  await pair();
+  const { device, start } = await enroll();
+  const pending = await enrollment();
+  const earlier = await renewal(device, start.deviceId);
+  const denied = await renewal(device, start.deviceId);
+  const prior = current()?.encrypted_token;
+  rejectApple(denied.webToken, Response.json({ serverErrorCode: "ACCESS_DENIED",
+    reason: "private db access disabled for this account" }, { status: 403 }));
+  await assert.rejects(devices.renew(denied), { code: "browser_pairing_required" });
+  const before = requests.length;
+  await assert.rejects(devices.renew(earlier), { code: "browser_pairing_required" });
+  await assert.rejects(devices.challenge({ deviceId: start.deviceId, purpose: "renew" }), { code: "browser_pairing_required" });
+  await assert.rejects(devices.start({ ticket: pending.ticket, publicKey: pending.device.publicKey, name: "Test device" }), { code: "browser_pairing_required" });
+  await assert.rejects(devices.finish(pending.finish), { code: "browser_pairing_required" });
+  assert.equal(requests.length, before);
+  assert.equal(current()?.encrypted_token, prior);
   assert.equal(current()?.lease_id, null);
-  assert.equal(JSON.stringify(diagnostic()).includes(fresh.webToken), false);
-  assert.equal(JSON.stringify(diagnostic()).includes("private-value"), false);
+  assert.equal(count(sql, "icloud_devices"), 1);
+  const { challenge } = await devices.challenge({ deviceId: start.deviceId, purpose: "revoke" });
+  assert.deepEqual(await devices.selfRevoke({ deviceId: start.deviceId, challenge,
+    signature: await device.sign("revoke", start.deviceId, challenge) }), { revoked: true });
+  await pair();
+  assert.equal((await sessions.status(subject)).connected, true);
+  await assert.rejects(devices.begin(subject), { code: "browser_pairing_required" });
+});
+
+test("the mandatory browser requirement survives failed optional diagnostics and only an exact Apple 403 creates it", async t => {
+  const { sql, sessions, pair, enrollment, devices, current, rejectApple } = await setup(t);
+  await pair();
+  const prior = current()?.encrypted_token;
+  const scenarios = [
+    { status: 403, reason: "different access denied reason" },
+    { status: 503, reason: "private db access disabled for this account" },
+  ];
+  for (const scenario of scenarios) {
+    const pending = await enrollment();
+    rejectApple(pending.finish.webToken, Response.json({ serverErrorCode: "ACCESS_DENIED",
+      reason: scenario.reason }, { status: scenario.status }));
+    await assert.rejects(devices.finish(pending.finish), { code: "reconnect_required" });
+    assert.equal((await sessions.status(subject)).nativeRenewal, undefined);
+  }
+  const pending = await enrollment();
+  rejectApple(pending.finish.webToken, Response.json({ serverErrorCode: "ACCESS_DENIED",
+    reason: "private db access disabled for this account" }, { status: 403 }));
+  sql.exec(`CREATE TRIGGER fail_optional_diagnostic BEFORE UPDATE OF native_attempt_result ON icloud_sessions
+    BEGIN SELECT RAISE(ABORT, 'synthetic optional diagnostic failure'); END;`);
+  await assert.rejects(devices.finish(pending.finish), { code: "browser_pairing_required" });
+  assert.equal(current()?.encrypted_token, prior);
+  assert.equal(current()?.lease_id, null);
+  assert.equal(count(sql, "icloud_device_enrollments"), 0);
+  assert.ok(sql.prepare("SELECT native_browser_required_at FROM icloud_sessions WHERE subject = ?").get(subject)?.native_browser_required_at);
+  await assert.rejects(devices.begin(subject), { code: "browser_pairing_required" });
 });
 
 test("diagnostic persistence failure cannot strand a native attempt lease or discard its previous credential", async t => {
