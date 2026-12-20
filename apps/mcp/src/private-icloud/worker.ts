@@ -37,12 +37,12 @@ const confirmed = z.strictObject({ confirm: z.literal(true) });
 function commonTools(): Record<string, ProductTool> {
   return {
     connect_icloud: {
-      description: "Get a short-lived link to authorize the Apple Account used by the native app.",
+      description: "Get a short-lived link to authorize the Apple Account used by the native app. On a trusted device choose Keep me signed in if Apple offers it to extend the session.",
       schema: z.toJSONSchema(empty), write: false, destructive: false,
       async call({ sessions, subject }, args) { empty.parse(args); return sessions.begin(subject); },
     },
     get_icloud_connection: {
-      description: "Check whether the private Apple session is paired. This check does not use an Apple web token.",
+      description: "Check whether the private Apple session is paired and see its last recorded rotation or disconnect reason. Use connect_icloud if disconnected. This check does not use an Apple web token or verify its current expiry.",
       schema: z.toJSONSchema(empty), write: false, destructive: false,
       async call({ sessions, subject }, args) { empty.parse(args); return sessions.status(subject); },
     },

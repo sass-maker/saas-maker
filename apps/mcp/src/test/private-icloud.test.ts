@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { test } from "node:test";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { CloudKitClient, CloudKitError } from "../private-icloud/cloudkit.js";
+import { checkCloudKitError, CloudKitClient, CloudKitError, type SessionDisconnectReason } from "../private-icloud/cloudkit.js";
 import { ICloudSessions } from "../private-icloud/session.js";
 import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant } from "../private-icloud/oauth.js";
 import { anchorProduct, anchorTools } from "../private-icloud/anchor.js";
@@ -18,9 +18,11 @@ const product = { ...anchorProduct, origin: "https://test-anchor.example" };
 const zoneID = { zoneName: "com.apple.coredata.cloudkit.zone", ownerRecordName: "apple-owner-a" };
 const tagId = "db2bc87f-9a3a-47ac-a2b9-b9bdc4eb0a19";
 
-async function database() {
+async function database(beforeDiagnostics?: (sql: DatabaseSync) => void) {
   const sql = new DatabaseSync(":memory:");
   sql.exec(await readFile(new URL("../../private-icloud/migrations/0001_pairing.sql", import.meta.url), "utf8"));
+  beforeDiagnostics?.(sql);
+  sql.exec(await readFile(new URL("../../private-icloud/migrations/0002_session_diagnostics.sql", import.meta.url), "utf8"));
   const db = {
     prepare(query: string) {
       const statement = sql.prepare(query);
@@ -45,11 +47,14 @@ async function database() {
   return { sql, db };
 }
 
-test("CloudKit binds the exact private container, rejects redirects and persists rotated tokens before returning errors", async t => {
-  const saved: Array<string | null> = [];
+test("CloudKit binds the exact private container, preserves a rotated response header after body failure, and rejects redirects", async t => {
+  const saved: Array<[string | null, SessionDisconnectReason | undefined]> = [];
+  const sent: (string | null)[] = [];
   const replies = [
     new Response(JSON.stringify({ ok: true, ckWebAuthToken: "rotated1" }), { status: 200 }),
     new Response(JSON.stringify({ serverErrorCode: "CONFLICT" }), { status: 409, headers: { "X-Apple-CloudKit-Web-Auth-Token": "rotated2" } }),
+    new Response("unreadable body", { status: 503, headers: { "X-Apple-CloudKit-Web-Auth-Token": "rotated3" } }),
+    Response.json({ ok: true }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "rotated4" } }),
     Response.redirect("https://untrusted.example/", 302),
   ];
   t.mock.method(globalThis, "fetch", async (input: URL, init: RequestInit) => {
@@ -57,13 +62,64 @@ test("CloudKit binds the exact private container, rejects redirects and persists
     assert.match(input.pathname, /\/iCloud\.com\.significanthobbies\.anchor\/production\/private\//u);
     assert.equal(init.redirect, "manual");
     assert.equal(new Headers(init.headers).get("Origin"), product.origin);
+    sent.push(input.searchParams.get("ckWebAuthToken"));
     return replies.shift()!;
   });
-  const client = new CloudKitClient(product, "api-token", "initial", async token => { saved.push(token); });
+  const client = new CloudKitClient(product, "api-token", "initial", async (token, reason) => { saved.push([token, reason]); });
   assert.deepEqual(await client.request("zones/list"), { ok: true });
   await assert.rejects(client.request("records/modify", {}), (error: CloudKitError) => error.code === "conflict");
   await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "upstream_error");
-  assert.deepEqual(saved, ["rotated1", "rotated2", null]);
+  assert.deepEqual(await client.request("zones/list"), { ok: true });
+  await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "upstream_error");
+  await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "reconnect_required");
+  assert.deepEqual(sent, ["initial", "rotated1", "rotated2", "rotated3", "rotated4"]);
+  assert.deepEqual(saved, [["rotated1", undefined], ["rotated2", undefined], ["rotated3", undefined], ["rotated4", undefined], [null, "request_interrupted"]]);
+});
+
+test("CloudKit records only bounded disconnect reasons and never retries an ambiguous credential", async t => {
+  const cases: Array<{ response: () => Response; reason: SessionDisconnectReason; code: string }> = [
+    { response: () => Response.json({ serverErrorCode: "AUTHENTICATION_FAILED" }, { status: 401, headers: { "X-Apple-CloudKit-Web-Auth-Token": "ignore" } }), reason: "apple_authentication_rejected", code: "reconnect_required" },
+    { response: () => new Response("unreadable", { status: 421 }), reason: "apple_authentication_rejected", code: "reconnect_required" },
+    { response: () => Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED", ckWebAuthToken: "ignore" }), reason: "apple_authentication_rejected", code: "reconnect_required" },
+    { response: () => Response.json({ serverErrorCode: "AUTHENTICATION_FAILED", ckWebAuthToken: "ignore" }), reason: "apple_authentication_rejected", code: "reconnect_required" },
+    { response: () => Response.json({ ok: true }), reason: "replacement_token_missing", code: "reconnect_required" },
+    { response: () => new Response("unreadable", { status: 500 }), reason: "response_unusable", code: "upstream_error" },
+    { response: () => { throw new Error("transport stopped"); }, reason: "request_interrupted", code: "upstream_error" },
+  ];
+  let response: () => Response, calls = 0;
+  t.mock.method(globalThis, "fetch", async () => { calls++; return response(); });
+  for (const scenario of cases) {
+    response = scenario.response;
+    const saved: Array<[string | null, SessionDisconnectReason | undefined]> = [];
+    const client = new CloudKitClient(product, "api-token", "initial", async (token, reason) => { saved.push([token, reason]); });
+    const before = calls;
+    await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === scenario.code);
+    await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "reconnect_required");
+    assert.equal(calls, before + 1);
+    assert.deepEqual(saved, [[null, scenario.reason]]);
+  }
+  // A nested record failure does not invalidate a successfully rotated session.
+  assert.throws(() => checkCloudKitError({ serverErrorCode: "AUTHENTICATION_FAILED" }),
+    (error: CloudKitError) => error.code === "upstream_error");
+  response = () => Response.json({ ckWebAuthToken: "rotated" });
+  const client = new CloudKitClient(product, "api-token", "initial", async () => { throw new Error("storage failed"); });
+  const before = calls;
+  await assert.rejects(client.request("zones/list"), /storage failed/u);
+  await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "reconnect_required");
+  assert.equal(calls, before + 1);
+});
+
+test("CloudKit never sends the same one-time credential in concurrent calls", async t => {
+  let complete!: (value: Response) => void;
+  const pending = new Promise<Response>(resolve => { complete = resolve; });
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async () => { requests++; return pending; });
+  const client = new CloudKitClient(product, "api-token", "initial", async () => {});
+  const first = client.request("zones/list");
+  await assert.rejects(client.request("zones/list"), (error: CloudKitError) => error.code === "busy");
+  assert.equal(requests, 1);
+  complete(Response.json({ ok: true, ckWebAuthToken: "rotated" }));
+  assert.deepEqual(await first, { ok: true });
 });
 
 test("MCP bearer and browser PKCE identity must match the exact product and user; permission claims cannot grant writes", async t => {
@@ -105,11 +161,13 @@ test("pairing is product-scoped, browser-identity-bound, single-use, owner-pinne
   const shared = { ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions" };
   const a = new ICloudSessions(product, shared);
   const b = new ICloudSessions({ ...product, id: "another", container: "iCloud.other.app" }, shared);
-  let counter = 0;
+  let counter = 0, rejectApple = false, now = Date.now();
+  t.mock.method(Date, "now", () => now);
   t.mock.method(globalThis, "fetch", async (input: URL) => {
     if (!input.searchParams.has("ckWebAuthToken")) return Response.json({
       serverErrorCode: "AUTHENTICATION_REQUIRED", redirectURL: "https://idmsa.apple.com/auth?fixture=true",
     }, { status: 421 });
+    if (rejectApple) return Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED" }, { status: 421 });
     return Response.json({ userRecordName: "apple-owner-a" }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": `rotated-${++counter}` } });
   });
   async function pair(sessions: ICloudSessions, who: string) {
@@ -139,6 +197,21 @@ test("pairing is product-scoped, browser-identity-bound, single-use, owner-pinne
     await client.currentAccount();
   });
   assert.equal((await a.status(subject)).busy, false);
+  const latest = new Date(now).toISOString();
+  now += 1_000;
+  rejectApple = true;
+  await assert.rejects(a.withSession(subject, client => client.currentAccount()), (error: CloudKitError) => error.code === "reconnect_required");
+  assert.deepEqual(await a.status(subject), { connected: false, busy: false, lastTokenUpdatedAt: latest,
+    disconnectedAt: new Date(now).toISOString(), disconnectReason: "apple_authentication_rejected" });
+  await assert.rejects(a.withSession(subject, async () => assert.fail("Rejected credential must never be reused")));
+  assert.equal((await a.status(otherSubject)).disconnectReason, "not_paired");
+  assert.equal((await b.status(subject)).connected, true);
+  rejectApple = false;
+  await assert.rejects(pair(a, otherSubject)); // the original Apple owner pin survives expiry
+  now += 1_000;
+  await pair(a, subject);
+  assert.deepEqual(await a.status(subject), { connected: true, busy: false,
+    lastTokenUpdatedAt: new Date(now).toISOString(), disconnectedAt: null, disconnectReason: null });
   const revoke = await a.begin(subject, "disconnect");
   const opened = await a.open(new URL(revoke.url).searchParams.get("ticket")!, "disconnect");
   const identity = await a.claimOAuthCallback(opened.browser, opened.state);
@@ -147,6 +220,26 @@ test("pairing is product-scoped, browser-identity-bound, single-use, owner-pinne
   await assert.rejects(a.finishDisconnect(opened.browser));
   assert.equal((await a.status(subject)).connected, false);
   assert.equal((await b.status(subject)).connected, true);
+});
+
+test("session diagnostics migration preserves existing owner pins and reports unknown history and stale leases", async () => {
+  const { sql, db } = await database(sql => {
+    const insert = sql.prepare("INSERT INTO icloud_sessions (product, subject, apple_owner, encrypted_token, lease_id, lease_until) VALUES (?, ?, ?, ?, ?, ?)");
+    insert.run(product.id, subject, "apple-owner-a", null, null, 0);
+    insert.run(product.id, otherSubject, "apple-owner-b", "legacy-ciphertext", "stale-fixture-lease", 1);
+  });
+  const sessions = new ICloudSessions(product, { ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-api", ICLOUD_SESSION_SECRET: "synthetic-secret-for-separate-product-sessions" });
+  assert.deepEqual(await sessions.status(subject), { connected: false, busy: false, lastTokenUpdatedAt: null,
+    disconnectedAt: null, disconnectReason: "unknown" });
+  assert.deepEqual(await sessions.status(otherSubject), { connected: false, busy: false, lastTokenUpdatedAt: null,
+    disconnectedAt: new Date(1).toISOString(), disconnectReason: "lease_expired" });
+  await assert.rejects(sessions.withSession(otherSubject, async () => assert.fail("Stale lease cannot be reclaimed")));
+  sql.prepare("UPDATE icloud_sessions SET lease_id = NULL, lease_until = 0 WHERE subject = ?").run(otherSubject);
+  await assert.rejects(sessions.withSession(otherSubject, async () => assert.fail("Unreadable credential cannot be used")),
+    (error: CloudKitError) => error.code === "reconnect_required");
+  assert.equal((await sessions.status(otherSubject)).disconnectReason, "credential_unreadable");
+  assert.equal((await sessions.status(subject)).disconnectReason, "unknown");
+  assert.equal(sql.prepare("SELECT count(*) AS count FROM icloud_sessions WHERE apple_owner IN ('apple-owner-a', 'apple-owner-b')").get()?.count, 2);
 });
 
 test("companion HTTP authenticates the bearer, binds browser forms and enforces independent iCloud write consent", async t => {
@@ -320,7 +413,8 @@ test("Anchor stops a long scan between pages without clearing the rotated creden
   const read = await anchorTools.anchor_get_record.call(context, { type: "savedTag", id: otherId });
   assert.equal((read as { id: string }).id, otherId.toUpperCase());
   assert.equal(requests - beforeRead, 12);
-  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
+  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false,
+    lastTokenUpdatedAt: new Date(time).toISOString(), disconnectedAt: null, disconnectReason: null });
 
   // The last page may start just before the scan cutoff, and the subsequent
   // write may need its full Apple request timeout before releasing the lease.
@@ -332,14 +426,16 @@ test("Anchor stops a long scan between pages without clearing the rotated creden
   assert.equal((updated as { version: string }).version, "2");
   assert.equal(requests - beforeWrite, 5);
   assert.equal(time - startWrite, 34_000);
-  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
+  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false,
+    lastTokenUpdatedAt: new Date(time).toISOString(), disconnectedAt: null, disconnectReason: null });
 
   pagesRemaining = Infinity;
   pageLatencyMs = 5_000;
   const beforeLimit = requests;
   await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "scan_limit");
   assert.equal(requests - beforeLimit, 4);
-  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false });
+  assert.deepEqual(await sessions.status(subject), { connected: true, busy: false,
+    lastTokenUpdatedAt: new Date(time).toISOString(), disconnectedAt: null, disconnectReason: null });
   pagesRemaining = 1;
   await assert.rejects(anchorTools.anchor_get_record.call(context, { type: "savedTag", id: tagId }), (error: CloudKitError) => error.code === "conflict");
   await assert.rejects(anchorTools.anchor_update_tag.call(context, { id: tagId, expectedVersion: "1", archived: true, confirm: true }), (error: CloudKitError) => error.code === "conflict");

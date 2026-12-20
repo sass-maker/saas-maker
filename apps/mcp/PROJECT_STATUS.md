@@ -20,6 +20,13 @@ restore are enabled as native data writes. Native timer and planner mutations
 remain separate. The operator can restore account-restricted qualification by
 redeploying the preceding companion version. See [the framework setup](private-icloud/README.md).
 
+Session diagnostics source adds nullable last-rotation and disconnect metadata.
+Apple authorization expiry and ambiguous single-use-token failures require
+reconnection with the same pinned account. A valid replacement response header
+is retained if the response body cannot be decoded. Apply migration 0002 before
+shipping the companion. Existing disconnected rows retain unknown historical
+causes. The pairing page explains Apple's longer sign-in option.
+
 ## Calorie iCloud MCP (2026-12-19)
 
 The Calorie Worker is live at tag 94f5d20ec4e629a7117d5d2517839742cd7f2dba with migration 0009 applied and the production CloudKit API secret binding. The gateway read stage is live at tag 0724d54d7dc3c96489a4dd91c66b00de889fec35. A real connected ChatGPT read reached the private iCloud endpoint and correctly returned reconnect_required before Apple pairing. The existing ChatGPT plugin refreshed its tool catalog. Auth0 defines both delegated scopes and its third-party user grant permits both.
