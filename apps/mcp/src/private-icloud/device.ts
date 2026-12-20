@@ -17,7 +17,7 @@ const replayRetention = 60 * 60_000;
 // previous credential.
 const claimLeaseFields = `encrypted_token = CASE WHEN lease_id IS NOT NULL THEN NULL ELSE encrypted_token END,
   disconnected_at = CASE WHEN lease_id IS NOT NULL AND encrypted_token IS NOT NULL THEN lease_until ELSE disconnected_at END,
-  disconnect_reason = CASE WHEN lease_id IS NOT NULL AND encrypted_token IS NOT NULL THEN NULL ELSE disconnect_reason END,
+  disconnect_reason = CASE WHEN lease_id IS NOT NULL AND encrypted_token IS NOT NULL THEN 'request_interrupted' ELSE disconnect_reason END,
   lease_id = ?, lease_until = ?`;
 const encoder = new TextEncoder();
 const id = z.string().regex(/^[a-f0-9]{64}$/u);

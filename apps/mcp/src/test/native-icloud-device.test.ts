@@ -410,11 +410,13 @@ test("failed native renewal after reclaiming an expired lease cannot resurrect a
   const wrongEnrollment = await enrollment(subject, otherOwner);
   await assert.rejects(devices.finish(wrongEnrollment.finish), { code: "account_mismatch" });
   assert.equal(current()?.encrypted_token, null);
+  assert.equal((await sessions.status(subject)).disconnectReason, "request_interrupted");
   await assert.rejects(sessions.withSession(subject, client => client.currentAccount()), { code: "reconnect_required" });
   const { start, device } = await enroll();
   sql.prepare("UPDATE icloud_sessions SET lease_id = 'interrupted-device', lease_until = ? WHERE subject = ?").run(Date.now() - 1, subject);
   await assert.rejects(devices.renew(await renewal(device, start.deviceId, otherOwner)), { code: "account_mismatch" });
   assert.equal(current()?.encrypted_token, null);
+  assert.equal((await sessions.status(subject)).disconnectReason, "request_interrupted");
   assert.equal(current()?.lease_id, null);
   await assert.rejects(sessions.withSession(subject, client => client.currentAccount()), { code: "reconnect_required" });
   await devices.renew(await renewal(device, start.deviceId));
