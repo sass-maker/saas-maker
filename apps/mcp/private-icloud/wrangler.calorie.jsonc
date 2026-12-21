@@ -13,7 +13,8 @@
     "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
     "ICLOUD_WRITES_ENABLED": "qualification",
     "ICLOUD_DEVICE_RENEWAL_ENABLED": "qualification",
-    "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification"
+    "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification",
+    "ICLOUD_EXECUTION_IDENTITY_ENDPOINT": "current"
   },
   "d1_databases": [
     {

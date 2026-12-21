@@ -105,6 +105,8 @@ async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject
   }
 }
 
+export type AppleIdentityEndpoint = "caller" | "current";
+
 export interface AppleIdentityDiagnostic {
   status: number | null;
   error: AppleDiagnosticError | null;
@@ -116,11 +118,12 @@ export interface AppleIdentityDiagnostic {
  * public user endpoint. Never persist its replacement or authorize a private
  * Web Services request using this token. */
 export async function verifyNativeAppleIdentity(product: CloudKitProduct, apiToken: string, webToken: string,
-  observe: (diagnostic: AppleIdentityDiagnostic) => void = () => {}) {
+  endpoint: AppleIdentityEndpoint, observe: (diagnostic: AppleIdentityDiagnostic) => void = () => {}) {
   if (!/^iCloud\.[A-Za-z0-9.-]+$/u.test(product.container)) {
     throw new CloudKitError("unavailable", "Invalid CloudKit container configuration.");
   }
-  const url = new URL(`https://api.apple-cloudkit.com/database/1/${product.container}/production/public/users/caller`);
+  if (endpoint !== "caller" && endpoint !== "current") throw new CloudKitError("unavailable", "Invalid public identity endpoint configuration.");
+  const url = new URL(`https://api.apple-cloudkit.com/database/1/${product.container}/production/public/users/${endpoint}`);
   url.searchParams.set("ckAPIToken", apiToken);
   url.searchParams.set("ckWebAuthToken", webToken);
   let response: Response, observedStatus: number | null = null;
@@ -144,6 +147,22 @@ export async function verifyNativeAppleIdentity(product: CloudKitProduct, apiTok
     observe({ status: response.status, error: null, response: shape });
     throw new CloudKitError("upstream_error", "Apple did not identify the native device account.");
   }
+  const recordName = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
+  // The documented legacy public users/current endpoint returns its caller's
+  // record name at the top level. This qualification alternative is selected
+  // before dispatch; never reuse a token on a second endpoint.
+  if (endpoint === "current") {
+    const current = recordName(data.userRecordName);
+    if (!current) return invalidIdentity("missing_record_name");
+    if (data.users != null) return invalidIdentity("invalid_identity_list");
+    const lookup = data.lookupInfo;
+    const lookupName = lookup && typeof lookup === "object" && !Array.isArray(lookup) ? (lookup as CloudObject).userRecordName : undefined;
+    const lookupRecordName = recordName(lookupName);
+    if (lookupName != null && !lookupRecordName) return invalidIdentity("missing_record_name");
+    if (lookupRecordName && lookupRecordName !== current) return invalidIdentity("conflicting_record_names");
+    observe({ status: response.status, error: null, response: "top_level_record_name" });
+    return current;
+  }
   let users: CloudObject[];
   try { users = asObjects(data.users); }
   catch { return invalidIdentity("invalid_identity_list"); }
@@ -160,7 +179,6 @@ export async function verifyNativeAppleIdentity(product: CloudKitProduct, apiTok
   const lookup = identity.lookupInfo;
   const lookupName = lookup && typeof lookup === "object" && !Array.isArray(lookup) ? (lookup as CloudObject).userRecordName : undefined;
   const topName = identity.userRecordName;
-  const recordName = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
   const top = recordName(topName), nested = recordName(lookupName);
   if ((topName != null && !top) || (lookupName != null && !nested) || (!top && !nested)) return invalidIdentity("missing_record_name");
   if (top && nested && top !== nested) return invalidIdentity("conflicting_record_names");

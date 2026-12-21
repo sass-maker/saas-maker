@@ -12,7 +12,8 @@
     "ICLOUD_WRITES_ENABLED": "1",
     "ICLOUD_QUALIFICATION_GROUPS": "anchor-metadata,anchor-commands",
     "ICLOUD_DEVICE_RENEWAL_ENABLED": "qualification",
-    "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification"
+    "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification",
+    "ICLOUD_EXECUTION_IDENTITY_ENDPOINT": "current"
   },
   "d1_databases": [{
     "binding": "ICLOUD_DB",

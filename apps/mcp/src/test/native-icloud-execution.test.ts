@@ -72,24 +72,25 @@ async function setup(t: TestContext) {
   t.after(() => sql.close());
   const oauthKey = await generateKeyPair("RS256");
   const jwk = { ...await exportJWK(oauthKey.publicKey), kid: "fixture", alg: "RS256" };
-  const env = {
+  const baseEnv = {
     ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-browser-api", ICLOUD_NATIVE_API_TOKEN: "synthetic-native-api",
     ICLOUD_SESSION_SECRET: "synthetic-test-session-secret-32-character-minimum",
     AUTH0_ISSUER: `https://execution-fixture-${++fixture}.auth0.com/`, AUTH0_BROWSER_CLIENT_ID: "fixture-client",
     ICLOUD_WRITES_ENABLED: "qualification", ICLOUD_QUALIFICATION_SUBJECT: subject, ICLOUD_QUALIFICATION_GROUPS: "",
     ICLOUD_DEVICE_EXECUTION_ENABLED: "qualification", ICLOUD_EXECUTION_JOBS_ENABLED: "qualification",
   };
+  const env: typeof baseEnv & { ICLOUD_EXECUTION_IDENTITY_ENDPOINT?: string } = baseEnv;
   const remoteRequests: string[] = [];
   let rejectDirect = false, failPublic = false;
-  let publicShape: "top" | "lookup" | "both" | "conflict" | "missing" | "http-text" | "redirect" | "identity-error" = "top";
+  let publicShape: "top" | "lookup" | "both" | "conflict" | "missing" | "http-text" | "redirect" | "identity-error" | "mixed" | "malformed-lookup" = "top";
   let disableExecutionDuringProof = false;
   t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.href === `${env.AUTH0_ISSUER}.well-known/jwks.json`) return Response.json({ keys: [jwk] });
     assert.equal(url.hostname, "api.apple-cloudkit.com");
     remoteRequests.push(url.pathname);
-    if (url.pathname.endsWith("/public/users/caller")) {
-      assert.equal(url.pathname, `/database/1/${product.container}/production/public/users/caller`);
+    if (url.pathname.endsWith("/public/users/caller") || url.pathname.endsWith("/public/users/current")) {
+      assert.equal(url.pathname, `/database/1/${product.container}/production/public/users/${env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT ?? "caller"}`);
       assert.equal(url.searchParams.get("ckAPIToken"), env.ICLOUD_NATIVE_API_TOKEN);
       if (failPublic) return Response.json({ serverErrorCode: "ACCESS_DENIED" }, { status: 403 });
       if (publicShape === "http-text") return new Response("fixture failure", { status: 503 });
@@ -100,8 +101,11 @@ async function setup(t: TestContext) {
       const identity = publicShape === "top" ? { userRecordName: name } : publicShape === "lookup" ? { lookupInfo: { userRecordName: name } } :
         publicShape === "both" ? { userRecordName: name, lookupInfo: { userRecordName: name } } :
         publicShape === "conflict" ? { userRecordName: name, lookupInfo: { userRecordName: name === owner ? otherOwner : owner } } :
-        publicShape === "identity-error" ? { serverErrorCode: "ACCESS_DENIED", userRecordName: name } : { lookupInfo: { emailAddress: "fixture@example.com" } };
-      return Response.json({ users: [identity] }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "discard-this-rotated-token" } });
+        publicShape === "identity-error" ? { serverErrorCode: "ACCESS_DENIED", userRecordName: name } :
+        publicShape === "mixed" ? { userRecordName: name, users: [{ userRecordName: name }] } :
+        publicShape === "malformed-lookup" ? { userRecordName: name, lookupInfo: { userRecordName: 0 } } : { lookupInfo: { emailAddress: "fixture@example.com" } };
+      const response = env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT === "current" ? identity : { users: [identity] };
+      return Response.json(response, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "discard-this-rotated-token" } });
     }
     assert.equal(url.searchParams.get("ckAPIToken"), env.CLOUDKIT_API_TOKEN);
     if (rejectDirect) return Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED" }, { status: 421 });
@@ -174,6 +178,8 @@ test("execution enrollment proves only exact pinned caller via public identity w
   const mismatch = (await f.execution.status(subject)).lastEnrollmentAttempt!;
   assert.equal(mismatch.result, "apple_account_mismatch");
   assert.equal(mismatch.appleResponse, "top_level_record_name");
+  assert.equal((await f.execution.status(subject)).available, true);
+  assert.equal((await f.execution.status(subject)).identityEndpoint, "caller");
   const pending = await f.enrollment();
   assert.equal((await f.execution.start({ ticket: pending.finish.ticket, publicKey: pending.key.publicKey, name: "Fixture device" })).deviceId, pending.start.deviceId);
   const wrongKey = await signer();
@@ -240,6 +246,45 @@ test("public caller lookupInfo record name proves exact pin; conflicting or miss
   await f.enroll();
   assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "both_record_names");
   assert.deepEqual(f.sessionCredential(), before);
+});
+
+test("explicit legacy public current endpoint proves only exact top-level record name with one fresh token and no caller retry", async t => {
+  const f = await setup(t);
+  f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT = "current";
+  await f.browserConnected();
+  const before = f.sessionCredential();
+  const mismatch = await f.enrollment("other-web-token");
+  await assert.rejects(f.execution.finish(mismatch.finish), err("account_mismatch"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.result, "apple_account_mismatch");
+  f.publicShape("lookup");
+  const nestedOnly = await f.enrollment();
+  await assert.rejects(f.execution.finish(nestedOnly.finish), err("upstream_error"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "missing_record_name");
+  f.publicShape("conflict");
+  const conflicting = await f.enrollment();
+  await assert.rejects(f.execution.finish(conflicting.finish), err("upstream_error"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "conflicting_record_names");
+  for (const [shape, reason] of [["malformed-lookup", "missing_record_name"], ["mixed", "invalid_identity_list"]] as const) {
+    f.publicShape(shape);
+    const malformed = await f.enrollment();
+    await assert.rejects(f.execution.finish(malformed.finish), err("upstream_error"));
+    assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, reason);
+  }
+  f.publicShape("identity-error");
+  const errored = await f.enrollment();
+  await assert.rejects(f.execution.finish(errored.finish), err("upstream_error"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleError, "ACCESS_DENIED");
+  assert.equal(f.count("icloud_execution_devices"), 0);
+  f.publicShape("top");
+  await f.enroll();
+  const status = await f.execution.status(subject);
+  assert.equal(status.identityEndpoint, "current");
+  assert.equal(status.lastEnrollmentAttempt?.result, "succeeded");
+  assert.equal(status.lastEnrollmentAttempt?.appleResponse, "top_level_record_name");
+  assert.deepEqual(f.remoteRequests, Array(7).fill(`/database/1/${product.container}/production/public/users/current`));
+  assert.deepEqual(f.sessionCredential(), before);
+  f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT = "private";
+  assert.equal((await f.execution.status(subject)).available, false);
 });
 
 test("identity diagnostics distinguish HTTP errors, forbidden redirects and a qualification withdrawal without accepting a device", async t => {
