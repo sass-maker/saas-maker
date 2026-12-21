@@ -116,7 +116,8 @@ const executionCommandInput = z.discriminatedUnion("action", [executionActions("
 // The MCP tool input has a plain object root for connector clients. The
 // discriminated schema above remains authoritative for action/args matching.
 const executionCommandCatalogue = commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({
-  action: actions, args: z.union(Object.values(actionArgs)),
+  action: actions.describe("Choose an Anchor action, then use the matching arguments schema."),
+  args: z.union(Object.entries(actionArgs).map(([action, schema]) => schema.describe(`Arguments for ${action}.`))),
 });
 const planBlockInput = z.strictObject({ id: uuid });
 const nativeStateInput = z.strictObject({});

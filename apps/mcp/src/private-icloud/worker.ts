@@ -130,7 +130,10 @@ function executionTools(execution: NativeICloudExecution, specs: Readonly<Record
     // Preserve the original schemas on direct calls. The qualification-only
     // explicit path uses a closed union of the supported native schemas.
     const input = z.union(Object.entries(specs).map(([name, spec]) => z.strictObject({ tool: z.literal(name), args: spec.schema })));
-    const catalogue = z.strictObject({ tool: z.enum(Object.keys(specs)), args: z.union(Object.values(specs).map(spec => spec.schema)) });
+    const catalogue = z.strictObject({
+      tool: z.enum(Object.keys(specs)).describe("Choose the existing Calorie tool name."),
+      args: z.union(Object.entries(specs).map(([name, spec]) => spec.schema.describe(`Arguments for ${name}.`))),
+    });
     jobs.calorie_execute_device_tool = {
       description: "Explicitly queue a supported Calorie saved-food or food-entry action on the opted-in native app. The nested write requires confirm=true after user approval. Poll get_device_execution_job for actual completion.",
       schema: z.toJSONSchema(catalogue), write: true, destructive: true,

@@ -6,9 +6,10 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { NativeICloudExecution } from "../private-icloud/execution.js";
 import { calorieExecutionTools } from "../private-icloud/calorie-records.js";
 import { anchorExecutionTools } from "../private-icloud/anchor-commands.js";
+import { anchorProduct, anchorTools } from "../private-icloud/anchor.js";
 import { calorieProduct, calorieTools } from "../private-icloud/calorie.js";
 import { createPrivateICloudWorker } from "../private-icloud/worker.js";
-import { CloudKitError } from "../private-icloud/cloudkit.js";
+import { CloudKitError, type CloudKitProduct } from "../private-icloud/cloudkit.js";
 import { digest, encrypt } from "../private-icloud/session.js";
 import { HOSTED_ROUTES, routeForActivation } from "../hosted.js";
 
@@ -75,7 +76,7 @@ async function setup(t: TestContext) {
     ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-browser-api", ICLOUD_NATIVE_API_TOKEN: "synthetic-native-api",
     ICLOUD_SESSION_SECRET: "synthetic-test-session-secret-32-character-minimum",
     AUTH0_ISSUER: `https://execution-fixture-${++fixture}.auth0.com/`, AUTH0_BROWSER_CLIENT_ID: "fixture-client",
-    ICLOUD_WRITES_ENABLED: "qualification", ICLOUD_QUALIFICATION_SUBJECT: subject,
+    ICLOUD_WRITES_ENABLED: "qualification", ICLOUD_QUALIFICATION_SUBJECT: subject, ICLOUD_QUALIFICATION_GROUPS: "",
     ICLOUD_DEVICE_EXECUTION_ENABLED: "qualification", ICLOUD_EXECUTION_JOBS_ENABLED: "qualification",
   };
   const remoteRequests: string[] = [];
@@ -102,12 +103,12 @@ async function setup(t: TestContext) {
   sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, otherSubject, otherOwner);
   const execution = new NativeICloudExecution(product, env, tools);
   const worker = createPrivateICloudWorker(product, calorieTools, { execution: { specs: tools, automatic: true } });
-  async function grant(scope: string, who = subject) {
+  async function grant(scope: string, who = subject, selected: CloudKitProduct = product) {
     return new SignJWT({ scope }).setProtectedHeader({ alg: "RS256", kid: "fixture" }).setIssuer(env.AUTH0_ISSUER)
-      .setAudience(product.audience).setSubject(who).setIssuedAt().setExpirationTime("5m").sign(oauthKey.privateKey);
+      .setAudience(selected.audience).setSubject(who).setIssuedAt().setExpirationTime("5m").sign(oauthKey.privateKey);
   }
-  async function rpc(bearer: string, method: string, name?: string, args?: object) {
-    const response = await worker.fetch(new Request(product.origin + "/mcp", { method: "POST", headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: args } }) }), env);
+  async function rpc(bearer: string, method: string, name?: string, args?: object, selectedWorker = worker, selected: CloudKitProduct = product) {
+    const response = await selectedWorker.fetch(new Request(selected.origin + "/mcp", { method: "POST", headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: args } }) }), env);
     return response.json() as Promise<{ result?: { tools?: { name: string; inputSchema: Record<string, unknown> }[]; isError?: boolean; structuredContent?: { item?: Record<string, unknown>; error?: { code: string } } }; error?: object }>;
   }
   async function post(path: string, body: object) {
@@ -208,6 +209,8 @@ test("identity-only gate permits signed heartbeat, stateless challenge, no repla
   assert.equal(explicit.inputSchema.type, "object");
   assert.ok(explicit.inputSchema.properties);
   assert.equal(explicit.inputSchema.anyOf, undefined);
+  const argsSchema = (explicit.inputSchema.properties as { args: { anyOf: { description: string }[] } }).args;
+  for (const tool of capabilities) assert.ok(argsSchema.anyOf.some(variant => variant.description === `Arguments for ${tool}.`));
   const denied = await f.rpc(full, "tools/call", "calorie_execute_device_tool", { tool: "delete_journal_record", args: deleteArgs });
   assert.equal(denied.result!.structuredContent!.error!.code, "unavailable");
   assert.equal(f.count("icloud_execution_jobs"), 0);
@@ -225,6 +228,36 @@ test("turning off the product write gate prevents an already queued mutation fro
   const read = (await f.queue("get_journal_record", getArgs))!;
   assert.equal((await f.heartbeat(device)).job?.jobId, read.jobId);
   assert.equal((await f.execution.getJob(subject, write.jobId)).state, "queued");
+});
+
+test("Anchor owner catalogue publishes all object schemas but cannot dispatch a command while jobs gate is off", async t => {
+  const f = await setup(t);
+  const anchor = { ...anchorProduct, origin: "https://fixture-anchor-execution.example", audience: "https://mcp.example/anchor/mcp" };
+  const worker = createPrivateICloudWorker(anchor, anchorTools, { execution: { specs: anchorExecutionTools } });
+  f.env.ICLOUD_EXECUTION_JOBS_ENABLED = "0";
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands";
+  f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(anchor.id, subject, owner);
+  const full = await f.grant("anchor.read anchor.icloud.write", subject, anchor);
+  const list = (await f.rpc(full, "tools/list", undefined, undefined, worker, anchor)).result!.tools!;
+  for (const name of Object.keys(anchorExecutionTools)) {
+    const tool = list.find(entry => entry.name === name)!;
+    assert.equal(tool.inputSchema.type, "object");
+    assert.equal(tool.inputSchema.oneOf, undefined);
+    assert.equal(tool.inputSchema.anyOf, undefined);
+  }
+  const command = list.find(entry => entry.name === "anchor_execute_command")!;
+  const argsSchema = (command.inputSchema.properties as { args: { anyOf: { description: string }[] } }).args;
+  assert.ok(argsSchema.anyOf.some(variant => variant.description === "Arguments for create_block."));
+  assert.ok(argsSchema.anyOf.some(variant => variant.description === "Arguments for end_focus."));
+  const call = { id: uuid, action: "create_block", expectedSessionID: null, confirm: true, args: {
+    blockID: uuid, title: "Fixture", plannedStart: "2026-12-21T00:00:00Z", plannedSeconds: 300, kind: "focus", flexibility: "fixed",
+  } };
+  assert.equal((await f.rpc(full, "tools/call", "anchor_execute_command", call, worker, anchor)).result!.structuredContent!.error!.code, "unavailable");
+  const read = await f.grant("anchor.read", subject, anchor);
+  assert.equal((await f.rpc(read, "tools/call", "anchor_execute_command", call, worker, anchor)).result!.structuredContent!.error!.code, "insufficient_scope");
+  const other = await f.grant("anchor.read anchor.icloud.write", otherSubject, anchor);
+  assert.ok(!(await f.rpc(other, "tools/list", undefined, undefined, worker, anchor)).result!.tools!.some(tool => tool.name === "anchor_execute_command"));
+  assert.equal(f.count("icloud_execution_jobs"), 0);
 });
 
 test("claimed mutation has stable dedupe through browser reconnect, rejects exact invalid receipt, accepts indeterminate receipt and acknowledges replay", async t => {
