@@ -81,6 +81,7 @@ async function setup(t: TestContext) {
   };
   const remoteRequests: string[] = [];
   let rejectDirect = false, failPublic = false;
+  let publicShape: "top" | "lookup" | "both" | "conflict" | "missing" = "top";
   t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.href === `${env.AUTH0_ISSUER}.well-known/jwks.json`) return Response.json({ keys: [jwk] });
@@ -91,7 +92,12 @@ async function setup(t: TestContext) {
       assert.equal(url.searchParams.get("ckAPIToken"), env.ICLOUD_NATIVE_API_TOKEN);
       if (failPublic) return Response.json({ serverErrorCode: "ACCESS_DENIED" }, { status: 403 });
       const token = url.searchParams.get("ckWebAuthToken");
-      return Response.json({ users: [{ userRecordName: token === "other-web-token" ? otherOwner : owner }] }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "discard-this-rotated-token" } });
+      const name = token === "other-web-token" ? otherOwner : owner;
+      const identity = publicShape === "top" ? { userRecordName: name } : publicShape === "lookup" ? { lookupInfo: { userRecordName: name } } :
+        publicShape === "both" ? { userRecordName: name, lookupInfo: { userRecordName: name } } :
+        publicShape === "conflict" ? { userRecordName: name, lookupInfo: { userRecordName: name === owner ? otherOwner : owner } } :
+        { lookupInfo: { emailAddress: "fixture@example.com" } };
+      return Response.json({ users: [identity] }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "discard-this-rotated-token" } });
     }
     assert.equal(url.searchParams.get("ckAPIToken"), env.CLOUDKIT_API_TOKEN);
     if (rejectDirect) return Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED" }, { status: 421 });
@@ -145,18 +151,25 @@ async function setup(t: TestContext) {
     const tool = tools[name], parsed = tool.parse(args);
     return execution.enqueue(subject, name, parsed, tool.operationKey(parsed), requireDisconnected);
   }
-  return { env, sql, execution, remoteRequests, grant, rpc, post, enroll, enrollment, signed, heartbeat, browserConnected, count, queue,
-    rejectDirect() { rejectDirect = true; }, failPublic() { failPublic = true; } };
+  function sessionCredential() {
+    return sql.prepare(`SELECT product,subject,apple_owner,encrypted_token,lease_id,lease_until,credential_source,
+      token_updated_at,disconnected_at,disconnect_reason,native_attempt_at,native_browser_required_at FROM icloud_sessions WHERE product=? AND subject=?`).get(product.id, subject);
+  }
+  return { env, sql, execution, remoteRequests, grant, rpc, post, enroll, enrollment, signed, heartbeat, browserConnected, count, queue, sessionCredential,
+    rejectDirect() { rejectDirect = true; }, failPublic() { failPublic = true; }, publicShape(shape: typeof publicShape) { publicShape = shape; } };
 }
 
 test("execution enrollment proves only exact pinned caller via public identity without replacing browser credential", async t => {
   const f = await setup(t);
   await f.browserConnected();
-  const before = f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject);
+  const before = f.sessionCredential();
   await assert.rejects(f.execution.begin(otherSubject), err("unavailable"));
   const other = await f.enrollment("other-web-token");
   await assert.rejects(f.execution.finish(other.finish), err("account_mismatch"));
   assert.equal(f.count("icloud_execution_devices"), 0);
+  const mismatch = (await f.execution.status(subject)).lastEnrollmentAttempt!;
+  assert.equal(mismatch.result, "apple_account_mismatch");
+  assert.equal(mismatch.appleResponse, "top_level_record_name");
   const pending = await f.enrollment();
   assert.equal((await f.execution.start({ ticket: pending.finish.ticket, publicKey: pending.key.publicKey, name: "Fixture device" })).deviceId, pending.start.deviceId);
   const wrongKey = await signer();
@@ -167,10 +180,14 @@ test("execution enrollment proves only exact pinned caller via public identity w
   await assert.rejects(f.execution.finish(pending.finish), err("invalid_enrollment"));
   await assert.rejects(f.execution.begin(subject), err("device_limit"));
   assert.equal(f.count("icloud_execution_devices"), 1);
-  assert.deepEqual(f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject), before);
+  assert.deepEqual(f.sessionCredential(), before);
   assert.deepEqual(f.remoteRequests, Array(2).fill(`/database/1/${product.container}/production/public/users/caller`));
   assert.equal(f.count("icloud_execution_enrollments"), 0);
   assert.equal((await f.execution.status(subject)).device?.online, false);
+  const last = (await f.execution.status(subject)).lastEnrollmentAttempt!;
+  assert.equal(last.result, "succeeded");
+  assert.equal(last.appleHttpStatus, 200);
+  assert.equal(last.appleResponse, "top_level_record_name");
   assert.deepEqual(await f.execution.list(otherSubject), { items: [] });
   const otherProduct = new NativeICloudExecution({ ...product, id: "anchor" }, f.env, tools);
   await assert.rejects(otherProduct.challenge({ deviceId: pending.start.deviceId, purpose: "poll" }), err("invalid_device"));
@@ -179,13 +196,63 @@ test("execution enrollment proves only exact pinned caller via public identity w
 test("execution enrollment fails closed if Apple cannot verify public caller; no session touch", async t => {
   const f = await setup(t);
   await f.browserConnected();
-  const before = f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject);
+  const before = f.sessionCredential();
   const pending = await f.enrollment();
   f.failPublic();
   await assert.rejects(f.execution.finish(pending.finish), err("upstream_error"));
   assert.equal(f.count("icloud_execution_devices"), 0);
   assert.equal(f.count("icloud_execution_enrollments"), 0);
-  assert.deepEqual(f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject), before);
+  assert.deepEqual(f.sessionCredential(), before);
+  const attempt = (await f.execution.status(subject)).lastEnrollmentAttempt!;
+  assert.equal(attempt.result, "apple_request_failed");
+  assert.equal(attempt.appleHttpStatus, 403);
+  assert.equal(attempt.appleError, "ACCESS_DENIED");
+  assert.equal(attempt.appleResponse, "http_response");
+});
+
+test("public caller lookupInfo record name proves exact pin; conflicting or missing identity fails closed with bounded diagnostics", async t => {
+  const f = await setup(t);
+  await f.browserConnected();
+  const before = f.sessionCredential();
+  f.publicShape("lookup");
+  const wrong = await f.enrollment("other-web-token");
+  await assert.rejects(f.execution.finish(wrong.finish), err("account_mismatch"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "lookup_record_name");
+  f.publicShape("conflict");
+  const conflicting = await f.enrollment();
+  await assert.rejects(f.execution.finish(conflicting.finish), err("upstream_error"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "conflicting_record_names");
+  f.publicShape("missing");
+  const missing = await f.enrollment();
+  await assert.rejects(f.execution.finish(missing.finish), err("upstream_error"));
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "missing_record_name");
+  assert.equal(f.count("icloud_execution_devices"), 0);
+  f.publicShape("lookup");
+  const nested = await f.enroll();
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "lookup_record_name");
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.result, "succeeded");
+  await f.execution.revoke(subject, nested.start.deviceId);
+  f.publicShape("both");
+  await f.enroll();
+  assert.equal((await f.execution.status(subject)).lastEnrollmentAttempt?.appleResponse, "both_record_names");
+  assert.deepEqual(f.sessionCredential(), before);
+});
+
+test("verified caller with device persistence conflict records failure without altering browser session", async t => {
+  const f = await setup(t);
+  await f.browserConnected();
+  const before = f.sessionCredential();
+  const pending = await f.enrollment();
+  const otherDevice = await signer();
+  f.sql.prepare("INSERT INTO icloud_execution_devices(product,subject,apple_owner,device_id,public_key,name,created_at) VALUES(?,?,?,?,?,?,?)")
+    .run(product.id, subject, owner, "b".repeat(64), otherDevice.publicKey, "Existing device", Date.now());
+  await assert.rejects(f.execution.finish(pending.finish), err("invalid_enrollment"));
+  const status = await f.execution.status(subject);
+  assert.equal(status.lastEnrollmentAttempt?.result, "device_persistence_failed");
+  assert.equal(status.lastEnrollmentAttempt?.appleResponse, "top_level_record_name");
+  assert.equal(f.count("icloud_execution_devices"), 1);
+  assert.equal(f.count("icloud_execution_enrollments"), 0);
+  assert.deepEqual(f.sessionCredential(), before);
 });
 
 test("identity-only gate permits signed heartbeat, stateless challenge, no replay or job dispatch", async t => {

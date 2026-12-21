@@ -254,12 +254,19 @@ user confirms revocation. The ticketed
 Device execution is a separate consent and key from native web-token renewal.
 The companion verifies the native-issued web token only using the product's
 Production public `users/caller` endpoint and compares its returned record name
-with the existing exact Apple owner pin. It discards both that token and any
+with the existing exact Apple owner pin. A non-discoverable caller may supply
+only the documented `lookupInfo.userRecordName`. If both forms supply record
+names they must match exactly. Names, email addresses and phone numbers never
+serve as proof. It discards both that token and any
 rotated token. The native app uses its own private CloudKit or SwiftData APIs
 for all journal operations. Browser sessions remain independent.
 
-Apply additive migration `0007_device_execution.sql` before the companion
-release. Enable `ICLOUD_DEVICE_EXECUTION_ENABLED=qualification` and the gateway
+Apply additive migrations `0007_device_execution.sql` and
+`0008_execution_identity_diagnostics.sql` before this companion release. The
+last verified enrollment attempt retains only a terminal category, timestamp,
+Apple HTTP status and bounded error/response-shape classification. The exact
+owning subject can read that diagnostic in `get_device_execution_status`.
+Tokens, response bodies and Apple record names are never recorded as diagnostics. Enable `ICLOUD_DEVICE_EXECUTION_ENABLED=qualification` and the gateway
 `<product>-icloud-execution` marker for the exact qualification subject. The
 matching native app must explicitly consent and enter a ticket from
 `begin_device_execution_enrollment`. The separate gateway

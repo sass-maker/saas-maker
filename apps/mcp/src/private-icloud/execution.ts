@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct } from "./cloudkit.js";
+import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct, type AppleIdentityDiagnostic } from "./cloudkit.js";
 import { enrollFinishInput, enrollStartInput, importDeviceKey, verifySignature } from "./device.js";
 import { digest, randomTicket, type ICloudSessionBindings } from "./session.js";
 
@@ -63,6 +63,13 @@ const safeErrors = new Set([
   "protected_record", "save_failed", "execution_unconfirmed", "unavailable", "invalid_response",
   "sync_failed", "result_rejected", "device_unavailable", "cancelled", "execution_rejected",
 ]);
+
+type EnrollmentAttempt = "apple_request_failed" | "apple_account_mismatch" | "device_persistence_failed" | "succeeded";
+type EnrollmentDiagnosticRow = {
+  execution_attempt_at: number | null; execution_attempt_result: EnrollmentAttempt | null;
+  execution_apple_http_status: number | null; execution_apple_error: AppleIdentityDiagnostic["error"];
+  execution_apple_response: AppleIdentityDiagnostic["response"] | null;
+};
 
 type Device = {
   subject: string; apple_owner: string; device_id: string; public_key: string; name: string;
@@ -213,9 +220,26 @@ export class NativeICloudExecution {
       WHERE product=? AND subject=? AND apple_owner=? AND ticket_hash=? AND device_id=? AND challenge=? AND expires_at>? AND claim_id IS NULL`)
       .bind(claim, now + enrollmentClaimLifetime, ...match, now).run();
     if (claimed.meta.changes !== 1) throw invalidEnrollment();
+    let diagnostic: AppleIdentityDiagnostic | undefined;
+    let attempt: EnrollmentAttempt = "apple_request_failed", finalized = false;
+    const recordAttempt = (result: EnrollmentAttempt, at = Date.now()) => db.prepare(`UPDATE icloud_sessions SET execution_attempt_at=?,
+      execution_attempt_result=CASE WHEN ?='succeeded' AND NOT EXISTS (SELECT 1 FROM icloud_execution_devices d
+        WHERE d.product=icloud_sessions.product AND d.subject=icloud_sessions.subject AND d.apple_owner=icloud_sessions.apple_owner AND d.device_id=? AND d.public_key=? AND d.created_at=?)
+        THEN 'device_persistence_failed' ELSE ? END,
+      execution_apple_http_status=?, execution_apple_error=?, execution_apple_response=?
+      WHERE product=? AND subject=? AND apple_owner=? AND EXISTS (SELECT 1 FROM icloud_execution_enrollments e
+        WHERE e.product=icloud_sessions.product AND e.subject=icloud_sessions.subject AND e.apple_owner=icloud_sessions.apple_owner AND e.claim_id=?)`)
+      .bind(at, result, input.deviceId, row.public_key, at, result, diagnostic?.status ?? null, diagnostic?.error ?? null, diagnostic?.response ?? null,
+        this.product.id, row.subject, row.apple_owner, claim);
+    const deleteClaim = () => db.prepare("DELETE FROM icloud_execution_enrollments WHERE product=? AND subject=? AND claim_id=?")
+      .bind(this.product.id, row.subject, claim);
     try {
-      const appleOwner = await verifyNativeAppleIdentity(this.product, apiToken, input.webToken);
-      if (appleOwner !== row.apple_owner) throw new CloudKitError("account_mismatch", "Use the Apple Account previously connected to this MCP.");
+      const appleOwner = await verifyNativeAppleIdentity(this.product, apiToken, input.webToken, observed => { diagnostic = observed; });
+      if (appleOwner !== row.apple_owner) {
+        attempt = "apple_account_mismatch";
+        throw new CloudKitError("account_mismatch", "Use the Apple Account previously connected to this MCP.");
+      }
+      attempt = "device_persistence_failed";
       this.requireEnabled(row.subject);
       const completedAt = Date.now();
       const [inserted] = await db.batch([
@@ -224,13 +248,13 @@ export class NativeICloudExecution {
           FROM icloud_execution_enrollments e JOIN icloud_sessions s ON s.product=e.product AND s.subject=e.subject AND s.apple_owner=e.apple_owner
           WHERE e.product=? AND e.subject=? AND e.apple_owner=? AND e.ticket_hash=? AND e.device_id=? AND e.challenge=? AND e.claim_id=? AND e.claim_until>?
           ON CONFLICT DO NOTHING`).bind(completedAt, ...match, claim, completedAt),
-        db.prepare("DELETE FROM icloud_execution_enrollments WHERE product=? AND subject=? AND claim_id=?").bind(this.product.id, row.subject, claim),
+        recordAttempt("succeeded", completedAt), deleteClaim(),
       ]);
+      finalized = true;
       if (inserted?.meta.changes !== 1) throw invalidEnrollment();
       return { deviceId: input.deviceId, renewedAt: new Date(completedAt).toISOString() };
     } finally {
-      await db.prepare("DELETE FROM icloud_execution_enrollments WHERE product=? AND subject=? AND claim_id=?")
-        .bind(this.product.id, row.subject, claim).run();
+      if (!finalized) await db.batch([recordAttempt(attempt), deleteClaim()]);
     }
   }
 
@@ -262,7 +286,16 @@ export class NativeICloudExecution {
   }
   async status(subject: string) {
     const device = await this.deviceForSubject(subject);
-    return { available: this.canEnroll(subject), jobsEnabled: this.canQueue(subject), device: device ? this.visibleDevice(device) : null };
+    const attempt = await this.env.ICLOUD_DB.prepare(`SELECT execution_attempt_at,execution_attempt_result,execution_apple_http_status,
+      execution_apple_error,execution_apple_response FROM icloud_sessions WHERE product=? AND subject=?`)
+      .bind(this.product.id, subject).first<EnrollmentDiagnosticRow>();
+    return { available: this.canEnroll(subject), jobsEnabled: this.canQueue(subject), device: device ? this.visibleDevice(device) : null,
+      ...(attempt?.execution_attempt_at != null ? { lastEnrollmentAttempt: {
+        at: new Date(attempt.execution_attempt_at).toISOString(), result: attempt.execution_attempt_result,
+        appleHttpStatus: attempt.execution_apple_http_status, appleError: attempt.execution_apple_error,
+        appleResponse: attempt.execution_apple_response,
+      } } : {}),
+    };
   }
   async revoke(subject: string, deviceId: string) {
     const db = this.env.ICLOUD_DB;
