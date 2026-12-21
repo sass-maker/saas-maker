@@ -22,7 +22,7 @@ const pilotEmail = `mailto:${pilotRecipient}?subject=${encodeURIComponent(pilotS
     <h2 id="commission-title">Verify one AI-built feature before release.</h2>
     <details class="pilot-sample">
       <summary data-app-health-event="pilot_sample_opened">Read a sample report</summary>
-      <h3>Anime List · Invalid links</h3>
+      <h3 id="pilot-example">Anime List · Invalid links</h3>
       <p>
         <strong>10/17 checks passed before the repair, 17/17 after.</strong>
         Three missing pages returned a 200 success status.
@@ -149,6 +149,7 @@ const pilotEmail = `mailto:${pilotRecipient}?subject=${encodeURIComponent(pilotS
     font: inherit;
     cursor: pointer;
   }
+  #pilot-example,
   #commission-title {
     scroll-margin-top: 4rem;
   }
