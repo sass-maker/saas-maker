@@ -614,7 +614,7 @@ test("monitor accepts staged Calorie reads only when the configured write activa
     }
     return productionFetch(request);
   };
-  const writeProducts = ["anchor", "anime-list", "swe-interview-prep", "calorie-icloud-read"];
+  const writeProducts = ["anchor", "anime-list", "swe-interview-prep"];
   const staged = await runProductionMonitor({ fetchImpl: readStage, writeProducts });
   assert.equal(staged.checks.find((check) => check.plugin === "calorie" && check.id === "oauth-resource")?.status, "passed");
   const active = await runProductionMonitor({ fetchImpl: readStage, writeProducts: [...writeProducts, "calorie"] });
@@ -949,7 +949,7 @@ test("RolePatch requires its exact public catalog without requiring account auth
 
 
 test("Anchor direct monitoring follows staged read and explicitly activated iCloud write scopes", async () => {
-  const base = ["anchor", "anime-list", "swe-interview-prep", "calorie-icloud-read", "calorie", "anchor-icloud-read"];
+  const base = ["anchor", "anime-list", "swe-interview-prep", "calorie", "anchor-icloud-read"];
   for (const writeEnabled of [false, true]) {
     const writeProducts = writeEnabled ? [...base, "anchor-icloud"] : base;
     const anchorUrl = "https://mcp.significanthobbies.com/anchor/mcp";

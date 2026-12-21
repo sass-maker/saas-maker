@@ -701,10 +701,10 @@ test("gateway renewal scopes are independently activated on the companion route"
   assert.equal(anchorRead.toolScopes?.begin_icloud_device_enrollment, undefined);
   const anchorFull = routeForActivation(anchor, ["anchor", "anchor-icloud-read", "anchor-icloud", "anchor-icloud-renewal"]);
   assert.deepEqual(anchorFull.toolScopes?.begin_icloud_device_enrollment, ["anchor.read", "anchor.icloud.write"]);
-  assert.equal(routeForActivation(calorie, ["calorie", "calorie-icloud-read", "calorie-icloud-renewal"]).toolScopes?.list_icloud_devices, undefined);
-  const calorieRead = routeForActivation(calorie, ["calorie-icloud-read", "calorie-icloud-shared", "calorie-icloud-renewal"]);
+  assert.equal(routeForActivation(calorie, ["calorie"]).toolScopes?.list_icloud_devices, undefined);
+  const calorieRead = routeForActivation(calorie, ["calorie-icloud-renewal"]);
   assert.deepEqual(calorieRead.toolScopes?.list_icloud_devices, ["calorie.read"]);
   assert.equal(calorieRead.toolScopes?.begin_icloud_device_enrollment, undefined);
-  const calorieFull = routeForActivation(calorie, ["calorie", "calorie-icloud-read", "calorie-icloud-shared", "calorie-icloud-renewal"]);
+  const calorieFull = routeForActivation(calorie, ["calorie", "calorie-icloud-renewal"]);
   assert.deepEqual(calorieFull.toolScopes?.begin_icloud_device_enrollment, ["calorie.read", "calorie.write"]);
 });

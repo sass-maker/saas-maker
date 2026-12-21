@@ -199,10 +199,12 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     writeScope: "calorie.write",
     preserveLegacyReads: true,
     serverName: "calorie-by-significant-hobbies",
-    upstreamUrl: "https://calorie.significanthobbies.com/api/icloud/mcp",
+    upstreamUrl: "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
+    upstreamTimeoutMs: 45_000,
     toolScopes: {
       connect_icloud: ["calorie.read"],
       get_icloud_connection: ["calorie.read"],
+      request_icloud_disconnect: ["calorie.read"],
       get_daily_nutrition: ["calorie.read"],
       get_nutrition_history: ["calorie.read"],
       search_saved_foods: ["calorie.read"],
@@ -510,37 +512,18 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
       },
     };
   }
-  if (route.kind === "native" && route.id === "calorie" && writeProducts.includes("calorie-icloud-read") &&
-      writeProducts.includes("calorie-icloud-shared")) {
+  if (route.kind === "native" && route.id === "calorie" && writeProducts.includes("calorie-icloud-renewal")) {
     route = {
       ...route,
-      upstreamUrl: "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
-      upstreamTimeoutMs: 45_000,
-      toolScopes: { ...route.toolScopes, request_icloud_disconnect: ["calorie.read"],
-        ...(writeProducts.includes("calorie-icloud-renewal") ? {
-          list_icloud_devices: ["calorie.read"],
-          begin_icloud_device_enrollment: ["calorie.read", "calorie.write"],
-          revoke_icloud_device: ["calorie.read", "calorie.write"],
-        } : {}),
+      toolScopes: {
+        ...route.toolScopes,
+        list_icloud_devices: ["calorie.read"],
+        begin_icloud_device_enrollment: ["calorie.read", "calorie.write"],
+        revoke_icloud_device: ["calorie.read", "calorie.write"],
       },
     };
   }
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;
-  if (route.id === "calorie" && !writeProducts.includes("calorie-icloud-read")) {
-    // The previous connection remains available until the product's new private
-    // iCloud endpoint and Apple authorization have passed qualification.
-    return {
-      id: route.id,
-      kind: "adapter",
-      audience: route.audience,
-      hosts: route.hosts,
-      challengeSecret: "OPENAI_CHALLENGE_CALORIE",
-      authMode: "federated",
-      oauthAudience: "https://mcp.significanthobbies.com/calorie/mcp",
-      scope: "calorie.read",
-      app: APP_DEFINITIONS.calorie,
-    };
-  }
   const write = route.writeScope;
   const toolScopes = Object.fromEntries(Object.entries(route.toolScopes ?? {}).filter(([, scopes]) => !scopes.includes(write)));
   const { writeScope: _disabledWrite, ...readRoute } = route;
