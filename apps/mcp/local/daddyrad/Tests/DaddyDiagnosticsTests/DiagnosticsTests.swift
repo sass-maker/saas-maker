@@ -114,7 +114,13 @@ extension DiagnosticsTests {
         guard case .object(let data) = try SmartCleanup.summary(home: home) else { return XCTFail() }
         XCTAssertEqual(data["totalBytes"], 10)
         XCTAssertFalse(String(describing: data).contains("private"))
-        for invalid in ["{}", fixture.replacingOccurrences(of: "ready", with: "/private"), String(repeating: "a", count: 131073)] {
+        let firstLaunch = fixture.replacingOccurrences(of: "2026-12-21T00:00:00Z", with: "")
+        let capacityOnly = firstLaunch.replacingOccurrences(of: #""categories":\[.*\]"#, with: #""categories":[]"#, options: .regularExpression)
+        try Data(capacityOnly.utf8).write(to: file)
+        guard case .object(let capacity) = try SmartCleanup.summary(home: home) else { return XCTFail() }
+        XCTAssertEqual(capacity["updatedAt"], "")
+        XCTAssertEqual(capacity["freeBytes"], 5)
+        for invalid in [firstLaunch, "{}", fixture.replacingOccurrences(of: "ready", with: "/private"), String(repeating: "a", count: 131073)] {
             try Data(invalid.utf8).write(to: file)
             XCTAssertThrowsError(try SmartCleanup.summary(home: home))
         }

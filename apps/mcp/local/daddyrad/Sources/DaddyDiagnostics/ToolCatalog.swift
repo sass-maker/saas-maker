@@ -21,7 +21,7 @@ public enum ToolCatalog {
     }
     public static let tools: [Tool] = [
         tool("daddy_capabilities", "Inspect this connection's selected scopes, disclosure mode, limits and four native engines. No app installation or running UI is implied.", schema()),
-        tool("smart_cleanup_summary", "Read the last exported DaddyRad storage totals, cleanup categories and history. Check updatedAt and scanning before interpreting bytes. Requires --smart-cleanup.", schema()),
+        tool("smart_cleanup_summary", "Read the last exported DaddyRad storage totals, cleanup categories and history. Check updatedAt and scanning. An empty updatedAt means no scan results yet. Requires --smart-cleanup.", schema()),
         Tool(name: "smart_cleanup_review", description: "Bring DaddyRad to the foreground and request Smart Cleanup review when asked. Never approves or performs cleanup. Requires --smart-cleanup.",
              inputSchema: schema(), annotations: .init(readOnlyHint: false, destructiveHint: false, openWorldHint: false)),
         tool("activity_overview", "Start here for a daily or date-range recap of recorded Mac app time and most visited sites. Reports coverage separately. For live resource use call performance_snapshot.", activity()),
