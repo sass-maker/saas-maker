@@ -88,7 +88,7 @@ function apiURL(product: CloudKitProduct, path: CloudOperation, apiToken: string
   return url;
 }
 
-async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject) {
+async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject, observeStatus?: (status: number) => void) {
   try {
     const response = await fetch(url, {
       method: body ? "POST" : "GET",
@@ -97,6 +97,7 @@ async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject
       redirect: "manual",
       signal: AbortSignal.timeout(8_000),
     });
+    observeStatus?.(response.status);
     if (response.status >= 300 && response.status < 400) throw new Error("Unexpected redirect");
     return response;
   } catch {
@@ -104,28 +105,67 @@ async function cloudFetch(product: CloudKitProduct, url: URL, body?: CloudObject
   }
 }
 
+export interface AppleIdentityDiagnostic {
+  status: number | null;
+  error: AppleDiagnosticError | null;
+  response: "transport_failed" | "http_response" | "invalid_json" | "invalid_identity_list" |
+    "missing_record_name" | "conflicting_record_names" | "top_level_record_name" | "lookup_record_name" | "both_record_names";
+}
+
 /** A native device token proves only the caller identity through Apple's
  * public user endpoint. Never persist its replacement or authorize a private
  * Web Services request using this token. */
-export async function verifyNativeAppleIdentity(product: CloudKitProduct, apiToken: string, webToken: string) {
+export async function verifyNativeAppleIdentity(product: CloudKitProduct, apiToken: string, webToken: string,
+  observe: (diagnostic: AppleIdentityDiagnostic) => void = () => {}) {
   if (!/^iCloud\.[A-Za-z0-9.-]+$/u.test(product.container)) {
     throw new CloudKitError("unavailable", "Invalid CloudKit container configuration.");
   }
   const url = new URL(`https://api.apple-cloudkit.com/database/1/${product.container}/production/public/users/caller`);
   url.searchParams.set("ckAPIToken", apiToken);
   url.searchParams.set("ckWebAuthToken", webToken);
-  const response = await cloudFetch(product, url);
-  if (!response.ok) {
-    void response.body?.cancel().catch(() => {});
+  let response: Response, observedStatus: number | null = null;
+  try { response = await cloudFetch(product, url, undefined, status => { observedStatus = status; }); }
+  catch (error) {
+    observe({ status: observedStatus, error: null, response: observedStatus === null ? "transport_failed" : "http_response" });
+    throw error;
+  }
+  let data: CloudObject;
+  try { data = asObject(await response.json()); }
+  catch {
+    observe({ status: response.status, error: null, response: response.ok ? "invalid_json" : "http_response" });
+    throw new CloudKitError("upstream_error", response.ok ? "Apple did not identify the native device account." : "Apple could not verify the native device account.");
+  }
+  const error = diagnosticError(data, response.status);
+  if (!response.ok || error) {
+    observe({ status: response.status, error, response: "http_response" });
     throw new CloudKitError("upstream_error", "Apple could not verify the native device account.");
   }
-  let users: CloudObject[];
-  try { users = asObjects(asObject(await response.json()).users); }
-  catch { throw new CloudKitError("upstream_error", "Apple did not identify the native device account."); }
-  if (users.length !== 1 || typeof users[0]?.userRecordName !== "string" || !users[0].userRecordName) {
+  function invalidIdentity(shape: AppleIdentityDiagnostic["response"]): never {
+    observe({ status: response.status, error: null, response: shape });
     throw new CloudKitError("upstream_error", "Apple did not identify the native device account.");
   }
-  return users[0].userRecordName;
+  let users: CloudObject[];
+  try { users = asObjects(data.users); }
+  catch { return invalidIdentity("invalid_identity_list"); }
+  if (users.length !== 1) return invalidIdentity("invalid_identity_list");
+  const identity = users[0]!;
+  const identityError = diagnosticError(identity, response.status);
+  if (identityError) {
+    observe({ status: response.status, error: identityError, response: "http_response" });
+    throw new CloudKitError("upstream_error", "Apple could not verify the native device account.");
+  }
+  // Apple's UserIdentity may contain only lookupInfo when the caller is not
+  // discoverable. Accept only its documented record name, never a name, email
+  // or phone number. Two returned record names must agree exactly.
+  const lookup = identity.lookupInfo;
+  const lookupName = lookup && typeof lookup === "object" && !Array.isArray(lookup) ? (lookup as CloudObject).userRecordName : undefined;
+  const topName = identity.userRecordName;
+  const recordName = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 512 ? value : null;
+  const top = recordName(topName), nested = recordName(lookupName);
+  if ((topName != null && !top) || (lookupName != null && !nested) || (!top && !nested)) return invalidIdentity("missing_record_name");
+  if (top && nested && top !== nested) return invalidIdentity("conflicting_record_names");
+  observe({ status: response.status, error: null, response: top && nested ? "both_record_names" : top ? "top_level_record_name" : "lookup_record_name" });
+  return (top ?? nested)!;
 }
 
 export async function appleSignInURL(product: CloudKitProduct, apiToken: string) {
