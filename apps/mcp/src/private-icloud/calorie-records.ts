@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { ExecutionToolSpec } from './execution.js';
 import {
   checkCloudKitError,
   asObjects,
@@ -153,6 +154,57 @@ export const savedFoodLog = z.strictObject({
   confirm: z.literal(true),
 });
 export const schemaRequest = z.strictObject({ kind: recordKind });
+
+const executionKind = z.enum(['food', 'foodEntry']);
+const executionKey = recordKey.extend({ kind: executionKind, id: uuid });
+const executionCreate = recordCreate.extend({ kind: executionKind, id: uuid });
+const executionUpdate = recordUpdate.extend({ kind: executionKind, id: uuid });
+const executionDelete = recordDelete.extend({ kind: executionKind, id: uuid });
+const executionRecord = z.strictObject({
+  kind: executionKind, id: uuid, version, modifiedAt: z.number().int().nonnegative(),
+  data: z.record(z.string(), z.unknown()).nullable(),
+});
+
+function validateExecutionResult(tool: string, args: unknown, result: Record<string, unknown>, state: string) {
+  const requested = z.object({ id: uuid, kind: executionKind.optional() }).parse(args);
+  const record = executionRecord.parse(result);
+  const expectedKind = tool === 'log_saved_food' ? 'foodEntry' : requested.kind;
+  if (record.kind !== expectedKind || record.id.toLowerCase() !== requested.id.toLowerCase() || state === 'rejected' ||
+    (tool === 'delete_journal_record' && record.data !== null) ||
+    (tool !== 'get_journal_record' && tool !== 'delete_journal_record' && record.data === null)) {
+    throw new CloudKitError('invalid_response', 'The native Calorie receipt does not match the requested record.');
+  }
+  if (record.data) schemas[record.kind].parse(record.data);
+}
+
+function recordExecutionSpec(tool: string, schema: z.ZodType, write: boolean, description: string): ExecutionToolSpec {
+  return {
+    description, schema, write,
+    supports: args => tool === 'log_saved_food' || (typeof args === 'object' && args !== null && 'kind' in args && executionKind.safeParse(args.kind).success),
+    parse(args) {
+      const input = schema.parse(args) as { id: string; kind?: 'food' | 'foodEntry'; data?: unknown; foodId?: string };
+      if (input.kind && input.data !== undefined) {
+        const record = schemas[input.kind];
+        (tool === 'update_journal_record' ? record.partial() : record).parse(input.data);
+      }
+      return { ...input, id: input.id.toLowerCase(), ...(input.foodId ? { foodId: input.foodId.toLowerCase() } : {}) };
+    },
+    operationKey(args) {
+      if (!write) return null;
+      const input = args as { id: string; kind?: string; expectedVersion?: string };
+      return JSON.stringify([input.kind ?? 'foodEntry', input.id, input.expectedVersion ?? null]);
+    },
+    validateResult(args, result, state) { validateExecutionResult(tool, args, result, state); },
+  };
+}
+
+export const calorieExecutionTools = {
+  get_journal_record: recordExecutionSpec('get_journal_record', executionKey, false, 'Read a saved food or food entry on the enrolled native device.'),
+  create_journal_record: recordExecutionSpec('create_journal_record', executionCreate, true, 'Create a saved food or food entry on the enrolled native device.'),
+  update_journal_record: recordExecutionSpec('update_journal_record', executionUpdate, true, 'Update a saved food or food entry using its exact current version.'),
+  delete_journal_record: recordExecutionSpec('delete_journal_record', executionDelete, true, 'Delete a saved food or food entry using its exact current version.'),
+  log_saved_food: recordExecutionSpec('log_saved_food', savedFoodLog, true, 'Atomically log a saved food on the enrolled native device.'),
+};
 
 export function describeJournalSchema(kind: RecordKind) {
   return {

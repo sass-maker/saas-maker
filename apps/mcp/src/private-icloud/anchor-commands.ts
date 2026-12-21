@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ExecutionToolSpec } from "./execution.js";
 import { asObject, asObjects, checkCloudKitError, CloudKitError, type CloudKitClient, type CloudObject } from "./cloudkit.js";
 import { journalTool, qualificationTool } from "./worker.js";
 
@@ -110,6 +111,61 @@ function normalizedArgs(action: Action, value: unknown) {
   }
   return normalized;
 }
+const executionActions = <K extends Action>(action: K) => commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({ action: z.literal(action), args: actionArgs[action] });
+const executionCommandInput = z.discriminatedUnion("action", [executionActions("start_focus"), executionActions("pause_focus"), executionActions("resume_focus"), executionActions("extend_focus"), executionActions("end_focus"), executionActions("capture_distraction"), executionActions("dismiss_capture"), executionActions("copy_day"), executionActions("materialize_day"), executionActions("reconcile_template"), executionActions("create_block"), executionActions("update_block"), executionActions("delete_block"), executionActions("create_template"), executionActions("update_template"), executionActions("archive_template")]);
+const planBlockInput = z.strictObject({ id: uuid });
+const nativeStateInput = z.strictObject({});
+const nativeStateResult = z.strictObject({ activeSessionID: uuid.nullable(), sessionState: deviceSessionState, capturePresented: z.boolean(), capabilities: z.array(actions).max(actions.options.length) });
+const nativePlanBlockResult = z.strictObject({ id: uuid, version: timestamp, expectedUpdatedAt: timestamp, data: z.strictObject({
+  title, plannedStart: timestamp, plannedSeconds, kindRaw: kind, flexibilityRaw: flexibility,
+  stateRaw: z.enum(["planned", "inProgress", "completed", "skipped", "moved"]), updatedAt: timestamp, projectID: uuid.nullable(), templateID: uuid.nullable(),
+  templateOccurrenceDay: timestamp.nullable(), isTemplateOverride: z.boolean(),
+}) });
+const nativeCommandResult = z.strictObject({
+  id: uuid, action: actions, status: z.enum(["applied", "failed"]), completedAt: timestamp,
+  sessionID: uuid.nullable(), sessionState: receiptSessionState, capturePresented: z.boolean(),
+  result: z.strictObject({ affectedRecordIDs: z.array(uuid).max(500), affectedRecordCount: z.number().int().nonnegative() }).nullable(),
+  errorCode: errorCode.nullable(),
+});
+function invalidExecutionResult() { return new CloudKitError("invalid_response", "The native Anchor receipt does not match the requested operation."); }
+
+export const anchorExecutionTools: Record<string, ExecutionToolSpec> = {
+  anchor_get_native_state: {
+    description: "Request live state from the opted-in native Anchor app. Poll get_device_execution_job for the device receipt.",
+    schema: nativeStateInput, write: false, qualificationGroup: "anchor-commands",
+    parse: args => nativeStateInput.parse(args), operationKey: () => null,
+    validateResult(_args, result, state) {
+      if (state !== "read") throw invalidExecutionResult();
+      const receipt = nativeStateResult.parse(result);
+      if ((receipt.activeSessionID === null) !== (receipt.sessionState === "idle")) throw invalidExecutionResult();
+    },
+  },
+  anchor_get_native_plan_block: {
+    description: "Request a native planner block by UUID. Poll get_device_execution_job for its current expectedUpdatedAt before updating or deleting.",
+    schema: planBlockInput, write: false, qualificationGroup: "anchor-commands",
+    parse: args => planBlockInput.parse(args), operationKey: () => null,
+    validateResult(args, result, state) {
+      const request = planBlockInput.parse(args), receipt = nativePlanBlockResult.parse(result);
+      if (state !== "read" || request.id.toUpperCase() !== receipt.id.toUpperCase() || receipt.version !== receipt.expectedUpdatedAt || receipt.version !== receipt.data.updatedAt) throw invalidExecutionResult();
+    },
+  },
+  anchor_execute_command: {
+    description: "Queue a user-confirmed action for the single enrolled native Anchor app. Use the exact active session ID for focus controls, null for planning or start. Poll get_device_execution_job for the actual receipt.",
+    schema: executionCommandInput, write: true, qualificationGroup: "anchor-commands",
+    parse(args) {
+      const input = executionCommandInput.parse(args), expectedSessionID = input.expectedSessionID?.toUpperCase() ?? null;
+      if (activeFocusActions.has(input.action) !== (expectedSessionID !== null)) throw new CloudKitError("invalid_input", "Use the exact active session ID for focus controls and null for planning or start.");
+      return { ...input, id: input.id.toUpperCase(), expectedSessionID, args: normalizedArgs(input.action, input.args) };
+    },
+    operationKey: args => (args as { id: string }).id,
+    validateResult(args, result, state, code) {
+      const request = executionCommandInput.parse(args), receipt = nativeCommandResult.parse(result);
+      if (request.id.toUpperCase() !== receipt.id.toUpperCase() || request.action !== receipt.action ||
+        (state === "applied" ? receipt.status !== "applied" || receipt.errorCode !== null : state !== "rejected" || receipt.status !== "failed" || receipt.errorCode !== code)) throw invalidExecutionResult();
+    },
+  },
+};
+
 function decodeCommand(row: CloudObject, owner: string) {
   const id = identifier(row, "commandID");
   validateRecord(row, owner, "command", id);

@@ -2,10 +2,12 @@ import { z } from "zod";
 import { CloudKitError, type CloudKitClient, type CloudKitProduct } from "./cloudkit.js";
 import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant, type OAuthBindings } from "./oauth.js";
 import { ICloudSessions } from "./session.js";
+import { NativeICloudExecution, executionChallengeInput, executionSignedInput, executionDeviceInput, executionJobInput,
+  type ExecutionBindings, type ExecutionToolSpec } from "./execution.js";
 import { NativeICloudDevices, type NativeICloudBindings, enrollStartInput, enrollFinishInput, challengeInput,
   renewInput, revokeInput, revokeDeviceInput } from "./device.js";
 
-export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings {
+export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings, ExecutionBindings {
   ICLOUD_WRITES_ENABLED?: string;
   ICLOUD_QUALIFICATION_SUBJECT?: string;
   ICLOUD_QUALIFICATION_GROUPS?: string;
@@ -85,6 +87,65 @@ function nativeDeviceTools(devices: NativeICloudDevices): Record<string, Product
       async call({ subject }, args) { return devices.revoke(subject, revokeDeviceInput.parse(args).deviceId); },
     },
   };
+}
+
+function executionTools(execution: NativeICloudExecution, specs: Readonly<Record<string, ExecutionToolSpec>>, automatic: boolean) {
+  const queue = async (subject: string, name: string, args: unknown) => {
+    const spec = Object.hasOwn(specs, name) ? specs[name] : undefined;
+    if (!spec) throw new CloudKitError("invalid_input", "This native execution tool is unavailable.");
+    const input = spec.parse(args);
+    const job = await execution.enqueue(subject, name, input, spec.operationKey(input), false);
+    if (!job) throw new CloudKitError("unavailable", "Native device execution is unavailable.");
+    return job;
+  };
+  const identity: Record<string, ProductTool> = {
+    begin_device_execution_enrollment: {
+      description: "After the user explicitly agrees, issue a short-lived code to enroll their native app for device execution. Enter it in the app and allow execution. Apple browser pairing remains independent.",
+      schema: z.toJSONSchema(confirmed), write: true, destructive: false,
+      async call({ subject }, args) { confirmed.parse(args); return execution.begin(subject); },
+    },
+    get_device_execution_status: {
+      description: "Check whether the opted-in app is reachable and which exact tools it can execute while open. Browser iCloud connection status is separate.",
+      schema: z.toJSONSchema(empty), write: false, destructive: false,
+      async call({ subject }, args) { empty.parse(args); return execution.status(subject); },
+    },
+    list_device_execution_devices: {
+      description: "List the native device enrolled for execution on this account.",
+      schema: z.toJSONSchema(empty), write: false, destructive: false,
+      async call({ subject }, args) { empty.parse(args); return execution.list(subject); },
+    },
+    revoke_device_execution: {
+      description: "Revoke the native execution device and discard its encrypted queued requests and receipts. An already claimed operation may have been applied. Requires explicit confirmation.",
+      schema: z.toJSONSchema(executionDeviceInput), write: true, destructive: true,
+      async call({ subject }, args) { return execution.revoke(subject, executionDeviceInput.parse(args).deviceId); },
+    },
+  };
+  const jobs: Record<string, ProductTool> = {
+    get_device_execution_job: {
+      description: "Get a queued native execution job and its actual receipt. Only applied or read confirms success. An indeterminate state requires checking native data before any new operation.",
+      schema: z.toJSONSchema(executionJobInput), write: false, destructive: false,
+      async call({ subject }, args) { return execution.getJob(subject, executionJobInput.parse(args).jobId); },
+    },
+  };
+  if (automatic) {
+    // Preserve the original schemas on direct calls. The qualification-only
+    // explicit path uses a closed union of the supported native schemas.
+    const input = z.union(Object.entries(specs).map(([name, spec]) => z.strictObject({ tool: z.literal(name), args: spec.schema })));
+    jobs.calorie_execute_device_tool = {
+      description: "Explicitly queue a supported Calorie saved-food or food-entry action on the opted-in native app. The nested write requires confirm=true after user approval. Poll get_device_execution_job for actual completion.",
+      schema: z.toJSONSchema(input), write: true, destructive: true,
+      async call({ subject }, args) { const parsed = input.parse(args); return queue(subject, parsed.tool, parsed.args); },
+    };
+  } else {
+    for (const [name, spec] of Object.entries(specs)) {
+      jobs[name] = {
+        description: spec.description, schema: z.toJSONSchema(spec.schema), write: spec.write, destructive: spec.write,
+        ...(spec.qualificationGroup ? { qualificationGroup: spec.qualificationGroup } : {}),
+        async call({ subject }, args) { return queue(subject, name, args); },
+      };
+    }
+  }
+  return { identity, jobs };
 }
 
 function publicError(error: unknown) {
@@ -176,6 +237,33 @@ async function deviceRequest(request: Request, devices: NativeICloudDevices) {
     const reason = publicError(error);
     const status = reason.code === "busy" ? 409 :
       ["invalid_enrollment", "invalid_device", "account_mismatch", "browser_pairing_required"].includes(reason.code) ? 403 :
+      reason.code === "unavailable" ? 503 : reason.code === "upstream_error" ? 502 : 400;
+    return Response.json({ error: reason }, { status, headers: secureHeaders });
+  }
+}
+
+async function executionRequest(request: Request, execution: NativeICloudExecution) {
+  if (!execution.provisioned || request.method !== "POST") return new Response(null, { status: 404, headers: secureHeaders });
+  try {
+    if (!/^application\/json(?:\s*;|$)/iu.test(request.headers.get("Content-Type") ?? "")) throw new CloudKitError("invalid_input", "Use a JSON request.");
+    let input: unknown;
+    try { input = JSON.parse(await limitedText(request, 32_768)); }
+    catch { throw new CloudKitError("invalid_input", "Check the device execution request."); }
+    let result: object;
+    switch (new URL(request.url).pathname) {
+      case "/icloud/execution/enroll/start": result = await execution.start(enrollStartInput.parse(input)); break;
+      case "/icloud/execution/enroll/finish": result = await execution.finish(enrollFinishInput.parse(input)); break;
+      case "/icloud/execution/challenge": result = await execution.challenge(executionChallengeInput.parse(input)); break;
+      case "/icloud/execution/poll": result = await execution.poll(executionSignedInput.parse(input)); break;
+      case "/icloud/execution/complete": result = await execution.complete(executionSignedInput.parse(input)); break;
+      case "/icloud/execution/revoke": result = await execution.selfRevoke(executionSignedInput.parse(input)); break;
+      default: return new Response(null, { status: 404, headers: secureHeaders });
+    }
+    return Response.json(result, { headers: secureHeaders });
+  } catch (error) {
+    const reason = publicError(error);
+    const status = reason.code === "execution_job_expired" ? 410 : reason.code === "execution_result_rejected" ? 422 : reason.code === "busy" ? 409 :
+      ["invalid_enrollment", "invalid_device", "account_mismatch"].includes(reason.code) ? 403 :
       reason.code === "unavailable" ? 503 : reason.code === "upstream_error" ? 502 : 400;
     return Response.json({ error: reason }, { status, headers: secureHeaders });
   }
@@ -285,6 +373,7 @@ interface WorkerOptions {
   formatResult?: (name: string, data: object, isError: boolean) => object;
   formatError?: (error: unknown) => { code: string; message: string };
   initialize?: { serverInfo: { name: string; version: string }; capabilities: { tools: { listChanged?: boolean } }; instructions: string };
+  execution?: { specs: Readonly<Record<string, ExecutionToolSpec>>; automatic?: boolean };
   annotations?: (name: string, tool: ProductTool) => object;
 }
 
@@ -298,6 +387,9 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
       (isError ? { ok: false, error: data } : { ok: true, item: data }), isError);
   }
   return {
+    async scheduled(_event: unknown, env: PrivateICloudBindings) {
+      if (options.execution && env.ICLOUD_DEVICE_EXECUTION_ENABLED !== undefined) await new NativeICloudExecution(product, env, options.execution.specs).cleanup();
+    },
     async fetch(request: Request, env: PrivateICloudBindings): Promise<Response> {
       const url = new URL(request.url);
       if (url.origin !== product.origin) return new Response(null, { status: 404 });
@@ -306,7 +398,9 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const sessions = new ICloudSessions(product, env);
         const devices = new NativeICloudDevices(product, env);
         if (url.pathname.startsWith("/icloud/device/")) return deviceRequest(request, devices);
-        const availableTools = devices.provisioned ? { ...tools, ...nativeDeviceTools(devices) } : tools;
+        const execution = new NativeICloudExecution(product, env, options.execution?.specs);
+        if (url.pathname.startsWith("/icloud/execution/")) return executionRequest(request, execution);
+        const availableTools = devices.provisioned ? { ...tools, ...nativeDeviceTools(devices) } : { ...tools };
         if (url.pathname.startsWith("/icloud/connect") || url.pathname.startsWith("/icloud/disconnect")) return await browserRequest(request, product, env, sessions);
         if (url.pathname !== "/mcp" || request.method !== "POST") return new Response(null, { status: 404 });
 
@@ -325,6 +419,12 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const qualificationGroups = new Set(qualificationApproved ? (env.ICLOUD_QUALIFICATION_GROUPS ?? "").split(",").map(group => group.trim()).filter(Boolean) : []);
         const writeEnabled = env.ICLOUD_WRITES_ENABLED === "1" ||
           (env.ICLOUD_WRITES_ENABLED === "qualification" && qualificationApproved);
+        const executionEnabled = Boolean(options.execution && execution.canEnroll(grant.subject));
+        const jobsEnabled = executionEnabled && execution.canQueue(grant.subject);
+        if (executionEnabled && options.execution) {
+          const relay = executionTools(execution, options.execution.specs, options.execution.automatic === true);
+          Object.assign(availableTools, relay.identity, jobsEnabled ? relay.jobs : {});
+        }
         const eligible = (name: string, tool: ProductTool) =>
           (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled) &&
           (name !== "begin_icloud_device_enrollment" || devices.canEnroll(grant.subject));
@@ -332,11 +432,12 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
           ...options.initialize,
+          ...(executionEnabled ? { instructions: `${options.initialize?.instructions ?? "Private iCloud journal."} Native device execution is separate from browser authorization. Check get_device_execution_status for an enrolled online device. When browser authorization has expired, use a supported device execution tool if jobs are enabled. A queued request is not a completed action. Poll get_device_execution_job for the actual read or applied receipt. Confirm writes with the user.` } : {}),
         });
         if (method === "ping") return rpc(id, {});
         if (method === "tools/list") return rpc(id, { tools: Object.entries(availableTools)
           .filter(([name, tool]) => eligible(name, tool))
-          .map(([name, tool]) => ({ name, description: tool.description, inputSchema: tool.schema,
+          .map(([name, tool]) => ({ name, description: tool.description + (jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? " When the browser credential is absent and a device is ready, this may queue work. Poll get_device_execution_job; only its read or applied receipt confirms success." : ""), inputSchema: tool.schema,
             annotations: options.annotations?.(name, tool) ?? { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
         if (method !== "tools/call") return rpcError(id, -32601, "Method unavailable.");
         const name = params?.name ?? "";
@@ -346,7 +447,15 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
           return rpc(id, result(name, { code: "insufficient_scope", message: "Write access requires activation and delegated consent." }, true));
         }
         try {
-          const data = await tool.call({ sessions, subject: grant.subject, qualificationGroups, writesEnabled: writeEnabled }, params?.arguments ?? {});
+          const args = params?.arguments ?? {};
+          const spec = jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? options.execution.specs[name] : undefined;
+          if (spec && (!spec.supports || spec.supports(args))) {
+            const parsed = spec.parse(args);
+            const job = await execution.enqueue(grant.subject, name, parsed, spec.operationKey(parsed), true);
+            if (job) return rpc(id, result(name, job));
+          }
+          const data = await tool.call({ sessions, subject: grant.subject, qualificationGroups, writesEnabled: writeEnabled }, args);
+          if (name === "get_icloud_connection" && executionEnabled) return rpc(id, result(name, { ...data, deviceExecution: await execution.status(grant.subject) }));
           return rpc(id, result(name, data));
         } catch (error) {
           return rpc(id, result(name, formatError(error), true));

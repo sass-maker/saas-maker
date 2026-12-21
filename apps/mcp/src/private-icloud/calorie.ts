@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { CloudKitError, type CloudKitProduct } from './cloudkit.js';
 import { createPrivateICloudWorker, journalTool, type ProductTool } from './worker.js';
 import {
+  calorieExecutionTools,
   createJournalRecord,
   deleteJournalRecord,
   describeJournalSchema,
@@ -183,6 +184,7 @@ function calorieResult(name: string, data: object, isError = false) {
 }
 
 export default createPrivateICloudWorker(calorieProduct, calorieTools, {
+  execution: { specs: calorieExecutionTools, automatic: true },
   formatResult: calorieResult,
   formatError: safeError,
   annotations: (name, tool) => ({
@@ -194,6 +196,6 @@ export default createPrivateICloudWorker(calorieProduct, calorieTools, {
     serverInfo: { name: 'calorie-by-significant-hobbies', version: '2.0.0' },
     capabilities: { tools: { listChanged: false } },
     instructions:
-      'Private Calorie iCloud journal. Pair your own Apple Account first. Confirm every write with the user. Routines only record user-named reminders or check-offs, never medication dosage or medical advice.',
+      'Private Calorie iCloud journal. Pair your own Apple Account first. If browser access expires, check device execution status when available. For supported tools, a reachable enrolled app can execute without browser authorization. Poll queued jobs for the actual read or applied receipt. Confirm every write with the user. Routines only record user-named reminders or check-offs, never medication dosage or medical advice.',
   },
 });

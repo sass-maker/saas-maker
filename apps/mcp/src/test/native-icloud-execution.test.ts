@@ -1,0 +1,340 @@
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { NativeICloudExecution } from "../private-icloud/execution.js";
+import { calorieExecutionTools } from "../private-icloud/calorie-records.js";
+import { anchorExecutionTools } from "../private-icloud/anchor-commands.js";
+import { calorieProduct, calorieTools } from "../private-icloud/calorie.js";
+import { createPrivateICloudWorker } from "../private-icloud/worker.js";
+import { CloudKitError } from "../private-icloud/cloudkit.js";
+import { digest, encrypt } from "../private-icloud/session.js";
+import { HOSTED_ROUTES, routeForActivation } from "../hosted.js";
+
+const product = { ...calorieProduct, origin: "https://fixture-execution.example" };
+const subject = "google-oauth2|fixture-owner", otherSubject = "google-oauth2|fixture-other";
+const owner = "apple-fixture-owner", otherOwner = "apple-fixture-other";
+const uuid = "11111111-1111-4111-8111-111111111111";
+const getArgs = { kind: "food", id: uuid };
+const deleteArgs = { ...getArgs, expectedVersion: "v1", confirm: true };
+const tombstone = { ...getArgs, version: "v2", modifiedAt: 1760000000000, data: null };
+const tools = calorieExecutionTools;
+const capabilities = Object.keys(tools);
+const err = (code: string) => (error: unknown) => error instanceof CloudKitError && error.code === code;
+
+function database() {
+  const sql = new DatabaseSync(":memory:");
+  sql.exec("PRAGMA foreign_keys=ON");
+  const migrations = new URL("../../private-icloud/migrations/", import.meta.url);
+  for (const file of readdirSync(migrations).filter(name => name.endsWith(".sql")).sort()) sql.exec(readFileSync(new URL(file, migrations), "utf8"));
+  const db = {
+    prepare(query: string) {
+      const statement = sql.prepare(query);
+      return {
+        bind(...args: SQLInputValue[]) {
+          return {
+            async first() { return statement.get(...args) ?? null; },
+            async all() { return { results: statement.all(...args) }; },
+            async run() { return { meta: { changes: Number(statement.run(...args).changes) } }; },
+          };
+        },
+      };
+    },
+    async batch(statements: Array<{ run(): Promise<{ meta: { changes: number } }> }>) {
+      sql.exec("BEGIN");
+      try {
+        const results = [];
+        for (const statement of statements) results.push(await statement.run());
+        sql.exec("COMMIT");
+        return results;
+      } catch (error) { sql.exec("ROLLBACK"); throw error; }
+    },
+  } as unknown as D1Database;
+  return { sql, db };
+}
+
+async function signer() {
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  return {
+    publicKey: Buffer.from(await crypto.subtle.exportKey("raw", key.publicKey)).toString("base64url"),
+    async sign(purpose: string, deviceId: string, challenge: string, payload: string, domain = "fleet-icloud-execution-v1", selected = product.id) {
+      const message = new TextEncoder().encode(`${domain}\n${selected}\n${purpose}\n${deviceId}\n${challenge}\n${await digest(payload)}`);
+      return Buffer.from(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key.privateKey, message)).toString("base64url");
+    },
+  };
+}
+
+let fixture = 0;
+async function setup(t: TestContext) {
+  const { sql, db } = database();
+  t.after(() => sql.close());
+  const oauthKey = await generateKeyPair("RS256");
+  const jwk = { ...await exportJWK(oauthKey.publicKey), kid: "fixture", alg: "RS256" };
+  const env = {
+    ICLOUD_DB: db, CLOUDKIT_API_TOKEN: "synthetic-browser-api", ICLOUD_NATIVE_API_TOKEN: "synthetic-native-api",
+    ICLOUD_SESSION_SECRET: "synthetic-test-session-secret-32-character-minimum",
+    AUTH0_ISSUER: `https://execution-fixture-${++fixture}.auth0.com/`, AUTH0_BROWSER_CLIENT_ID: "fixture-client",
+    ICLOUD_WRITES_ENABLED: "qualification", ICLOUD_QUALIFICATION_SUBJECT: subject,
+    ICLOUD_DEVICE_EXECUTION_ENABLED: "qualification", ICLOUD_EXECUTION_JOBS_ENABLED: "qualification",
+  };
+  const remoteRequests: string[] = [];
+  let rejectDirect = false, failPublic = false;
+  t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.href === `${env.AUTH0_ISSUER}.well-known/jwks.json`) return Response.json({ keys: [jwk] });
+    assert.equal(url.hostname, "api.apple-cloudkit.com");
+    remoteRequests.push(url.pathname);
+    if (url.pathname.endsWith("/public/users/caller")) {
+      assert.equal(url.pathname, `/database/1/${product.container}/production/public/users/caller`);
+      assert.equal(url.searchParams.get("ckAPIToken"), env.ICLOUD_NATIVE_API_TOKEN);
+      if (failPublic) return Response.json({ serverErrorCode: "ACCESS_DENIED" }, { status: 403 });
+      const token = url.searchParams.get("ckWebAuthToken");
+      return Response.json({ users: [{ userRecordName: token === "other-web-token" ? otherOwner : owner }] }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "discard-this-rotated-token" } });
+    }
+    assert.equal(url.searchParams.get("ckAPIToken"), env.CLOUDKIT_API_TOKEN);
+    if (rejectDirect) return Response.json({ serverErrorCode: "AUTHENTICATION_REQUIRED" }, { status: 421 });
+    // For an actual direct get call return a native tombstone.
+    assert.match(url.pathname, /\/private\/records\/lookup$/u);
+    return Response.json({ records: [{ recordName: `food-${uuid}`, recordType: "MirrorRecord", recordChangeTag: "v2", fields: { modifiedAt: { value: 1760000000000 }, payload: { value: null } } }] }, { headers: { "X-Apple-CloudKit-Web-Auth-Token": "direct-rotated-token" } });
+  });
+  sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, subject, owner);
+  sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, otherSubject, otherOwner);
+  const execution = new NativeICloudExecution(product, env, tools);
+  const worker = createPrivateICloudWorker(product, calorieTools, { execution: { specs: tools, automatic: true } });
+  async function grant(scope: string, who = subject) {
+    return new SignJWT({ scope }).setProtectedHeader({ alg: "RS256", kid: "fixture" }).setIssuer(env.AUTH0_ISSUER)
+      .setAudience(product.audience).setSubject(who).setIssuedAt().setExpirationTime("5m").sign(oauthKey.privateKey);
+  }
+  async function rpc(bearer: string, method: string, name?: string, args?: object) {
+    const response = await worker.fetch(new Request(product.origin + "/mcp", { method: "POST", headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: args } }) }), env);
+    return response.json() as Promise<{ result?: { tools?: { name: string }[]; isError?: boolean; structuredContent?: { item?: Record<string, unknown>; error?: { code: string } } }; error?: object }>;
+  }
+  async function post(path: string, body: object) {
+    const response = await worker.fetch(new Request(product.origin + "/icloud/execution/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), env);
+    return { status: response.status, data: await response.json() as Record<string, unknown> };
+  }
+  async function enrollment(webToken = "owner-web-token") {
+    const key = await signer(), { ticket } = await execution.begin(subject);
+    const start = await execution.start({ ticket, publicKey: key.publicKey, name: "Fixture device" });
+    const finish = { ticket, deviceId: start.deviceId, challenge: start.challenge, webToken,
+      signature: await key.sign("enroll", start.deviceId, start.challenge, webToken) };
+    return { key, start, finish };
+  }
+  async function enroll() {
+    const pending = await enrollment();
+    await execution.finish(pending.finish);
+    return pending;
+  }
+  async function signed(device: Awaited<ReturnType<typeof enrollment>>, purpose: "poll" | "complete" | "revoke", payload: object) {
+    const { deviceId } = device.start, { challenge } = await execution.challenge({ deviceId, purpose });
+    const body = JSON.stringify(payload);
+    return { deviceId, challenge, payload: body, signature: await device.key.sign(purpose, deviceId, challenge, body) };
+  }
+  async function heartbeat(device: Awaited<ReturnType<typeof enrollment>>) { return execution.poll(await signed(device, "poll", { capabilities })); }
+  async function browserConnected(connected = true) {
+    const encrypted = connected ? await encrypt(env.ICLOUD_SESSION_SECRET, product, subject, "direct-browser-token", "browser") : null;
+    sql.prepare("UPDATE icloud_sessions SET encrypted_token=? WHERE product=? AND subject=?").run(encrypted, product.id, subject);
+  }
+  function count(table: string) {
+    assert.match(table, /^icloud_execution_[a-z]+$/u);
+    return Number(sql.prepare(`SELECT count(*) AS count FROM ${table}`).get()?.count);
+  }
+  function queue(name: keyof typeof tools, args: object, requireDisconnected = false) {
+    const tool = tools[name], parsed = tool.parse(args);
+    return execution.enqueue(subject, name, parsed, tool.operationKey(parsed), requireDisconnected);
+  }
+  return { env, sql, execution, remoteRequests, grant, rpc, post, enroll, enrollment, signed, heartbeat, browserConnected, count, queue,
+    rejectDirect() { rejectDirect = true; }, failPublic() { failPublic = true; } };
+}
+
+test("execution enrollment proves only exact pinned caller via public identity without replacing browser credential", async t => {
+  const f = await setup(t);
+  await f.browserConnected();
+  const before = f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject);
+  await assert.rejects(f.execution.begin(otherSubject), err("unavailable"));
+  const other = await f.enrollment("other-web-token");
+  await assert.rejects(f.execution.finish(other.finish), err("account_mismatch"));
+  assert.equal(f.count("icloud_execution_devices"), 0);
+  const pending = await f.enrollment();
+  assert.equal((await f.execution.start({ ticket: pending.finish.ticket, publicKey: pending.key.publicKey, name: "Fixture device" })).deviceId, pending.start.deviceId);
+  const wrongKey = await signer();
+  await assert.rejects(f.execution.start({ ticket: pending.finish.ticket, publicKey: wrongKey.publicKey, name: "Fixture device" }), err("invalid_enrollment"));
+  await assert.rejects(f.execution.finish({ ...pending.finish, signature: await pending.key.sign("enroll", pending.start.deviceId, pending.start.challenge, pending.finish.webToken, "fleet-icloud-device-v1") }), err("invalid_device"));
+  await assert.rejects(f.execution.finish({ ...pending.finish, signature: await pending.key.sign("enroll", pending.start.deviceId, pending.start.challenge, pending.finish.webToken, "fleet-icloud-execution-v1", "anchor") }), err("invalid_device"));
+  await f.execution.finish(pending.finish);
+  await assert.rejects(f.execution.finish(pending.finish), err("invalid_enrollment"));
+  await assert.rejects(f.execution.begin(subject), err("device_limit"));
+  assert.equal(f.count("icloud_execution_devices"), 1);
+  assert.deepEqual(f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject), before);
+  assert.deepEqual(f.remoteRequests, Array(2).fill(`/database/1/${product.container}/production/public/users/caller`));
+  assert.equal(f.count("icloud_execution_enrollments"), 0);
+  assert.equal((await f.execution.status(subject)).device?.online, false);
+  assert.deepEqual(await f.execution.list(otherSubject), { items: [] });
+  const otherProduct = new NativeICloudExecution({ ...product, id: "anchor" }, f.env, tools);
+  await assert.rejects(otherProduct.challenge({ deviceId: pending.start.deviceId, purpose: "poll" }), err("invalid_device"));
+});
+
+test("execution enrollment fails closed if Apple cannot verify public caller; no session touch", async t => {
+  const f = await setup(t);
+  await f.browserConnected();
+  const before = f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject);
+  const pending = await f.enrollment();
+  f.failPublic();
+  await assert.rejects(f.execution.finish(pending.finish), err("upstream_error"));
+  assert.equal(f.count("icloud_execution_devices"), 0);
+  assert.equal(f.count("icloud_execution_enrollments"), 0);
+  assert.deepEqual(f.sql.prepare("SELECT * FROM icloud_sessions WHERE subject=?").get(subject), before);
+});
+
+test("identity-only gate permits signed heartbeat, stateless challenge, no replay or job dispatch", async t => {
+  const f = await setup(t), device = await f.enroll();
+  f.env.ICLOUD_EXECUTION_JOBS_ENABLED = "0";
+  for (let i = 0; i < 5; i++) await f.execution.challenge({ deviceId: device.start.deviceId, purpose: "poll" });
+  assert.equal(f.count("icloud_execution_replays"), 0);
+  const signed = await f.signed(device, "poll", { capabilities });
+  assert.equal((await f.execution.poll(signed)).job, null);
+  assert.equal((await f.execution.status(subject)).device?.online, true);
+  assert.equal(f.count("icloud_execution_replays"), 1);
+  await assert.rejects(f.execution.poll(signed), err("invalid_device"));
+  await assert.rejects(f.execution.poll(await f.signed(device, "poll", { capabilities: ["arbitrary-tool"] })), err("invalid_input"));
+  await assert.rejects(f.queue("delete_journal_record", deleteArgs), err("unavailable"));
+  const read = await f.grant("calorie.read"), full = await f.grant("calorie.read calorie.write"), other = await f.grant("calorie.read calorie.write", otherSubject);
+  const names = (await f.rpc(full, "tools/list")).result!.tools!.map(tool => tool.name);
+  assert.ok(names.includes("begin_device_execution_enrollment"));
+  assert.ok(names.includes("get_device_execution_status"));
+  assert.ok(!names.includes("calorie_execute_device_tool"));
+  assert.equal((await f.rpc(read, "tools/call", "begin_device_execution_enrollment", { confirm: true })).result!.structuredContent!.error!.code, "insufficient_scope");
+  assert.ok(!(await f.rpc(other, "tools/list")).result!.tools!.some(tool => tool.name.includes("device_execution")));
+});
+
+test("turning off the product write gate prevents an already queued mutation from being claimed", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const write = (await f.queue("delete_journal_record", deleteArgs))!;
+  f.env.ICLOUD_WRITES_ENABLED = "0";
+  assert.equal((await f.heartbeat(device)).job, null);
+  const read = (await f.queue("get_journal_record", getArgs))!;
+  assert.equal((await f.heartbeat(device)).job?.jobId, read.jobId);
+  assert.equal((await f.execution.getJob(subject, write.jobId)).state, "queued");
+});
+
+test("claimed mutation has stable dedupe through browser reconnect, rejects exact invalid receipt, accepts indeterminate receipt and acknowledges replay", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const queued = (await f.queue("delete_journal_record", deleteArgs, true))!;
+  assert.equal(queued.state, "queued");
+  const stored = f.sql.prepare("SELECT args_encrypted FROM icloud_execution_jobs WHERE job_id=?").get(queued.jobId)!;
+  assert.ok(typeof stored.args_encrypted === "string" && !stored.args_encrypted.includes(uuid));
+  await f.browserConnected();
+  assert.equal((await f.queue("delete_journal_record", deleteArgs, true))!.jobId, queued.jobId);
+  const claim = (await f.heartbeat(device)).job!;
+  assert.equal(claim.jobId, queued.jobId);
+  assert.deepEqual(JSON.parse(claim.argsJSON), deleteArgs);
+  assert.equal((await f.heartbeat(device)).job, null);
+  const bad = await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId, resultJSON: JSON.stringify({ state: "applied", resultJSON: JSON.stringify({ ...tombstone, id: "22222222-2222-4222-8222-222222222222" }) }) });
+  const rejected = await f.post("complete", bad);
+  assert.equal(rejected.status, 422);
+  assert.equal((rejected.data.error as { code: string }).code, "execution_result_rejected");
+  const malformed = await f.post("complete", await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId, resultJSON: false }));
+  assert.equal(malformed.status, 422);
+  const resultJSON = JSON.stringify({ state: "indeterminate", errorCode: "result_rejected" });
+  assert.deepEqual(await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId, resultJSON })), { accepted: true });
+  assert.deepEqual(await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId, resultJSON })), { accepted: true });
+  const finished = await f.execution.getJob(subject, claim.jobId);
+  assert.equal(finished.state, "indeterminate");
+  assert.equal(finished.errorCode, "result_rejected");
+  assert.equal(finished.result, null);
+  await assert.rejects(f.execution.getJob(otherSubject, claim.jobId), err("not_found"));
+  assert.equal((await f.heartbeat(device)).job, null);
+});
+
+test("expired claimed operation is never reassigned, exact late receipt resolves within retention, and signed expiry returns 410", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const queued = (await f.queue("delete_journal_record", deleteArgs))!;
+  const claim = (await f.heartbeat(device)).job!;
+  f.sql.prepare("UPDATE icloud_execution_jobs SET expires_at=0 WHERE job_id=?").run(claim.jobId);
+  assert.equal((await f.heartbeat(device)).job, null);
+  assert.equal((await f.execution.getJob(subject, queued.jobId)).state, "indeterminate");
+  const payload = { jobId: claim.jobId, claimId: claim.claimId, resultJSON: JSON.stringify({ state: "applied", resultJSON: JSON.stringify(tombstone) }) };
+  assert.deepEqual(await f.execution.complete(await f.signed(device, "complete", payload)), { accepted: true });
+  assert.deepEqual((await f.execution.getJob(subject, claim.jobId)).result, tombstone);
+  const stored = f.sql.prepare("SELECT result_encrypted,args_encrypted FROM icloud_execution_jobs WHERE job_id=?").get(claim.jobId)!;
+  assert.equal(stored.args_encrypted, null);
+  assert.ok(typeof stored.result_encrypted === "string" && !stored.result_encrypted.includes(uuid));
+  f.sql.prepare("UPDATE icloud_execution_jobs SET receipt_expires_at=0 WHERE job_id=?").run(claim.jobId);
+  const expired = await f.post("complete", await f.signed(device, "complete", payload));
+  assert.equal(expired.status, 410);
+  assert.equal((expired.data.error as { code: string }).code, "execution_job_expired");
+  await f.execution.cleanup();
+  assert.equal((await f.execution.getJob(subject, claim.jobId)).result, null);
+});
+
+test("revoke erases queued payloads, preserves mutation dedupe tombstones and invalidates old device", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const job = (await f.queue("delete_journal_record", deleteArgs))!;
+  const claim = (await f.heartbeat(device)).job!;
+  await assert.rejects(f.execution.challenge({ deviceId: "0".repeat(64), purpose: "poll" }), err("invalid_device"));
+  assert.deepEqual(await f.execution.revoke(otherSubject, device.start.deviceId), { revoked: false });
+  assert.deepEqual(await f.execution.selfRevoke(await f.signed(device, "revoke", {})), { revoked: true });
+  await assert.rejects(f.execution.challenge({ deviceId: device.start.deviceId, purpose: "complete" }), err("invalid_device"));
+  assert.equal((await f.execution.getJob(subject, claim.jobId)).state, "indeterminate");
+  const next = await f.enroll();
+  await f.heartbeat(next);
+  assert.equal((await f.queue("delete_journal_record", deleteArgs))!.jobId, job.jobId);
+  assert.equal((await f.heartbeat(next)).job, null);
+  f.sql.prepare("DELETE FROM icloud_sessions WHERE product=? AND subject=?").run(product.id, subject);
+  assert.equal(f.count("icloud_execution_devices"), 0);
+  assert.equal(f.count("icloud_execution_jobs"), 0);
+});
+
+test("Calorie explicit qualification queues despite direct credential, automatic fallback only before direct dispatch", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  await f.browserConnected();
+  const full = await f.grant("calorie.read calorie.write");
+  const ownerRead = await f.grant("calorie.read");
+  const rejectedExplicit = await f.rpc(ownerRead, "tools/call", "calorie_execute_device_tool", { tool: "delete_journal_record", args: deleteArgs });
+  assert.equal(rejectedExplicit.result!.structuredContent!.error!.code, "insufficient_scope");
+  const explicit = await f.rpc(full, "tools/call", "calorie_execute_device_tool", { tool: "get_journal_record", args: getArgs });
+  assert.equal(explicit.result!.structuredContent!.item!.state, "queued");
+  const claim = (await f.heartbeat(device)).job!;
+  assert.equal(claim.tool, "get_journal_record");
+  await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId, resultJSON: JSON.stringify({ state: "read", resultJSON: JSON.stringify(tombstone) }) }));
+  assert.equal(f.count("icloud_execution_jobs"), 1);
+  f.rejectDirect();
+  const direct = await f.rpc(full, "tools/call", "get_journal_record", getArgs);
+  assert.equal(direct.result!.isError, true);
+  assert.equal(f.count("icloud_execution_jobs"), 1);
+  assert.ok(f.remoteRequests.some(path => path.includes("/private/")));
+  await f.browserConnected(false);
+  const automatic = await f.rpc(full, "tools/call", "get_journal_record", getArgs);
+  assert.equal(automatic.result!.structuredContent!.item!.state, "queued");
+  const unsupported = await f.rpc(full, "tools/call", "calorie_execute_device_tool", { tool: "get_journal_record", args: { kind: "profile" } });
+  assert.equal(unsupported.result!.isError, true);
+  assert.equal(f.count("icloud_execution_jobs"), 2);
+});
+
+test("Anchor schemas constrain device arguments and result, gateway exposure has separate identity/jobs/write gates", () => {
+  const spec = anchorExecutionTools.anchor_execute_command!;
+  const input = spec.parse({ id: uuid, action: "create_block", expectedSessionID: null, confirm: true, args: { blockID: uuid, title: "Task", plannedStart: "2026-12-21T00:00:00Z", plannedSeconds: 300, kind: "focus", flexibility: "fixed" } });
+  assert.equal(spec.operationKey(input), uuid.toUpperCase());
+  assert.throws(() => spec.parse({ ...input, targetDeviceID: uuid }));
+  assert.throws(() => spec.parse({ ...input, expectedSessionID: uuid }));
+  const plan = anchorExecutionTools.anchor_get_native_plan_block!;
+  const version = "2026-12-21T00:00:00.000Z";
+  const data = { title: "Task", plannedStart: version, plannedSeconds: 300, kindRaw: "focus", flexibilityRaw: "fixed", stateRaw: "planned", updatedAt: version, projectID: null, templateID: null, templateOccurrenceDay: null, isTemplateOverride: false };
+  plan.validateResult({ id: uuid }, { id: uuid, version, expectedUpdatedAt: version, data }, "read", null);
+  assert.throws(() => plan.validateResult({ id: uuid }, { id: uuid, version, expectedUpdatedAt: version, data: { ...data, notes: "secret" } }, "read", null));
+  const anchor = HOSTED_ROUTES["/anchor/mcp"]!, calorie = HOSTED_ROUTES["/calorie/mcp"]!;
+  const identity = routeForActivation(anchor, ["anchor", "anchor-icloud", "anchor-icloud-read", "anchor-icloud-commands", "anchor-icloud-execution"]);
+  assert.ok(identity.toolScopes?.begin_device_execution_enrollment);
+  assert.ok(!identity.toolScopes?.anchor_execute_command);
+  const jobs = routeForActivation(anchor, ["anchor", "anchor-icloud", "anchor-icloud-read", "anchor-icloud-commands", "anchor-icloud-execution", "anchor-icloud-execution-jobs"]);
+  assert.deepEqual(jobs.toolScopes?.anchor_execute_command, ["anchor.read", "anchor.icloud.write"]);
+  const read = routeForActivation(calorie, ["calorie-icloud-execution", "calorie-icloud-execution-jobs"]);
+  assert.ok(read.toolScopes?.get_device_execution_job);
+  assert.ok(!read.toolScopes?.calorie_execute_device_tool);
+});

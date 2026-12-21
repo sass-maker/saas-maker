@@ -96,7 +96,7 @@ function base64url(value: string, size: number) {
   }
 }
 
-async function importDeviceKey(value: string) {
+export async function importDeviceKey(value: string) {
   const raw = base64url(value, 65);
   if (raw[0] !== 4) throw invalidDevice();
   try {
@@ -106,9 +106,10 @@ async function importDeviceKey(value: string) {
   }
 }
 
-async function verifySignature(product: CloudKitProduct, key: string, purpose: "enroll" | "renew" | "revoke",
-  deviceId: string, nonce: string, token: string, signed: string) {
-  const payload = encoder.encode(`fleet-icloud-device-v1\n${product.id}\n${purpose}\n${deviceId}\n${nonce}\n${await digest(token)}`);
+export async function verifySignature(product: CloudKitProduct, key: string, purpose: "enroll" | "renew" | "revoke" | "poll" | "complete",
+  deviceId: string, nonce: string, token: string, signed: string,
+  domain: "fleet-icloud-device-v1" | "fleet-icloud-execution-v1" = "fleet-icloud-device-v1") {
+  const payload = encoder.encode(`${domain}\n${product.id}\n${purpose}\n${deviceId}\n${nonce}\n${await digest(token)}`);
   const valid = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" },
     await importDeviceKey(key), base64url(signed, 64), payload);
   if (!valid) throw invalidDevice();

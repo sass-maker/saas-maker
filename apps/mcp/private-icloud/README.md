@@ -248,3 +248,73 @@ consumed atomically with the revocation, and a busy lease allows retry on the
 same page. It neither creates nor cancels MCP pairing tickets until a verified
 user confirms revocation. The ticketed
 `request_icloud_disconnect` tool also works with read consent.
+
+## Native device execution
+
+Device execution is a separate consent and key from native web-token renewal.
+The companion verifies the native-issued web token only using the product's
+Production public `users/caller` endpoint and compares its returned record name
+with the existing exact Apple owner pin. It discards both that token and any
+rotated token. The native app uses its own private CloudKit or SwiftData APIs
+for all journal operations. Browser sessions remain independent.
+
+Apply additive migration `0007_device_execution.sql` before the companion
+release. Enable `ICLOUD_DEVICE_EXECUTION_ENABLED=qualification` and the gateway
+`<product>-icloud-execution` marker for the exact qualification subject. The
+matching native app must explicitly consent and enter a ticket from
+`begin_device_execution_enrollment`. Qualify its signed heartbeat before
+separately enabling `ICLOUD_EXECUTION_JOBS_ENABLED=qualification` and gateway
+`<product>-icloud-execution-jobs`. Anchor also requires its existing command
+qualification group. No general device execution mode is enabled.
+
+The HTTPS JSON POST endpoints under `/icloud/execution` use the same enrollment
+start/finish fields as native renewal. Execution challenges accept the purpose
+`poll`, `complete` or `revoke`. Signed calls contain `deviceId`, `challenge`,
+`payload` (a JSON string), and the P-256 P1363 signature. Sign exactly the UTF-8
+fields separated by LF, with no trailing LF:
+
+```text
+fleet-icloud-execution-v1
+{product}
+{purpose}
+{deviceId}
+{challenge}
+{lowercase SHA-256 hex of payload}
+```
+
+Enrollment uses purpose `enroll` and the raw web token in place of the JSON
+payload. Poll sends `{capabilities:[...]}` and returns `serverNow` and `job`
+(null or `{jobId,claimId,tool,argsJSON,expiresAt}`). Complete sends
+`{jobId,claimId,resultJSON}`, where the result JSON string is a typed outcome
+with state `read`, `applied`, `rejected`, or `indeterminate`. A successful read
+or applied outcome carries the validated product result object as a JSON
+string. Rejected and indeterminate outcomes contain a bounded safe error code.
+The revoke payload is `{}`. Challenges are stateless and purpose-bound until
+consumed by an authenticated signed call; consumed challenges cannot replay.
+
+Only one execution identity is enrolled per product/account during qualification.
+Jobs target a recently seen device advertising the exact supported capability.
+The app must be open and connected; neither the connector nor this protocol
+promises continuous iOS background execution. An expired claimed mutation is
+indeterminate and is never handed to another device. A matching late receipt
+can resolve it within retention. Exact signed receipt retries are idempotent.
+A signed claim with invalid receipt data returns `execution_result_rejected`
+(422); the app may report an indeterminate outcome. Expired claim retention
+returns `execution_job_expired` (410). Args and receipts are encrypted with a
+separate product-bound key and associated job identity, erased after at most
+32 minutes from issue plus the periodic cleanup interval, and replaced by a
+bounded 24-hour metadata/idempotency tombstone. Revocation erases payloads and
+prevents further claims; a previously claimed operation may have run.
+
+Calorie initially supports direct or device-mediated exact saved-food and
+food-entry reads, creates, updates, deletes and atomic saved-food logging.
+Automatic fallback occurs only before a direct request is dispatched and the
+browser credential is absent. A failed direct write is never automatically
+retried on a device. The explicit `calorie_execute_device_tool` exercises the
+same constrained device queue during owner qualification even with browser
+pairing available. Anchor initially supports `anchor_get_native_state`,
+`anchor_get_native_plan_block`, and `anchor_execute_command` using its existing
+native command rules. `get_device_execution_status` reports reachability and
+capabilities separately from direct iCloud connection. Poll
+`get_device_execution_job` for the actual read or applied receipt. A queued
+request alone is not proof of a mutation.
