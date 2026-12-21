@@ -285,10 +285,9 @@ existing command qualification group. The companion jobs flag governs both expli
 Calorie's automatic pre-dispatch fallback. The gateway jobs marker exposes
 explicit job actions. Read-only job status remains available whenever the
 identity marker is active, including during a staged rollout or jobs rollback.
-No general device execution mode is enabled. Anchor owner-only jobs are
-activated after its real native public-current identity, signed heartbeat and
-actual connector catalogue/disabled-call qualification. Calorie remains on
-identity/catalogue qualification until its independent device proof.
+No general device execution mode is enabled. Anchor and Calorie owner-only
+jobs are activated after each independent real native public-current identity,
+signed heartbeat and actual connector catalogue/disabled-call qualification.
 
 The HTTPS JSON POST endpoints under `/icloud/execution` use the same enrollment
 start/finish fields as native renewal. Execution challenges accept the purpose

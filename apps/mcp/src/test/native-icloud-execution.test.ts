@@ -559,6 +559,11 @@ test("Calorie explicit qualification queues despite direct credential, automatic
   await f.browserConnected();
   const full = await f.grant("calorie.read calorie.write");
   const ownerRead = await f.grant("calorie.read");
+  const other = await f.grant("calorie.read calorie.write", otherSubject);
+  assert.ok(!(await f.rpc(other, "tools/list")).result!.tools!.some(tool => tool.name === "calorie_execute_device_tool"));
+  const otherFallback = await f.rpc(other, "tools/call", "get_journal_record", getArgs);
+  assert.equal(otherFallback.result!.structuredContent!.error!.code, "reconnect_required");
+  assert.equal(f.count("icloud_execution_jobs"), 0);
   const rejectedExplicit = await f.rpc(ownerRead, "tools/call", "calorie_execute_device_tool", { tool: "delete_journal_record", args: deleteArgs });
   assert.equal(rejectedExplicit.result!.structuredContent!.error!.code, "insufficient_scope");
   const explicit = await f.rpc(full, "tools/call", "calorie_execute_device_tool", { tool: "get_journal_record", args: getArgs });
