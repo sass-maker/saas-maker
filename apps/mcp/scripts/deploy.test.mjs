@@ -195,6 +195,8 @@ test('deploy can release the Anchor private iCloud Worker without changing the g
   ]);
   assert.equal(commands[0].config.name, 'anchor-icloud-mcp');
   assert.equal(commands[0].config.vars.ICLOUD_DEVICE_RENEWAL_ENABLED, 'qualification');
+  assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_JOBS_ENABLED, 'qualification');
+  assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_IDENTITY_ENDPOINT, 'current');
   assert.ok(commands[0].config.secrets.required.includes('ICLOUD_NATIVE_API_TOKEN'));
   assert.equal(commands[0].config.observability.enabled, false);
   assert.equal(commands[0].config.observability.logs.enabled, false);
@@ -212,6 +214,8 @@ test('deploy can release the Calorie private iCloud Worker without changing the 
   assert.equal(commands[0].config.name, 'calorie-icloud-mcp');
   assert.equal(commands[0].config.vars.ICLOUD_WRITES_ENABLED, 'qualification');
   assert.equal(commands[0].config.vars.ICLOUD_DEVICE_RENEWAL_ENABLED, 'qualification');
+  assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_JOBS_ENABLED, 'qualification');
+  assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_IDENTITY_ENDPOINT, 'current');
   assert.ok(commands[0].config.secrets.required.includes('ICLOUD_NATIVE_API_TOKEN'));
   assert.equal(commands[0].config.observability.enabled, false);
   assert.equal(commands[0].config.observability.logs.enabled, false);
