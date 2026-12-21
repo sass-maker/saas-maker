@@ -262,10 +262,13 @@ Apply additive migration `0007_device_execution.sql` before the companion
 release. Enable `ICLOUD_DEVICE_EXECUTION_ENABLED=qualification` and the gateway
 `<product>-icloud-execution` marker for the exact qualification subject. The
 matching native app must explicitly consent and enter a ticket from
-`begin_device_execution_enrollment`. Qualify its signed heartbeat before
-separately enabling `ICLOUD_EXECUTION_JOBS_ENABLED=qualification` and gateway
-`<product>-icloud-execution-jobs`. Anchor also requires its existing command
-qualification group. The companion jobs flag governs both explicit and
+`begin_device_execution_enrollment`. The separate gateway
+`<product>-icloud-execution-jobs` marker exposes the owner's job catalogue
+while companion dispatch stays disabled; verify the refreshed connector's
+schemas and disabled call in this stage. After the product's real signed
+heartbeat and catalogue qualify, enable its companion
+`ICLOUD_EXECUTION_JOBS_ENABLED=qualification`. Anchor also requires its
+existing command qualification group. The companion jobs flag governs both explicit and
 Calorie's automatic pre-dispatch fallback. The gateway jobs marker exposes
 explicit job actions. Read-only job status remains available whenever the
 identity marker is active, including during a staged rollout or jobs rollback.

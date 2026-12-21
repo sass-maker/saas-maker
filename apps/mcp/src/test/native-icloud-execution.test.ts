@@ -108,7 +108,7 @@ async function setup(t: TestContext) {
   }
   async function rpc(bearer: string, method: string, name?: string, args?: object) {
     const response = await worker.fetch(new Request(product.origin + "/mcp", { method: "POST", headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { name, arguments: args } }) }), env);
-    return response.json() as Promise<{ result?: { tools?: { name: string }[]; isError?: boolean; structuredContent?: { item?: Record<string, unknown>; error?: { code: string } } }; error?: object }>;
+    return response.json() as Promise<{ result?: { tools?: { name: string; inputSchema: Record<string, unknown> }[]; isError?: boolean; structuredContent?: { item?: Record<string, unknown>; error?: { code: string } } }; error?: object }>;
   }
   async function post(path: string, body: object) {
     const response = await worker.fetch(new Request(product.origin + "/icloud/execution/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), env);
@@ -200,10 +200,17 @@ test("identity-only gate permits signed heartbeat, stateless challenge, no repla
   await assert.rejects(f.execution.poll(await f.signed(device, "poll", { capabilities: ["arbitrary-tool"] })), err("invalid_input"));
   await assert.rejects(f.queue("delete_journal_record", deleteArgs), err("unavailable"));
   const read = await f.grant("calorie.read"), full = await f.grant("calorie.read calorie.write"), other = await f.grant("calorie.read calorie.write", otherSubject);
-  const names = (await f.rpc(full, "tools/list")).result!.tools!.map(tool => tool.name);
+  const listed = (await f.rpc(full, "tools/list")).result!.tools!;
+  const names = listed.map(tool => tool.name);
   assert.ok(names.includes("begin_device_execution_enrollment"));
   assert.ok(names.includes("get_device_execution_status"));
-  assert.ok(!names.includes("calorie_execute_device_tool"));
+  const explicit = listed.find(tool => tool.name === "calorie_execute_device_tool")!;
+  assert.equal(explicit.inputSchema.type, "object");
+  assert.ok(explicit.inputSchema.properties);
+  assert.equal(explicit.inputSchema.anyOf, undefined);
+  const denied = await f.rpc(full, "tools/call", "calorie_execute_device_tool", { tool: "delete_journal_record", args: deleteArgs });
+  assert.equal(denied.result!.structuredContent!.error!.code, "unavailable");
+  assert.equal(f.count("icloud_execution_jobs"), 0);
   assert.ok(names.includes("get_device_execution_job"));
   assert.equal((await f.rpc(read, "tools/call", "begin_device_execution_enrollment", { confirm: true })).result!.structuredContent!.error!.code, "insufficient_scope");
   assert.ok(!(await f.rpc(other, "tools/list")).result!.tools!.some(tool => tool.name.includes("device_execution")));
@@ -368,6 +375,9 @@ test("Calorie saved-food receipt matches exact requested entry, food, serving, m
 
 test("Anchor schemas constrain device arguments and result, gateway exposure has separate identity/jobs/write gates", () => {
   const spec = anchorExecutionTools.anchor_execute_command!;
+  assert.equal((spec.catalogueSchema as { type: string }).type, "object");
+  assert.ok((spec.catalogueSchema as { properties: object }).properties);
+  assert.equal((spec.catalogueSchema as { oneOf?: object }).oneOf, undefined);
   const input = spec.parse({ id: uuid, action: "create_block", expectedSessionID: null, confirm: true, args: { blockID: uuid, title: "Task", plannedStart: "2026-12-21T00:00:00Z", plannedSeconds: 300, kind: "focus", flexibility: "fixed" } });
   assert.equal(spec.operationKey(input), uuid.toUpperCase());
   assert.throws(() => spec.parse({ ...input, targetDeviceID: uuid }));
@@ -387,4 +397,6 @@ test("Anchor schemas constrain device arguments and result, gateway exposure has
   const read = routeForActivation(calorie, ["calorie-icloud-execution"]);
   assert.ok(read.toolScopes?.get_device_execution_job);
   assert.ok(!read.toolScopes?.calorie_execute_device_tool);
+  const catalogue = routeForActivation(calorie, ["calorie", "calorie-icloud-execution", "calorie-icloud-execution-jobs"]);
+  assert.deepEqual(catalogue.toolScopes?.calorie_execute_device_tool, ["calorie.read", "calorie.write"]);
 });
