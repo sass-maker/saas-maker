@@ -64,7 +64,7 @@ const safeErrors = new Set([
   "sync_failed", "result_rejected", "device_unavailable", "cancelled", "execution_rejected",
 ]);
 
-type EnrollmentAttempt = "apple_request_failed" | "apple_account_mismatch" | "device_persistence_failed" | "succeeded";
+type EnrollmentAttempt = "apple_request_failed" | "apple_account_mismatch" | "qualification_disabled" | "device_persistence_failed" | "succeeded";
 type EnrollmentDiagnosticRow = {
   execution_attempt_at: number | null; execution_attempt_result: EnrollmentAttempt | null;
   execution_apple_http_status: number | null; execution_apple_error: AppleIdentityDiagnostic["error"];
@@ -239,8 +239,9 @@ export class NativeICloudExecution {
         attempt = "apple_account_mismatch";
         throw new CloudKitError("account_mismatch", "Use the Apple Account previously connected to this MCP.");
       }
-      attempt = "device_persistence_failed";
+      attempt = "qualification_disabled";
       this.requireEnabled(row.subject);
+      attempt = "device_persistence_failed";
       const completedAt = Date.now();
       const [inserted] = await db.batch([
         db.prepare(`INSERT INTO icloud_execution_devices (product,subject,apple_owner,device_id,public_key,name,created_at)
@@ -254,7 +255,12 @@ export class NativeICloudExecution {
       if (inserted?.meta.changes !== 1) throw invalidEnrollment();
       return { deviceId: input.deviceId, renewedAt: new Date(completedAt).toISOString() };
     } finally {
-      if (!finalized) await db.batch([recordAttempt(attempt), deleteClaim()]);
+      if (!finalized) {
+        // Bounded diagnostics are best effort on a failed attempt. Preserve
+        // the original proof error and clear the claimed ticket independently.
+        try { await recordAttempt(attempt).run(); } catch { /* Diagnostic persistence is best effort. */ }
+        try { await deleteClaim().run(); } catch { /* A remaining claim expires safely. */ }
+      }
     }
   }
 

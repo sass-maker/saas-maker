@@ -2,7 +2,7 @@
 -- renewal diagnostics. No Apple record names, identities or tokens are stored.
 ALTER TABLE icloud_sessions ADD COLUMN execution_attempt_at INTEGER;
 ALTER TABLE icloud_sessions ADD COLUMN execution_attempt_result TEXT CHECK (execution_attempt_result IN (
-  'apple_request_failed', 'apple_account_mismatch', 'device_persistence_failed', 'succeeded'
+  'apple_request_failed', 'apple_account_mismatch', 'qualification_disabled', 'device_persistence_failed', 'succeeded'
 ));
 ALTER TABLE icloud_sessions ADD COLUMN execution_apple_http_status INTEGER CHECK (execution_apple_http_status BETWEEN 100 AND 599);
 ALTER TABLE icloud_sessions ADD COLUMN execution_apple_error TEXT CHECK (execution_apple_error IN (
