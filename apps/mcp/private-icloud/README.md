@@ -215,9 +215,10 @@ Hub write marker cannot activate these groups.
 
 ## Calorie boundary
 
-Calorie can switch to its dedicated companion using the separate
-`calorie-icloud-shared` marker alongside `calorie-icloud-read`. The existing
-`calorie` write marker and `calorie.write` scope still govern its journal writes.
+Calorie's hosted connector uses its dedicated companion as its sole upstream.
+The `calorie` write marker and `calorie.write` scope govern journal writes,
+and the companion restricts them to its exact qualification subject. Without
+the write marker, the same companion provides read access and browser pairing.
 
 Calorie uses its PersonalSyncKit-owned private `Sync` zone and `MirrorRecord`
 payload. The companion retains the eleven original record schemas, optimistic
@@ -234,9 +235,10 @@ guard rejects missing required bindings.
 The old product Worker used stripped Google subjects and a different encryption
 key derivation. Migrate only exact subject/Apple-owner pins, normalized to full
 `google-oauth2|…` subjects. Initialize encrypted tokens to NULL and require
-fresh Apple authorization to the same pinned owner. The legacy route remains
-available before the shared activation marker is enabled. A new product must
-use its own CloudKit API token and session encryption secret.
+fresh Apple authorization to the same pinned owner. The historical product
+Worker and D1 data remain available to direct consumers and for deliberate
+gateway rollback. A new product must use its own CloudKit API token and
+session encryption secret.
 
 The stable companion browser URL `/icloud/disconnect` lets a user verify their
 Google identity and explicitly revoke the corresponding stored Apple session.

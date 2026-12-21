@@ -277,7 +277,7 @@ test("activation verifier distinguishes direct Anchor iCloud read from the legac
     }
     return fallback(input, init);
   };
-  const expected = ["anchor", "anchor-icloud-read", "anime-list", "swe-interview-prep", "calorie-icloud-read", "calorie"];
+  const expected = ["anchor", "anchor-icloud-read", "anime-list", "swe-interview-prep", "calorie"];
   assert.equal((await verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: expected })).ok, true);
   await rejectsWithCode(verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: [...expected, "anchor-icloud"] }), "resource_anchor_metadata_incompatible");
   const qualification: typeof fetch = async (input, init) => {
@@ -303,7 +303,7 @@ test("activation verifier distinguishes Calorie's explicit private iCloud read s
     }
     return fallback(input, init);
   };
-  const expected = ["anchor", "anime-list", "swe-interview-prep", "calorie-icloud-read"];
+  const expected = ["anchor", "anime-list", "swe-interview-prep"];
   assert.equal((await verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: expected })).ok, true);
   await rejectsWithCode(verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl: readStage, writeProducts: [...expected, "calorie"] }), "resource_calorie_metadata_incompatible");
 });

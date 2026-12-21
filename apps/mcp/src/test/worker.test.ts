@@ -167,6 +167,19 @@ const routeFetch: typeof fetch = async (input, init) => {
   if (request.url === "https://anime.significanthobbies.com/api/mcp") {
     return nativeMcpResponse(request);
   }
+  if (request.url === "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp") {
+    const message = await request.clone().json() as { id: number; method: string };
+    if (message.method !== "tools/list") return nativeMcpResponse(request, "calorie-by-significant-hobbies");
+    const route = HOSTED_ROUTES["/calorie/mcp"]!;
+    return Response.json({ jsonrpc: "2.0", id: message.id, result: {
+      tools: Object.entries(route.toolScopes!).map(([name, scopes]) => ({
+        name,
+        description: `Native description for ${name}.`,
+        inputSchema: { type: "object", properties: {} },
+        annotations: { readOnlyHint: !scopes.includes(route.writeScope!), destructiveHint: false },
+      })),
+    } });
+  }
   if (request.url === "https://learn.significanthobbies.com/api/mcp") {
     const message = await request.clone().json() as { id: number; method: string };
     if (message.method !== "tools/list") return nativeMcpResponse(request, "swe-interview-prep-learning");
@@ -353,7 +366,12 @@ test("private OAuth tokens remain isolated across concurrent product calls", asy
         result: { structuredContent: { items: [{ title: "anime-result" }] } },
       });
     }
-    return Response.json({ items: [{ title: "calorie-result" }] });
+    assert.equal(hostname, "calorie-icloud-mcp.sarthakagrawal927.workers.dev");
+    const { id } = await request.json() as { id: number };
+    return Response.json({
+      jsonrpc: "2.0", id,
+      result: { structuredContent: { items: [{ title: "calorie-result" }] } },
+    });
   };
 
   const caloriePath = "/calorie/mcp";
@@ -371,7 +389,7 @@ test("private OAuth tokens remain isolated across concurrent product calls", asy
   assert.equal(calorie.status, 200);
   assert.equal(anime.status, 200);
   assert.deepEqual(new Map(seen.map(({ hostname, authorization }) => [hostname, authorization])), new Map([
-    ["calorie.significanthobbies.com", "Bearer calorieHeader.oauthPayload.oauthSignature"],
+    ["calorie-icloud-mcp.sarthakagrawal927.workers.dev", "Bearer calorieHeader.oauthPayload.oauthSignature"],
     ["anime.significanthobbies.com", "Bearer animelistHeader.oauthPayload.oauthSignature"],
   ]));
   assert.equal(seen.length, 2);
@@ -1147,7 +1165,7 @@ test("Calorie iCloud writes are gated and independently scoped", async () => {
   const upstream: typeof fetch = async (input, init) => {
     calls++;
     const request = input instanceof Request ? input : new Request(input, init);
-    assert.equal(request.url, "https://calorie.significanthobbies.com/api/icloud/mcp");
+    assert.equal(request.url, "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
     assert.equal(request.headers.get("Authorization"), "Bearer calorieHeader.oauthPayload.oauthSignature");
     return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
   };
@@ -1166,34 +1184,34 @@ test("Calorie iCloud writes are gated and independently scoped", async () => {
   assert.equal(calls, writes.length);
   const disabledResult = await json(disabled);
   assert.ok(disabledResult.error || (disabledResult.result as { isError?: boolean } | undefined)?.isError);
+  assert.equal((await handleProductionRequest(call("get_icloud_connection"), upstream, read, undefined, { writeProducts: [] })).status, 200);
+  assert.equal(calls, writes.length + 1);
 });
 
 
-test("Calorie can qualify private iCloud under read-only activation before enabling journal writes", async () => {
+test("Calorie shared private iCloud retains read access when journal writes are disabled", () => {
   const route = HOSTED_ROUTES["/calorie/mcp"]!;
-  const staged = routeForActivation(route, ["calorie-icloud-read"]);
+  const staged = routeForActivation(route, []);
   assert.equal(staged.kind, "native");
   assert.equal(staged.writeScope, undefined);
   assert.deepEqual(staged.toolScopes?.connect_icloud, ["calorie.read"]);
+  assert.deepEqual(staged.toolScopes?.request_icloud_disconnect, ["calorie.read"]);
   assert.equal(staged.toolScopes?.create_journal_record, undefined);
   assert.equal(staged.toolScopes?.disconnect_icloud, undefined);
-  assert.equal(routeForActivation(route, []).kind, "adapter");
 });
 
-test("Calorie shared companion needs its explicit activation flag and preserves the delegated consent and legacy rollback", () => {
+test("Calorie hosted access always uses the qualified shared companion with unchanged delegated consent", () => {
   const route = HOSTED_ROUTES["/calorie/mcp"]!;
-  const legacy = routeForActivation(route, ["calorie-icloud-read", "calorie"]);
-  assert.equal(legacy.kind === "native" && legacy.upstreamUrl, "https://calorie.significanthobbies.com/api/icloud/mcp");
-  assert.equal(legacy.toolScopes?.request_icloud_disconnect, undefined);
-  const shared = routeForActivation(route, ["calorie-icloud-shared", "calorie-icloud-read", "calorie"]);
-  assert.equal(shared.kind === "native" && shared.upstreamUrl, "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
-  assert.equal(shared.kind === "native" && shared.upstreamTimeoutMs, 45_000);
-  assert.equal(shared.writeScope, "calorie.write");
-  for (const [name, scopes] of Object.entries(legacy.toolScopes ?? {})) assert.deepEqual(shared.toolScopes?.[name], scopes);
-  assert.deepEqual(shared.toolScopes?.request_icloud_disconnect, ["calorie.read"]);
-  const readOnly = routeForActivation(route, ["calorie-icloud-shared", "calorie-icloud-read"]);
-  assert.equal(readOnly.writeScope, undefined);
-  assert.equal(readOnly.toolScopes?.create_journal_record, undefined);
-  assert.deepEqual(readOnly.toolScopes?.request_icloud_disconnect, ["calorie.read"]);
-  assert.equal(routeForActivation(route, ["calorie-icloud-shared"]).kind, "adapter");
+  for (const flags of [[], ["calorie"], ["calorie-icloud-read"], ["calorie-icloud-shared"],
+    ["calorie-icloud-shared", "calorie-icloud-read", "calorie"]]) {
+    const active = routeForActivation(route, flags);
+    assert.equal(active.kind, "native");
+    assert.equal(active.kind === "native" && active.upstreamUrl, "https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
+    assert.equal(active.kind === "native" && active.upstreamTimeoutMs, 45_000);
+    assert.equal(active.oauthAudience, route.oauthAudience);
+    assert.equal(active.scope, "calorie.read");
+    assert.deepEqual(active.toolScopes?.request_icloud_disconnect, ["calorie.read"]);
+    assert.equal(active.writeScope, flags.includes("calorie") ? "calorie.write" : undefined);
+    assert.deepEqual(active.toolScopes?.create_journal_record, flags.includes("calorie") ? ["calorie.read", "calorie.write"] : undefined);
+  }
 });
