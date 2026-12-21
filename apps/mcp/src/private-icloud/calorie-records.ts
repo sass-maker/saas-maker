@@ -187,6 +187,9 @@ function validateExecutionResult(tool: string, args: unknown, result: Record<str
 function recordExecutionSpec(tool: string, schema: z.ZodType, write: boolean, description: string): ExecutionToolSpec {
   return {
     description, schema, write,
+    // Calorie reports consent_changed as rejected only for a noncommitted
+    // operation. A possible commit is reported indeterminate instead.
+    ...(write ? { retryableRejections: ["consent_changed"] } : {}),
     supports: args => tool === 'log_saved_food' || (typeof args === 'object' && args !== null && 'kind' in args && executionKind.safeParse(args.kind).success),
     parse(args) {
       const input = schema.parse(args) as { id: string; kind?: 'food' | 'foodEntry'; data?: unknown; foodId?: string };

@@ -20,6 +20,8 @@ export interface ExecutionToolSpec {
   supports?: (args: unknown) => boolean;
   parse(args: unknown): object;
   operationKey(args: object): string | null;
+  /** Product-specific fixed error codes that prove a rejected mutation did not commit. */
+  retryableRejections?: readonly string[];
   validateResult(args: unknown, result: Record<string, unknown>, state: "read" | "applied" | "rejected", errorCode: string | null): void;
   qualificationGroup?: string;
 }
@@ -58,7 +60,10 @@ const outcomeInput = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("rejected"), resultJSON: resultJSON.optional(), errorCode: safeError }),
   z.strictObject({ state: z.literal("indeterminate"), errorCode: safeError }),
 ]);
+// These SDK errors occur after claim reservation but before the product executor.
+const sdkPreExecutionRejections = ["job_expired", "owner_unavailable"];
 const safeErrors = new Set([
+  ...sdkPreExecutionRejections,
   "invalid_input", "invalid_arguments", "not_found", "conflict", "account_mismatch", "consent_changed",
   "expired", "session_state_changed", "unsaved_local_edits", "reference_missing", "record_changed",
   "protected_record", "save_failed", "execution_unconfirmed", "unavailable", "invalid_response",
@@ -150,11 +155,28 @@ export class NativeICloudExecution {
     return this.env.ICLOUD_NATIVE_API_TOKEN!;
   }
 
+  private retryableRejectionCodes(spec: ExecutionToolSpec) {
+    return spec.write ? [...sdkPreExecutionRejections, ...(spec.retryableRejections ?? [])] : [];
+  }
+
   async cleanup() {
+    const retryable = Object.entries(this.tools).flatMap(([tool, spec]) =>
+      this.retryableRejectionCodes(spec).map(errorCode => ({ tool, errorCode })));
     const db = this.env.ICLOUD_DB;
     const product = this.product.id;
     const now = Date.now();
     await db.batch([
+      // Reconcile earlier terminal signed rejections while their retained
+      // receipt can still distinguish no result from purged result data. The
+      // exact original device and owner must remain enrolled. The job row and
+      // its claim/digest are preserved; only a future new request may queue.
+      db.prepare(`UPDATE icloud_execution_jobs SET operation_key=NULL WHERE product=? AND operation_key IS NOT NULL
+        AND state='rejected' AND claim_id IS NOT NULL AND completion_digest IS NOT NULL AND result_encrypted IS NULL AND receipt_expires_at>?
+        AND EXISTS (SELECT 1 FROM json_each(?) r WHERE json_extract(r.value,'$.tool')=icloud_execution_jobs.tool
+          AND json_extract(r.value,'$.errorCode')=icloud_execution_jobs.error_code)
+        AND EXISTS (SELECT 1 FROM icloud_execution_devices d JOIN icloud_sessions s ON s.product=d.product AND s.subject=d.subject AND s.apple_owner=d.apple_owner
+          WHERE d.product=icloud_execution_jobs.product AND d.subject=icloud_execution_jobs.subject AND d.apple_owner=icloud_execution_jobs.apple_owner
+            AND d.device_id=icloud_execution_jobs.device_id)`).bind(product, now, JSON.stringify(retryable)),
       db.prepare("UPDATE icloud_execution_jobs SET state = 'rejected', error_code = 'expired', completed_at = ?, args_encrypted = NULL, operation_key = NULL WHERE product = ? AND state = 'queued' AND expires_at <= ?").bind(now, product, now),
       db.prepare("UPDATE icloud_execution_jobs SET state = 'indeterminate', error_code = 'execution_unconfirmed', completed_at = ? WHERE product = ? AND state = 'claimed' AND expires_at <= ?").bind(now, product, now),
       db.prepare("UPDATE icloud_execution_jobs SET args_encrypted = NULL, result_encrypted = NULL WHERE product = ? AND receipt_expires_at <= ? AND (args_encrypted IS NOT NULL OR result_encrypted IS NOT NULL)").bind(product, now),
@@ -448,13 +470,16 @@ export class NativeICloudExecution {
     } catch {
       throw new CloudKitError("execution_result_rejected", "The native receipt did not match this execution claim. Report it as indeterminate.");
     }
+    const releaseOperation = outcome.state === "rejected" && result === null && spec !== undefined &&
+      this.retryableRejectionCodes(spec).includes(outcome.errorCode);
     const resultCiphertext = result ? await this.encryptPayload(JSON.stringify(result), job.subject, job.device_id, job.job_id, "result") : null;
     const completedAt = Date.now();
-    const updated = await db.prepare(`UPDATE icloud_execution_jobs SET state=?,error_code=?,result_encrypted=?,completion_digest=?,completed_at=?,args_encrypted=NULL
+    const updated = await db.prepare(`UPDATE icloud_execution_jobs SET state=?,error_code=?,result_encrypted=?,completion_digest=?,completed_at=?,args_encrypted=NULL,
+      operation_key=CASE WHEN ?=1 THEN NULL ELSE operation_key END
       WHERE product=? AND job_id=? AND device_id=? AND subject=? AND apple_owner=? AND claim_id=? AND completion_digest IS NULL
         AND state IN ('claimed','indeterminate') AND receipt_expires_at>?
         AND EXISTS (SELECT 1 FROM icloud_execution_devices d WHERE d.product=icloud_execution_jobs.product AND d.device_id=icloud_execution_jobs.device_id AND d.subject=icloud_execution_jobs.subject AND d.apple_owner=icloud_execution_jobs.apple_owner)`)
-      .bind(outcome.state, safeOutcomeError(outcome), resultCiphertext, completionDigest, completedAt,
+      .bind(outcome.state, safeOutcomeError(outcome), resultCiphertext, completionDigest, completedAt, releaseOperation ? 1 : 0,
         this.product.id, job.job_id, device.device_id, device.subject, device.apple_owner, payload.claimId, completedAt).run();
     if (updated.meta.changes !== 1) {
       const saved = await db.prepare("SELECT completion_digest,receipt_expires_at FROM icloud_execution_jobs WHERE product=? AND job_id=? AND device_id=? AND claim_id=?")

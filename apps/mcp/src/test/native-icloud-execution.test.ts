@@ -447,6 +447,14 @@ test("Anchor qualification queues a confirmed owner command, claim requires exac
   assert.equal(job.tool, "anchor_execute_command");
   assert.equal(JSON.parse(job.argsJSON).id, uuid.toUpperCase());
   assert.equal((await poll()).job, null);
+  const { challenge } = await execution.challenge({ deviceId, purpose: "complete" });
+  const payload = JSON.stringify({ jobId: job.jobId, claimId: job.claimId, resultJSON: JSON.stringify({ state: "rejected", errorCode: "consent_changed" }) });
+  assert.deepEqual(await execution.complete({ deviceId, challenge, payload, signature: await key.sign("complete", deviceId, challenge, payload, "fleet-icloud-execution-v1", anchor.id) }), { accepted: true });
+  // Anchor may already have its local command-ID spool reservation even on a
+  // consent rejection; unlike Calorie, keep this product-specific key.
+  const duplicate = (await f.rpc(full, "tools/call", "anchor_execute_command", input, worker, anchor)).result!.structuredContent!.item!;
+  assert.equal(duplicate.jobId, job.jobId);
+  assert.equal(duplicate.state, "rejected");
   assert.equal(f.count("icloud_execution_jobs"), 1);
   assert.deepEqual(f.remoteRequests, []);
 });
@@ -479,6 +487,88 @@ test("claimed mutation has stable dedupe through browser reconnect, rejects exac
   assert.equal(finished.result, null);
   await assert.rejects(f.execution.getJob(otherSubject, claim.jobId), err("not_found"));
   assert.equal((await f.heartbeat(device)).job, null);
+});
+
+test("signed definite Calorie rejection permits one new explicit request without reassigning the original claim", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const rejected = (await f.queue("delete_journal_record", deleteArgs))!;
+  const claim = (await f.heartbeat(device)).job!;
+  const oldKey = f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(claim.jobId)!.operation_key;
+  assert.ok(typeof oldKey === "string");
+  const receipt = { jobId: claim.jobId, claimId: claim.claimId, resultJSON: JSON.stringify({ state: "rejected", errorCode: "consent_changed" }) };
+  assert.deepEqual(await f.execution.complete(await f.signed(device, "complete", receipt)), { accepted: true });
+  assert.equal(f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(claim.jobId)!.operation_key, null);
+  const prior = await f.execution.getJob(subject, rejected.jobId);
+  assert.equal(prior.state, "rejected");
+  assert.equal(prior.errorCode, "consent_changed");
+  // Reproduce a previously deployed signed terminal rejection with its old
+  // dedupe key still attached. Authenticated cleanup must preserve its claim
+  // and receipt while making a new explicit request possible.
+  f.sql.prepare("UPDATE icloud_execution_jobs SET operation_key=? WHERE job_id=?").run(oldKey, claim.jobId);
+  const retry = (await f.queue("delete_journal_record", deleteArgs))!;
+  assert.notEqual(retry.jobId, rejected.jobId);
+  const newClaim = (await f.heartbeat(device)).job!;
+  assert.equal(newClaim.jobId, retry.jobId);
+  assert.notEqual(newClaim.claimId, claim.claimId);
+  await f.execution.complete(await f.signed(device, "complete", receipt));
+  assert.equal((await f.execution.getJob(subject, rejected.jobId)).state, "rejected");
+  assert.equal((await f.execution.getJob(subject, retry.jobId)).state, "claimed");
+  assert.deepEqual(await f.execution.complete(await f.signed(device, "complete", {
+    jobId: newClaim.jobId, claimId: newClaim.claimId, resultJSON: JSON.stringify({ state: "applied", resultJSON: JSON.stringify(tombstone) }),
+  })), { accepted: true });
+  assert.equal((await f.queue("delete_journal_record", deleteArgs))!.jobId, retry.jobId);
+  assert.equal((await f.heartbeat(device)).job, null);
+  assert.equal(f.count("icloud_execution_jobs"), 2);
+});
+
+test("only verified no-execution terminal codes release keys, never expired receipt metadata or uncertain outcomes", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  for (const code of ["job_expired", "owner_unavailable"] as const) {
+    const args = { ...deleteArgs, expectedVersion: code };
+    await f.queue("delete_journal_record", args);
+    const claim = (await f.heartbeat(device)).job!;
+    await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId,
+      resultJSON: JSON.stringify({ state: "rejected", errorCode: code }) }));
+    const receipt = await f.execution.getJob(subject, claim.jobId);
+    assert.equal(receipt.errorCode, code);
+    assert.equal(f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(claim.jobId)!.operation_key, null);
+  }
+  for (const [state, code] of [["indeterminate", "consent_changed"], ["rejected", "conflict"]] as const) {
+    const args = { ...deleteArgs, expectedVersion: `${state}-${code}` };
+    const original = (await f.queue("delete_journal_record", args))!;
+    const claim = (await f.heartbeat(device)).job!;
+    await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId,
+      resultJSON: JSON.stringify({ state, errorCode: code }) }));
+    assert.equal((await f.queue("delete_journal_record", args))!.jobId, original.jobId);
+  }
+  const expiredArgs = { ...deleteArgs, expectedVersion: "expired-receipt" };
+  const old = (await f.queue("delete_journal_record", expiredArgs))!;
+  const expired = (await f.heartbeat(device)).job!;
+  const oldKey = f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(expired.jobId)!.operation_key;
+  assert.ok(typeof oldKey === "string");
+  await f.execution.complete(await f.signed(device, "complete", { jobId: expired.jobId, claimId: expired.claimId,
+    resultJSON: JSON.stringify({ state: "rejected", errorCode: "consent_changed" }) }));
+  f.sql.prepare("UPDATE icloud_execution_jobs SET operation_key=?,receipt_expires_at=0 WHERE job_id=?").run(oldKey, expired.jobId);
+  assert.equal((await f.queue("delete_journal_record", expiredArgs))!.jobId, old.jobId);
+});
+
+test("historical rejection reconciliation never releases a previous revoked device claim", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const original = (await f.queue("delete_journal_record", deleteArgs))!;
+  const claim = (await f.heartbeat(device)).job!;
+  const oldKey = f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(claim.jobId)!.operation_key;
+  assert.ok(typeof oldKey === "string");
+  await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId,
+    resultJSON: JSON.stringify({ state: "rejected", errorCode: "consent_changed" }) }));
+  f.sql.prepare("UPDATE icloud_execution_jobs SET operation_key=? WHERE job_id=?").run(oldKey, claim.jobId);
+  await f.execution.revoke(subject, device.start.deviceId);
+  const replacement = await f.enroll();
+  await f.heartbeat(replacement);
+  assert.equal((await f.queue("delete_journal_record", deleteArgs))!.jobId, original.jobId);
+  assert.equal((await f.heartbeat(replacement)).job, null);
 });
 
 test("expired claimed operation is never reassigned, exact late receipt resolves within retention, and signed expiry returns 410", async t => {

@@ -317,9 +317,16 @@ consumed by an authenticated signed call; consumed challenges cannot replay.
 Only one execution identity is enrolled per product/account during qualification.
 Jobs target a recently seen device advertising the exact supported capability.
 The app must be open and connected; neither the connector nor this protocol
-promises continuous iOS background execution. An expired unclaimed request is rejected and may be submitted again; an
-expired claimed mutation is indeterminate and is never handed to another device. A matching late receipt
-can resolve it within retention. Exact signed receipt retries are idempotent.
+promises continuous iOS background execution. An expired unclaimed request is
+rejected and may be submitted again. An expired claimed mutation is
+indeterminate, and a matching late receipt can resolve it within retention.
+A claimed job is never reassigned. After an exact signed terminal rejection
+proving no mutation ran (SDK
+pre-execution `job_expired` or `owner_unavailable`, or Calorie's noncommitted
+`consent_changed`), a new explicit request may queue with the same arguments.
+The original job/claim/receipt remains terminal and is never reassigned.
+Applied, indeterminate and other rejected operations remain deduplicated.
+Exact signed receipt retries are idempotent.
 A signed claim with invalid receipt data returns `execution_result_rejected`
 (422); the app may report an indeterminate outcome. Expired claim retention
 returns `execution_job_expired` (410). Args and receipts are encrypted with a
