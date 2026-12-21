@@ -78,3 +78,35 @@ describe('showcase middleware verb parity', () => {
     expect(layout).toMatch(/<!--email_off-->\s*<slot\s*\/>\s*<!--\/email_off-->/);
   });
 });
+
+describe('retired studio profile', () => {
+  it.each([
+    ['/p/saas-maker', '/'],
+    ['/p/saas-maker.md', '/index.md'],
+  ])('redirects %s before any asset or registry lookup', async (path, target) => {
+    for (const method of ['GET', 'HEAD']) {
+      for (const accept of ['text/html', 'text/markdown']) {
+        for (const query of ['', '?utm_source=directory&tag=a%2Bb']) {
+          const request = new Request(SITE + path + query, { method, headers: { accept } });
+          const unexpected = () => {
+            throw new Error('Retired links must not fetch any assets');
+          };
+          const response = await onRequest({
+            request,
+            env: { ASSETS: { fetch: unexpected } },
+            next: unexpected,
+          } as unknown as MiddlewareContext);
+          expect(response.status).toBe(301);
+          expect(response.headers.get('location')).toBe(target + query);
+          expect(response.body).toBeNull();
+        }
+      }
+    }
+  });
+
+  it('leaves unrelated profiles and other methods to their existing handlers', async () => {
+    expect((await respond('/p/saas-maker-extra', 'GET')).status).toBe(404);
+    const request = new Request(SITE + '/p/saas-maker.md', { method: 'POST' });
+    expect((await onRequest(contextFor(request))).status).toBe(404);
+  });
+});

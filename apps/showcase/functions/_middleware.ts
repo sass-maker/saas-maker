@@ -467,7 +467,17 @@ const resolveRequest: PagesFunction = async (context) => {
 
 export const onRequest: PagesFunction = async (context) => {
   const request = context.request;
-  if (new URL(request.url).pathname === '/mcp') return servePublicMcp(request);
+  const { pathname, search } = new URL(request.url);
+  if (pathname === '/mcp') return servePublicMcp(request);
+  // Mirror public/_redirects before Markdown negotiation and HEAD resolution
+  // can turn these retired profile URLs into missing page responses.
+  if (
+    (request.method === 'GET' || request.method === 'HEAD') &&
+    (pathname === '/p/saas-maker' || pathname === '/p/saas-maker.md')
+  ) {
+    const target = pathname.endsWith('.md') ? '/index.md' : '/';
+    return new Response(null, { status: 301, headers: { Location: target + search } });
+  }
   const getRequest =
     request.method === 'HEAD'
       ? new Request(request.url, { method: 'GET', headers: request.headers })
