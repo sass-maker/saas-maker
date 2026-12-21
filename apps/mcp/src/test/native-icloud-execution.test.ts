@@ -412,6 +412,45 @@ test("Anchor owner catalogue publishes all object schemas but cannot dispatch a 
   assert.equal(f.count("icloud_execution_jobs"), 0);
 });
 
+test("Anchor qualification queues a confirmed owner command, claim requires exact signed device and command group", async t => {
+  const f = await setup(t);
+  const anchor = { ...anchorProduct, origin: "https://fixture-anchor-execution.example", audience: "https://mcp.example/anchor/mcp" };
+  const worker = createPrivateICloudWorker(anchor, anchorTools, { execution: { specs: anchorExecutionTools } });
+  const execution = new NativeICloudExecution(anchor, f.env, anchorExecutionTools);
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands";
+  f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT = "current";
+  f.env.ICLOUD_EXECUTION_JOBS_ENABLED = "qualification";
+  f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(anchor.id, subject, owner);
+  const key = await signer(), deviceId = "a".repeat(64);
+  f.sql.prepare("INSERT INTO icloud_execution_devices(product,subject,apple_owner,device_id,public_key,name,created_at,last_seen_at,capabilities) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(anchor.id, subject, owner, deviceId, key.publicKey, "Verified fixture", Date.now(), Date.now(), JSON.stringify(["anchor_execute_command"]));
+  const full = await f.grant("anchor.read anchor.icloud.write", subject, anchor);
+  const read = await f.grant("anchor.read", subject, anchor);
+  const other = await f.grant("anchor.read anchor.icloud.write", otherSubject, anchor);
+  const input = { id: uuid, action: "create_block", expectedSessionID: null, confirm: true, args: {
+    blockID: uuid, title: "Fixture", plannedStart: "2026-12-21T00:00:00Z", plannedSeconds: 300, kind: "focus", flexibility: "fixed",
+  } };
+  assert.equal((await f.rpc(read, "tools/call", "anchor_execute_command", input, worker, anchor)).result!.structuredContent!.error!.code, "insufficient_scope");
+  assert.ok(!(await f.rpc(other, "tools/list", undefined, undefined, worker, anchor)).result!.tools!.some(tool => tool.name === "anchor_execute_command"));
+  const queued = (await f.rpc(full, "tools/call", "anchor_execute_command", input, worker, anchor)).result!.structuredContent!.item!;
+  assert.equal(queued.state, "queued");
+  const poll = async () => {
+    const { challenge } = await execution.challenge({ deviceId, purpose: "poll" });
+    const payload = JSON.stringify({ capabilities: ["anchor_execute_command"] });
+    return execution.poll({ deviceId, challenge, payload, signature: await key.sign("poll", deviceId, challenge, payload, "fleet-icloud-execution-v1", anchor.id) });
+  };
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "";
+  assert.equal((await poll()).job, null);
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands";
+  const job = (await poll()).job!;
+  assert.equal(job.jobId, queued.jobId);
+  assert.equal(job.tool, "anchor_execute_command");
+  assert.equal(JSON.parse(job.argsJSON).id, uuid.toUpperCase());
+  assert.equal((await poll()).job, null);
+  assert.equal(f.count("icloud_execution_jobs"), 1);
+  assert.deepEqual(f.remoteRequests, []);
+});
+
 test("claimed mutation has stable dedupe through browser reconnect, rejects exact invalid receipt, accepts indeterminate receipt and acknowledges replay", async t => {
   const f = await setup(t), device = await f.enroll();
   await f.heartbeat(device);
