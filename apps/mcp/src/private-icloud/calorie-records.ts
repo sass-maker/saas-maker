@@ -187,8 +187,9 @@ function validateExecutionResult(tool: string, args: unknown, result: Record<str
 function recordExecutionSpec(tool: string, schema: z.ZodType, write: boolean, description: string): ExecutionToolSpec {
   return {
     description, schema, write,
-    // Calorie reports consent_changed as rejected only for a noncommitted
-    // operation. A possible commit is reported indeterminate instead.
+    // Calorie AppModel.executeMCPJob (Calorie build 17, PR #147) reports
+    // consent_changed as rejected only without a possible mutation commit.
+    // The adapter reports any uncertain commit as indeterminate.
     ...(write ? { retryableRejections: ["consent_changed"] } : {}),
     supports: args => tool === 'log_saved_food' || (typeof args === 'object' && args !== null && 'kind' in args && executionKind.safeParse(args.kind).success),
     parse(args) {

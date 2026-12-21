@@ -321,9 +321,8 @@ promises continuous iOS background execution. An expired unclaimed request is
 rejected and may be submitted again. An expired claimed mutation is
 indeterminate, and a matching late receipt can resolve it within retention.
 A claimed job is never reassigned. After an exact signed terminal rejection
-proving no mutation ran (SDK
-pre-execution `job_expired` or `owner_unavailable`, or Calorie's noncommitted
-`consent_changed`), a new explicit request may queue with the same arguments.
+with Calorie's noncommitted `consent_changed` and no result, a new explicit
+request may queue with the same arguments.
 The original job/claim/receipt remains terminal and is never reassigned.
 Applied, indeterminate and other rejected operations remain deduplicated.
 Exact signed receipt retries are idempotent.

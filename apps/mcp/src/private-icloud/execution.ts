@@ -60,10 +60,7 @@ const outcomeInput = z.discriminatedUnion("state", [
   z.strictObject({ state: z.literal("rejected"), resultJSON: resultJSON.optional(), errorCode: safeError }),
   z.strictObject({ state: z.literal("indeterminate"), errorCode: safeError }),
 ]);
-// These SDK errors occur after claim reservation but before the product executor.
-const sdkPreExecutionRejections = ["job_expired", "owner_unavailable"];
 const safeErrors = new Set([
-  ...sdkPreExecutionRejections,
   "invalid_input", "invalid_arguments", "not_found", "conflict", "account_mismatch", "consent_changed",
   "expired", "session_state_changed", "unsaved_local_edits", "reference_missing", "record_changed",
   "protected_record", "save_failed", "execution_unconfirmed", "unavailable", "invalid_response",
@@ -156,7 +153,7 @@ export class NativeICloudExecution {
   }
 
   private retryableRejectionCodes(spec: ExecutionToolSpec) {
-    return spec.write ? [...sdkPreExecutionRejections, ...(spec.retryableRejections ?? [])] : [];
+    return spec.write ? spec.retryableRejections ?? [] : [];
   }
 
   async cleanup() {

@@ -522,20 +522,10 @@ test("signed definite Calorie rejection permits one new explicit request without
   assert.equal(f.count("icloud_execution_jobs"), 2);
 });
 
-test("only verified no-execution terminal codes release keys, never expired receipt metadata or uncertain outcomes", async t => {
+test("only the Calorie definite consent rejection releases keys, preserving expired receipt metadata and uncertain outcomes", async t => {
   const f = await setup(t), device = await f.enroll();
   await f.heartbeat(device);
-  for (const code of ["job_expired", "owner_unavailable"] as const) {
-    const args = { ...deleteArgs, expectedVersion: code };
-    await f.queue("delete_journal_record", args);
-    const claim = (await f.heartbeat(device)).job!;
-    await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId,
-      resultJSON: JSON.stringify({ state: "rejected", errorCode: code }) }));
-    const receipt = await f.execution.getJob(subject, claim.jobId);
-    assert.equal(receipt.errorCode, code);
-    assert.equal(f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(claim.jobId)!.operation_key, null);
-  }
-  for (const [state, code] of [["indeterminate", "consent_changed"], ["rejected", "conflict"]] as const) {
+  for (const [state, code] of [["indeterminate", "consent_changed"], ["rejected", "conflict"], ["rejected", "job_expired"], ["rejected", "owner_unavailable"]] as const) {
     const args = { ...deleteArgs, expectedVersion: `${state}-${code}` };
     const original = (await f.queue("delete_journal_record", args))!;
     const claim = (await f.heartbeat(device)).job!;
