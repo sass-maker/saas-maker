@@ -57,6 +57,15 @@ describe('bounded App Health CTA attribution', () => {
     });
   });
 
+  it('links straight to the sample inside the disclosure without changing the offer link', async () => {
+    const hero = await readShowcase('src/components/Hero.astro');
+    const pilot = await readShowcase('src/components/Commission.astro');
+    expect(hero).toMatch(/href="#pilot-example"[^>]+data-app-health-event="pilot_sample_opened"/);
+    expect(pilot).toContain('id="commission-title"');
+    const report = pilot.match(/<details class="pilot-sample">([\s\S]*?)<\/details>/);
+    expect(report?.[1]).toContain('id="pilot-example"');
+  });
+
   it('counts one genuine sample open, ignoring closes, cancellations and synthetic clicks', () => {
     vi.useFakeTimers();
     try {

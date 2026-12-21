@@ -203,7 +203,9 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
         );
 
         if (name === 'pilot_sample_opened') {
-          const details = link?.closest('details');
+          const details = link instanceof HTMLAnchorElement
+            ? document.getElementById(link.hash.slice(1))?.closest('details')
+            : link?.closest('details');
           if (details) trackSampleOpen(event, details, track);
           return;
         }
