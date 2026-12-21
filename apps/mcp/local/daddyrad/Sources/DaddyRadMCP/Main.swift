@@ -7,13 +7,14 @@ import MCP
             let args = Array(CommandLine.arguments.dropFirst())
             if args == ["--help"] {
                 print("""
-                daddyrad-mcp — local read-only stdio MCP for four native Daddy engines
+                daddyrad-mcp — local stdio MCP for four native Daddy engines
                 Options:
                   --storage-root ABSOLUTE_FOLDER  (repeatable, no default)
                   --context-home ABSOLUTE_FOLDER  (agent roots below this home)
                   --context-project ABSOLUTE_FOLDER (repeatable; requires context-home)
                   --include-process-identities    (names, PIDs and project paths)
                   --browser-history              (domains and visit times across local profiles)
+                  --smart-cleanup                (read exported totals and open native review)
                   --device-usage                 (macOS app usage intervals)
                 Returned evidence may be sent to the connected agent's model provider.
                 macOS 15+, Swift 6.1+ to build. No UI applications need to be running.
@@ -21,7 +22,7 @@ import MCP
                 return
             }
             let diagnostics = Diagnostics(configuration: try Configuration.parse(args))
-            let server = Server(name: "DaddyRad", version: "0.2.0", capabilities: .init(tools: .init()))
+            let server = Server(name: "DaddyRad", version: "0.3.0", capabilities: .init(tools: .init()))
             await server.withMethodHandler(ListTools.self) { _ in .init(tools: ToolCatalog.tools) }
             await server.withMethodHandler(CallTool.self) { params in await diagnostics.call(params.name, arguments: params.arguments ?? [:]) }
             try await server.start(transport: StdioTransport())

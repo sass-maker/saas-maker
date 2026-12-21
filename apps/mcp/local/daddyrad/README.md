@@ -1,16 +1,20 @@
 # DaddyRad MCP
 
-A local, read-only stdio MCP server using the four Daddy apps' native core
+A local stdio MCP server using the four Daddy apps' native core
 libraries. Agents get bounded performance evidence, runtime-specific skill
 policy, developer-storage classification and exact browser-rule precedence.
 
-This executable runs the cores itself. It does not connect to a running app,
-reuse its security bookmarks, import saved captures or verify its live settings.
-The unified GUI and the legacy apps can stay closed.
+The diagnostics run the cores directly without a GUI or security bookmarks.
+Optional `--smart-cleanup` enables two local, argument-free tools.
+`smart_cleanup_summary` reads the last exported storage totals, categories
+and cleanup history from DaddyRad. Check `updatedAt` and `scanning` for freshness.
+`smart_cleanup_review` opens the installed app and requests the review screen.
+A request does not confirm that the screen was displayed. Neither tool can
+select files, change settings or initiate cleanup.
 
 ## Build and connect
 
-Source preview: `mcp-v0.2.0`, now maintained as a local MCP Connections
+Source preview: `mcp-v0.3.0`, now maintained as a local MCP Connections
 adapter in `sass-maker/saas-maker` under `apps/mcp/local/daddyrad`.
 Requires macOS 15+ and Swift 6.1+. SwiftPM fetches the four public native
 engines at the exact revisions in `Package.swift` and

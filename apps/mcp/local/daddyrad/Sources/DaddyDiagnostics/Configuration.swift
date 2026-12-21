@@ -13,6 +13,7 @@ public struct Configuration: Sendable {
     public var includeProcessIdentities = false
     public var browserHistory = false
     public var deviceUsage = false
+    public var smartCleanup = false
     public init() {}
 
     public static func parse(_ arguments: [String]) throws -> Self {
@@ -21,6 +22,7 @@ public struct Configuration: Sendable {
         while index < arguments.count {
             let flag = arguments[index]
             index += 1
+            if flag == "--smart-cleanup" { config.smartCleanup = true; continue }
             if flag == "--browser-history" { config.browserHistory = true; continue }
             if flag == "--device-usage" { config.deviceUsage = true; continue }
             if flag == "--include-process-identities" { config.includeProcessIdentities = true; continue }
