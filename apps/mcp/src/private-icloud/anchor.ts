@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { asObject, asObjects, checkCloudKitError, CloudKitError, type CloudKitClient, type CloudObject, type CloudKitProduct } from "./cloudkit.js";
 import { createPrivateICloudWorker, journalTool, qualificationTool } from "./worker.js";
-import { anchorCommandTools } from "./anchor-commands.js";
+import { anchorCommandTools, anchorExecutionTools } from "./anchor-commands.js";
 
 export const anchorProduct: CloudKitProduct = {
   id: "anchor",
@@ -300,4 +300,4 @@ export const anchorTools = {
   ...anchorCommandTools,
 };
 
-export default createPrivateICloudWorker(anchorProduct, anchorTools);
+export default createPrivateICloudWorker(anchorProduct, anchorTools, { execution: { specs: anchorExecutionTools } });

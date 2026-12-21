@@ -474,6 +474,8 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     const metadataQualification = anchorWrites && writeProducts.includes("anchor-icloud-metadata");
     const commandQualification = writeProducts.includes("anchor-icloud-commands");
     const renewal = writeProducts.includes("anchor-icloud-renewal");
+    const execution = writeProducts.includes("anchor-icloud-execution");
+    const executionJobs = execution && commandQualification && writeProducts.includes("anchor-icloud-execution-jobs");
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
@@ -504,6 +506,20 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
             revoke_icloud_device: ["anchor.read", "anchor.icloud.write"],
           } : {}),
         } : {}),
+        ...(execution ? {
+          get_device_execution_status: ["anchor.read"],
+          get_device_execution_job: ["anchor.read"],
+          list_device_execution_devices: ["anchor.read"],
+          ...(anchorWrites ? {
+            begin_device_execution_enrollment: ["anchor.read", "anchor.icloud.write"],
+            revoke_device_execution: ["anchor.read", "anchor.icloud.write"],
+          } : {}),
+        } : {}),
+        ...(executionJobs ? {
+          anchor_get_native_state: ["anchor.read"],
+          anchor_get_native_plan_block: ["anchor.read"],
+          ...(anchorWrites ? { anchor_execute_command: ["anchor.read", "anchor.icloud.write"] } : {}),
+        } : {}),
         ...(commandQualification ? {
           anchor_list_devices: ["anchor.read"],
           anchor_get_command_status: ["anchor.read"],
@@ -520,6 +536,22 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
         list_icloud_devices: ["calorie.read"],
         begin_icloud_device_enrollment: ["calorie.read", "calorie.write"],
         revoke_icloud_device: ["calorie.read", "calorie.write"],
+      },
+    };
+  }
+  if (route.kind === "native" && route.id === "calorie" && writeProducts.includes("calorie-icloud-execution")) {
+    route = {
+      ...route,
+      toolScopes: {
+        ...route.toolScopes,
+        get_device_execution_status: ["calorie.read"],
+        get_device_execution_job: ["calorie.read"],
+        list_device_execution_devices: ["calorie.read"],
+        begin_device_execution_enrollment: ["calorie.read", "calorie.write"],
+        revoke_device_execution: ["calorie.read", "calorie.write"],
+        ...(writeProducts.includes("calorie-icloud-execution-jobs") ? {
+          calorie_execute_device_tool: ["calorie.read", "calorie.write"],
+        } : {}),
       },
     };
   }

@@ -12,7 +12,8 @@
   "vars": {
     "AUTH0_ISSUER": "https://dev-0suel086hm1blvg7.us.auth0.com/",
     "ICLOUD_WRITES_ENABLED": "qualification",
-    "ICLOUD_DEVICE_RENEWAL_ENABLED": "qualification"
+    "ICLOUD_DEVICE_RENEWAL_ENABLED": "qualification",
+    "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification"
   },
   "d1_databases": [
     {
@@ -31,6 +32,7 @@
       "ICLOUD_NATIVE_API_TOKEN"
     ]
   },
+  "triggers": { "crons": ["*/15 * * * *"] },
   "observability": {
     "enabled": false,
     "logs": {
