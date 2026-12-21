@@ -119,27 +119,26 @@ function executionTools(execution: NativeICloudExecution, specs: Readonly<Record
       schema: z.toJSONSchema(executionDeviceInput), write: true, destructive: true,
       async call({ subject }, args) { return execution.revoke(subject, executionDeviceInput.parse(args).deviceId); },
     },
-  };
-  const jobs: Record<string, ProductTool> = {
     get_device_execution_job: {
       description: "Get a queued native execution job and its actual receipt. Only applied or read confirms success. An indeterminate state requires checking native data before any new operation.",
       schema: z.toJSONSchema(executionJobInput), write: false, destructive: false,
       async call({ subject }, args) { return execution.getJob(subject, executionJobInput.parse(args).jobId); },
     },
   };
+  const jobs: Record<string, ProductTool> = {};
   if (automatic) {
     // Preserve the original schemas on direct calls. The qualification-only
     // explicit path uses a closed union of the supported native schemas.
     const input = z.union(Object.entries(specs).map(([name, spec]) => z.strictObject({ tool: z.literal(name), args: spec.schema })));
     jobs.calorie_execute_device_tool = {
       description: "Explicitly queue a supported Calorie saved-food or food-entry action on the opted-in native app. The nested write requires confirm=true after user approval. Poll get_device_execution_job for actual completion.",
-      schema: z.toJSONSchema(input), write: true, destructive: true,
+      schema: { type: "object", ...z.toJSONSchema(input) }, write: true, destructive: true,
       async call({ subject }, args) { const parsed = input.parse(args); return queue(subject, parsed.tool, parsed.args); },
     };
   } else {
     for (const [name, spec] of Object.entries(specs)) {
       jobs[name] = {
-        description: spec.description, schema: z.toJSONSchema(spec.schema), write: spec.write, destructive: spec.write,
+        description: spec.description, schema: { type: "object", ...z.toJSONSchema(spec.schema) }, write: spec.write, destructive: spec.write,
         ...(spec.qualificationGroup ? { qualificationGroup: spec.qualificationGroup } : {}),
         async call({ subject }, args) { return queue(subject, name, args); },
       };
@@ -388,7 +387,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
   }
   return {
     async scheduled(_event: unknown, env: PrivateICloudBindings) {
-      if (options.execution && env.ICLOUD_DEVICE_EXECUTION_ENABLED !== undefined) await new NativeICloudExecution(product, env, options.execution.specs).cleanup();
+      if (options.execution) await new NativeICloudExecution(product, env, options.execution.specs).cleanup();
     },
     async fetch(request: Request, env: PrivateICloudBindings): Promise<Response> {
       const url = new URL(request.url);

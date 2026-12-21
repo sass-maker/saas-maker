@@ -175,6 +175,13 @@ function validateExecutionResult(tool: string, args: unknown, result: Record<str
     throw new CloudKitError('invalid_response', 'The native Calorie receipt does not match the requested record.');
   }
   if (record.data) schemas[record.kind].parse(record.data);
+  if (tool === 'log_saved_food') {
+    const log = savedFoodLog.parse(args), entry = schemas.foodEntry.parse(record.data);
+    if (entry.foodID.toLowerCase() !== log.foodId.toLowerCase() || entry.servings !== log.servings ||
+      entry.meal !== log.meal || Math.floor(Date.parse(entry.timestamp) / 1000) !== Math.floor(Date.parse(log.timestamp) / 1000)) {
+      throw new CloudKitError('invalid_response', 'The native saved-food receipt does not match the requested food, serving, meal or time.');
+    }
+  }
 }
 
 function recordExecutionSpec(tool: string, schema: z.ZodType, write: boolean, description: string): ExecutionToolSpec {

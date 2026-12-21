@@ -204,6 +204,7 @@ test("identity-only gate permits signed heartbeat, stateless challenge, no repla
   assert.ok(names.includes("begin_device_execution_enrollment"));
   assert.ok(names.includes("get_device_execution_status"));
   assert.ok(!names.includes("calorie_execute_device_tool"));
+  assert.ok(names.includes("get_device_execution_job"));
   assert.equal((await f.rpc(read, "tools/call", "begin_device_execution_enrollment", { confirm: true })).result!.structuredContent!.error!.code, "insufficient_scope");
   assert.ok(!(await f.rpc(other, "tools/list")).result!.tools!.some(tool => tool.name.includes("device_execution")));
 });
@@ -264,11 +265,28 @@ test("expired claimed operation is never reassigned, exact late receipt resolves
   assert.equal(stored.args_encrypted, null);
   assert.ok(typeof stored.result_encrypted === "string" && !stored.result_encrypted.includes(uuid));
   f.sql.prepare("UPDATE icloud_execution_jobs SET receipt_expires_at=0 WHERE job_id=?").run(claim.jobId);
-  const expired = await f.post("complete", await f.signed(device, "complete", payload));
+  const expired = await f.post("complete", await f.signed(device, "complete", { ...payload, claimId: "a".repeat(64) }));
   assert.equal(expired.status, 410);
   assert.equal((expired.data.error as { code: string }).code, "execution_job_expired");
   await f.execution.cleanup();
   assert.equal((await f.execution.getJob(subject, claim.jobId)).result, null);
+});
+
+test("a queued mutation known to be unclaimed releases its operation key on expiry or revoke", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  const first = (await f.queue("delete_journal_record", deleteArgs))!;
+  f.sql.prepare("UPDATE icloud_execution_jobs SET expires_at=0 WHERE job_id=?").run(first.jobId);
+  const second = (await f.queue("delete_journal_record", deleteArgs))!;
+  assert.notEqual(second.jobId, first.jobId);
+  assert.equal((await f.execution.getJob(subject, first.jobId)).state, "rejected");
+  await f.execution.revoke(subject, device.start.deviceId);
+  const next = await f.enroll();
+  await f.heartbeat(next);
+  const third = (await f.queue("delete_journal_record", deleteArgs))!;
+  assert.notEqual(third.jobId, second.jobId);
+  assert.equal((await f.execution.getJob(subject, second.jobId)).state, "rejected");
+  assert.equal((await f.heartbeat(next)).job?.jobId, third.jobId);
 });
 
 test("revoke erases queued payloads, preserves mutation dedupe tombstones and invalidates old device", async t => {
@@ -290,6 +308,20 @@ test("revoke erases queued payloads, preserves mutation dedupe tombstones and in
   assert.equal(f.count("icloud_execution_jobs"), 0);
 });
 
+test("automatic fallback with absent token uses only expired leases; browser restoration can retry an unclaimed expiry", async t => {
+  const f = await setup(t), device = await f.enroll();
+  await f.heartbeat(device);
+  f.sql.prepare("UPDATE icloud_sessions SET lease_id='active',lease_until=? WHERE product=? AND subject=?").run(Date.now() + 60_000, product.id, subject);
+  assert.equal(await f.queue("delete_journal_record", deleteArgs, true), null);
+  f.sql.prepare("UPDATE icloud_sessions SET lease_until=0 WHERE product=? AND subject=?").run(product.id, subject);
+  const job = (await f.queue("delete_journal_record", deleteArgs, true))!;
+  assert.equal(job.state, "queued");
+  f.sql.prepare("UPDATE icloud_execution_jobs SET expires_at=0 WHERE job_id=?").run(job.jobId);
+  await f.browserConnected();
+  assert.equal(await f.queue("delete_journal_record", deleteArgs, true), null);
+  assert.equal((await f.execution.getJob(subject, job.jobId)).state, "rejected");
+});
+
 test("Calorie explicit qualification queues despite direct credential, automatic fallback only before direct dispatch", async t => {
   const f = await setup(t), device = await f.enroll();
   await f.heartbeat(device);
@@ -304,6 +336,10 @@ test("Calorie explicit qualification queues despite direct credential, automatic
   assert.equal(claim.tool, "get_journal_record");
   await f.execution.complete(await f.signed(device, "complete", { jobId: claim.jobId, claimId: claim.claimId, resultJSON: JSON.stringify({ state: "read", resultJSON: JSON.stringify(tombstone) }) }));
   assert.equal(f.count("icloud_execution_jobs"), 1);
+  const healthy = await f.rpc(full, "tools/call", "get_journal_record", getArgs);
+  assert.equal(healthy.result!.isError, false);
+  assert.deepEqual(healthy.result!.structuredContent!.item, tombstone);
+  assert.equal(f.count("icloud_execution_jobs"), 1);
   f.rejectDirect();
   const direct = await f.rpc(full, "tools/call", "get_journal_record", getArgs);
   assert.equal(direct.result!.isError, true);
@@ -315,6 +351,19 @@ test("Calorie explicit qualification queues despite direct credential, automatic
   const unsupported = await f.rpc(full, "tools/call", "calorie_execute_device_tool", { tool: "get_journal_record", args: { kind: "profile" } });
   assert.equal(unsupported.result!.isError, true);
   assert.equal(f.count("icloud_execution_jobs"), 2);
+});
+
+test("Calorie saved-food receipt matches exact requested entry, food, serving, meal and timestamp", () => {
+  const spec = tools.log_saved_food;
+  const foodId = "22222222-2222-4222-8222-222222222222";
+  const args = { id: uuid, foodId, servings: 1.25, meal: "Snack", timestamp: "2026-12-21T00:00:00.100Z", confirm: true };
+  const data = { foodID: foodId, foodName: "Fixture", meal: "Snack", timestamp: "2026-12-21T00:00:00Z", servings: 1.25,
+    nutrients: { calories: 25, protein: 2.5, carbohydrates: 3.75, fat: 0, fibre: 1.25 } };
+  const receipt = { kind: "foodEntry", id: uuid, version: "v1", modifiedAt: 1760000000000, data };
+  spec.validateResult(args, receipt, "applied", null);
+  for (const patch of [{ foodID: uuid }, { servings: 2 }, { meal: "Lunch" }, { timestamp: "2026-12-21T00:01:00Z" }]) {
+    assert.throws(() => spec.validateResult(args, { ...receipt, data: { ...data, ...patch } }, "applied", null));
+  }
 });
 
 test("Anchor schemas constrain device arguments and result, gateway exposure has separate identity/jobs/write gates", () => {
@@ -332,9 +381,10 @@ test("Anchor schemas constrain device arguments and result, gateway exposure has
   const identity = routeForActivation(anchor, ["anchor", "anchor-icloud", "anchor-icloud-read", "anchor-icloud-commands", "anchor-icloud-execution"]);
   assert.ok(identity.toolScopes?.begin_device_execution_enrollment);
   assert.ok(!identity.toolScopes?.anchor_execute_command);
+  assert.deepEqual(identity.toolScopes?.get_device_execution_job, ["anchor.read"]);
   const jobs = routeForActivation(anchor, ["anchor", "anchor-icloud", "anchor-icloud-read", "anchor-icloud-commands", "anchor-icloud-execution", "anchor-icloud-execution-jobs"]);
   assert.deepEqual(jobs.toolScopes?.anchor_execute_command, ["anchor.read", "anchor.icloud.write"]);
-  const read = routeForActivation(calorie, ["calorie-icloud-execution", "calorie-icloud-execution-jobs"]);
+  const read = routeForActivation(calorie, ["calorie-icloud-execution"]);
   assert.ok(read.toolScopes?.get_device_execution_job);
   assert.ok(!read.toolScopes?.calorie_execute_device_tool);
 });

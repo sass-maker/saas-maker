@@ -265,7 +265,11 @@ matching native app must explicitly consent and enter a ticket from
 `begin_device_execution_enrollment`. Qualify its signed heartbeat before
 separately enabling `ICLOUD_EXECUTION_JOBS_ENABLED=qualification` and gateway
 `<product>-icloud-execution-jobs`. Anchor also requires its existing command
-qualification group. No general device execution mode is enabled.
+qualification group. The companion jobs flag governs both explicit and
+Calorie's automatic pre-dispatch fallback. The gateway jobs marker exposes
+explicit job actions. Read-only job status remains available whenever the
+identity marker is active, including during a staged rollout or jobs rollback.
+No general device execution mode is enabled.
 
 The HTTPS JSON POST endpoints under `/icloud/execution` use the same enrollment
 start/finish fields as native renewal. Execution challenges accept the purpose
@@ -295,8 +299,8 @@ consumed by an authenticated signed call; consumed challenges cannot replay.
 Only one execution identity is enrolled per product/account during qualification.
 Jobs target a recently seen device advertising the exact supported capability.
 The app must be open and connected; neither the connector nor this protocol
-promises continuous iOS background execution. An expired claimed mutation is
-indeterminate and is never handed to another device. A matching late receipt
+promises continuous iOS background execution. An expired unclaimed request is rejected and may be submitted again; an
+expired claimed mutation is indeterminate and is never handed to another device. A matching late receipt
 can resolve it within retention. Exact signed receipt retries are idempotent.
 A signed claim with invalid receipt data returns `execution_result_rejected`
 (422); the app may report an indeterminate outcome. Expired claim retention

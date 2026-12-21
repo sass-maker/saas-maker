@@ -508,6 +508,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
         } : {}),
         ...(execution ? {
           get_device_execution_status: ["anchor.read"],
+          get_device_execution_job: ["anchor.read"],
           list_device_execution_devices: ["anchor.read"],
           ...(anchorWrites ? {
             begin_device_execution_enrollment: ["anchor.read", "anchor.icloud.write"],
@@ -515,7 +516,6 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           } : {}),
         } : {}),
         ...(executionJobs ? {
-          get_device_execution_job: ["anchor.read"],
           anchor_get_native_state: ["anchor.read"],
           anchor_get_native_plan_block: ["anchor.read"],
           ...(anchorWrites ? { anchor_execute_command: ["anchor.read", "anchor.icloud.write"] } : {}),
@@ -545,11 +545,11 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
       toolScopes: {
         ...route.toolScopes,
         get_device_execution_status: ["calorie.read"],
+        get_device_execution_job: ["calorie.read"],
         list_device_execution_devices: ["calorie.read"],
         begin_device_execution_enrollment: ["calorie.read", "calorie.write"],
         revoke_device_execution: ["calorie.read", "calorie.write"],
         ...(writeProducts.includes("calorie-icloud-execution-jobs") ? {
-          get_device_execution_job: ["calorie.read"],
           calorie_execute_device_tool: ["calorie.read", "calorie.write"],
         } : {}),
       },

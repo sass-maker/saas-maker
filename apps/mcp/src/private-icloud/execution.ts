@@ -142,7 +142,7 @@ export class NativeICloudExecution {
     const product = this.product.id;
     const now = Date.now();
     await db.batch([
-      db.prepare("UPDATE icloud_execution_jobs SET state = 'rejected', error_code = 'expired', completed_at = ?, args_encrypted = NULL WHERE product = ? AND state = 'queued' AND expires_at <= ?").bind(now, product, now),
+      db.prepare("UPDATE icloud_execution_jobs SET state = 'rejected', error_code = 'expired', completed_at = ?, args_encrypted = NULL, operation_key = NULL WHERE product = ? AND state = 'queued' AND expires_at <= ?").bind(now, product, now),
       db.prepare("UPDATE icloud_execution_jobs SET state = 'indeterminate', error_code = 'execution_unconfirmed', completed_at = ? WHERE product = ? AND state = 'claimed' AND expires_at <= ?").bind(now, product, now),
       db.prepare("UPDATE icloud_execution_jobs SET args_encrypted = NULL, result_encrypted = NULL WHERE product = ? AND receipt_expires_at <= ? AND (args_encrypted IS NOT NULL OR result_encrypted IS NOT NULL)").bind(product, now),
       db.prepare("DELETE FROM icloud_execution_jobs WHERE product = ? AND delete_at <= ?").bind(product, now),
@@ -269,7 +269,8 @@ export class NativeICloudExecution {
       db.prepare("DELETE FROM icloud_execution_devices WHERE product=? AND subject=? AND device_id=?").bind(this.product.id, subject, deviceId),
       db.prepare(`UPDATE icloud_execution_jobs SET state=CASE state WHEN 'queued' THEN 'rejected' WHEN 'claimed' THEN 'indeterminate' ELSE state END,
         error_code=CASE state WHEN 'queued' THEN 'consent_changed' WHEN 'claimed' THEN 'execution_unconfirmed' ELSE error_code END,
-        completed_at=COALESCE(completed_at,?),args_encrypted=NULL,result_encrypted=NULL WHERE product=? AND subject=? AND device_id=?`)
+        completed_at=COALESCE(completed_at,?),args_encrypted=NULL,result_encrypted=NULL,
+        operation_key=CASE WHEN state='queued' THEN NULL ELSE operation_key END WHERE product=? AND subject=? AND device_id=?`)
         .bind(Date.now(), this.product.id, subject, deviceId),
     ]);
     return { revoked: removed?.meta.changes === 1 };
@@ -380,9 +381,8 @@ export class NativeICloudExecution {
     const db = this.env.ICLOUD_DB;
     const job = await db.prepare(`SELECT ${jobFields} FROM icloud_execution_jobs WHERE product=? AND job_id=? AND device_id=? AND subject=? AND apple_owner=?`)
       .bind(this.product.id, payload.jobId, device.device_id, device.subject, device.apple_owner).first<Job>();
-    if (!job) throw expiredJob();
+    if (!job || job.receipt_expires_at <= Date.now()) throw expiredJob();
     if (job.claim_id !== payload.claimId) throw invalidJob();
-    if (job.receipt_expires_at <= Date.now()) throw expiredJob();
     const completionDigest = typeof payload.resultJSON === "string" ? await this.keyedDigest(payload.resultJSON, "receipt", job.subject) : null;
     if (job.completion_digest) {
       if (job.completion_digest !== completionDigest) throw invalidJob();
@@ -453,9 +453,9 @@ export class NativeICloudExecution {
     return job;
   }
   private async directAvailable(subject: string) {
-    const row = await this.env.ICLOUD_DB.prepare("SELECT encrypted_token IS NOT NULL AS has_token,lease_id FROM icloud_sessions WHERE product=? AND subject=?")
-      .bind(this.product.id, subject).first<{ has_token: number; lease_id: string | null }>();
-    return Boolean(row?.has_token || row?.lease_id);
+    const row = await this.env.ICLOUD_DB.prepare("SELECT encrypted_token IS NOT NULL AS has_token,lease_id,lease_until FROM icloud_sessions WHERE product=? AND subject=?")
+      .bind(this.product.id, subject).first<{ has_token: number; lease_id: string | null; lease_until: number }>();
+    return Boolean(row?.has_token || (row?.lease_id && row.lease_until > Date.now()));
   }
 
   /** For a fallback, null means the browser operation has not been dispatched
@@ -486,11 +486,11 @@ export class NativeICloudExecution {
       JOIN icloud_sessions s ON s.product=d.product AND s.subject=d.subject AND s.apple_owner=d.apple_owner
       WHERE d.product=? AND d.subject=? AND d.device_id=? AND d.last_seen_at>=?
         AND ? IN (SELECT value FROM json_each(d.capabilities))
-        AND (?=0 OR (s.encrypted_token IS NULL AND s.lease_id IS NULL))
+        AND (?=0 OR (s.encrypted_token IS NULL AND (s.lease_id IS NULL OR s.lease_until<=?)))
         AND (SELECT COUNT(*) FROM icloud_execution_jobs j WHERE j.product=d.product AND j.subject=d.subject AND j.state IN ('queued','claimed'))<?
         AND (SELECT COUNT(*) FROM icloud_execution_jobs j WHERE j.product=d.product AND j.subject=d.subject)<?
       ON CONFLICT DO NOTHING`).bind(jobId, tool, key, argsDigest, ciphertext, now, expiresAt, expiresAt + receiptRetention, expiresAt + jobRetention,
-        this.product.id, subject, device.device_id, now - heartbeatLifetime, tool, requireDisconnected ? 1 : 0, maxActiveJobs, maxRetainedJobs).run();
+        this.product.id, subject, device.device_id, now - heartbeatLifetime, tool, requireDisconnected ? 1 : 0, Date.now(), maxActiveJobs, maxRetainedJobs).run();
     if (added.meta.changes !== 1) {
       const concurrent = await this.existing(subject, key, argsDigest);
       if (concurrent) return this.jobStatus(concurrent);
