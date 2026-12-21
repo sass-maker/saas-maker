@@ -63,6 +63,7 @@
       "publicUrlLabel": "Visit website",
       "submission": {
         "tagline": "Execution-backed checks for AI-written code",
+        "pricingModel": "MIT-licensed software. Local checks need no CodeVetter account. Optional model reviews use your own provider, whose rates may apply.",
         "shortDescription": "Verify AI-written code with executable checks and inspectable local evidence.",
         "categoryWords": [
           "developer tools",
@@ -215,6 +216,7 @@
       "publicUrlLabel": "Visit website",
       "submission": {
         "tagline": "An experimental voice agent for Mac",
+        "pricingModel": "Free Mac preview. An optional local model bundle is listed at $29 USD once. Ask what it adds to the free MLX planner before paying. Provider fees may apply.",
         "shortDescription": "A macOS voice-agent preview, with installation and permission-dependent workflows still being qualified.",
         "categoryWords": [
           "macOS",
@@ -354,6 +356,7 @@
       "publicUrlLabel": "Visit website",
       "submission": {
         "tagline": "Build and measure specialist LLMs on a Mac",
+        "pricingModel": "MIT-licensed software. Check each model and dataset for its own license and usage terms.",
         "shortDescription": "A Mac-local specialist-model lab with training, evaluation, packaging and a public browser playground.",
         "categoryWords": [
           "local AI",
@@ -656,6 +659,7 @@
       "publicUrlLabel": "Visit website",
       "submission": {
         "tagline": "A product studio and reusable tooling workshop",
+        "pricingModel": "Browse the directory for free. An optional pilot to verify one AI-built feature costs $500 USD, split equally between the start and delivery. Fixes are quoted separately.",
         "shortDescription": "Explore Fleet products, reusable developer tools, launch destinations and per-product MCP connections.",
         "categoryWords": [
           "developer tools",
@@ -2014,6 +2018,7 @@
       "publicUrlLabel": "Visit website",
       "submission": {
         "tagline": "Tailor a resume with a reviewable diff",
+        "pricingModel": "Free browser tools. Signed-in accounts start with three tokens for AI work. No subscription. Token pack checkout is currently closed.",
         "shortDescription": "A guest resume-tailoring experiment with a reviewable diff and browser-local document exports.",
         "categoryWords": [
           "resume",
