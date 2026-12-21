@@ -15,6 +15,7 @@ export interface ExecutionToolSpec {
   write: boolean;
   description: string;
   schema: z.ZodType;
+  catalogueSchema?: object;
   supports?: (args: unknown) => boolean;
   parse(args: unknown): object;
   operationKey(args: object): string | null;

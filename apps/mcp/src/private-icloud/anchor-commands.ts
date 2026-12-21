@@ -113,6 +113,12 @@ function normalizedArgs(action: Action, value: unknown) {
 }
 const executionActions = <K extends Action>(action: K) => commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({ action: z.literal(action), args: actionArgs[action] });
 const executionCommandInput = z.discriminatedUnion("action", [executionActions("start_focus"), executionActions("pause_focus"), executionActions("resume_focus"), executionActions("extend_focus"), executionActions("end_focus"), executionActions("capture_distraction"), executionActions("dismiss_capture"), executionActions("copy_day"), executionActions("materialize_day"), executionActions("reconcile_template"), executionActions("create_block"), executionActions("update_block"), executionActions("delete_block"), executionActions("create_template"), executionActions("update_template"), executionActions("archive_template")]);
+// The MCP tool input has a plain object root for connector clients. The
+// discriminated schema above remains authoritative for action/args matching.
+const executionCommandCatalogue = commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({
+  action: actions.describe("Choose an Anchor action, then use the matching arguments schema."),
+  args: z.union(Object.entries(actionArgs).map(([action, schema]) => schema.describe(`Arguments for ${action}.`))),
+});
 const planBlockInput = z.strictObject({ id: uuid });
 const nativeStateInput = z.strictObject({});
 const nativeStateResult = z.strictObject({ activeSessionID: uuid.nullable(), sessionState: deviceSessionState, capturePresented: z.boolean(), capabilities: z.array(actions).max(actions.options.length) });
@@ -151,7 +157,7 @@ export const anchorExecutionTools: Record<string, ExecutionToolSpec> = {
   },
   anchor_execute_command: {
     description: "Queue a user-confirmed action for the single enrolled native Anchor app. Use the exact active session ID for focus controls, null for planning or start. Poll get_device_execution_job for the actual receipt.",
-    schema: executionCommandInput, write: true, qualificationGroup: "anchor-commands",
+    schema: executionCommandInput, catalogueSchema: z.toJSONSchema(executionCommandCatalogue), write: true, qualificationGroup: "anchor-commands",
     parse(args) {
       const input = executionCommandInput.parse(args), expectedSessionID = input.expectedSessionID?.toUpperCase() ?? null;
       if (activeFocusActions.has(input.action) !== (expectedSessionID !== null)) throw new CloudKitError("invalid_input", "Use the exact active session ID for focus controls and null for planning or start.");

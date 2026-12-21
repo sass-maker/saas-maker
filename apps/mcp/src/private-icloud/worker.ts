@@ -130,15 +130,19 @@ function executionTools(execution: NativeICloudExecution, specs: Readonly<Record
     // Preserve the original schemas on direct calls. The qualification-only
     // explicit path uses a closed union of the supported native schemas.
     const input = z.union(Object.entries(specs).map(([name, spec]) => z.strictObject({ tool: z.literal(name), args: spec.schema })));
+    const catalogue = z.strictObject({
+      tool: z.enum(Object.keys(specs)).describe("Choose the existing Calorie tool name."),
+      args: z.union(Object.entries(specs).map(([name, spec]) => spec.schema.describe(`Arguments for ${name}.`))),
+    });
     jobs.calorie_execute_device_tool = {
       description: "Explicitly queue a supported Calorie saved-food or food-entry action on the opted-in native app. The nested write requires confirm=true after user approval. Poll get_device_execution_job for actual completion.",
-      schema: { type: "object", ...z.toJSONSchema(input) }, write: true, destructive: true,
+      schema: z.toJSONSchema(catalogue), write: true, destructive: true,
       async call({ subject }, args) { const parsed = input.parse(args); return queue(subject, parsed.tool, parsed.args); },
     };
   } else {
     for (const [name, spec] of Object.entries(specs)) {
       jobs[name] = {
-        description: spec.description, schema: { type: "object", ...z.toJSONSchema(spec.schema) }, write: spec.write, destructive: spec.write,
+        description: spec.description, schema: spec.catalogueSchema ?? z.toJSONSchema(spec.schema), write: spec.write, destructive: spec.write,
         ...(spec.qualificationGroup ? { qualificationGroup: spec.qualificationGroup } : {}),
         async call({ subject }, args) { return queue(subject, name, args); },
       };
@@ -422,7 +426,15 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const jobsEnabled = executionEnabled && execution.canQueue(grant.subject);
         if (executionEnabled && options.execution) {
           const relay = executionTools(execution, options.execution.specs, options.execution.automatic === true);
-          Object.assign(availableTools, relay.identity, jobsEnabled ? relay.jobs : {});
+          Object.assign(availableTools, relay.identity);
+          // The independent gateway jobs marker exposes the catalogue. Calls
+          // remain fail-closed inside enqueue until the companion jobs gate is
+          // enabled, allowing the actual connector schemas to be qualified first.
+          for (const [name, tool] of Object.entries(relay.jobs)) {
+            availableTools[name] = jobsEnabled ? tool : {
+              ...tool, description: `${tool.description} Job dispatch is currently disabled during qualification.`,
+            };
+          }
         }
         const eligible = (name: string, tool: ProductTool) =>
           (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled) &&

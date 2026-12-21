@@ -7,7 +7,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "vars": {
-    "MCP_ENABLED_WRITE_PRODUCTS": "anchor,anime-list,swe-interview-prep,calorie,anchor-icloud-read,anchor-icloud,anchor-icloud-metadata,anchor-icloud-renewal,calorie-icloud-renewal,anchor-icloud-commands,anchor-icloud-execution,calorie-icloud-execution"
+    "MCP_ENABLED_WRITE_PRODUCTS": "anchor,anime-list,swe-interview-prep,calorie,anchor-icloud-read,anchor-icloud,anchor-icloud-metadata,anchor-icloud-renewal,calorie-icloud-renewal,anchor-icloud-commands,anchor-icloud-execution,calorie-icloud-execution,anchor-icloud-execution-jobs,calorie-icloud-execution-jobs"
   },
   "routes": [
     { "pattern": "anchor-mcp.significanthobbies.com", "custom_domain": true },
