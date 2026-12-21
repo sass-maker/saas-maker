@@ -257,7 +257,13 @@ Production public `users/caller` endpoint and compares its returned record name
 with the existing exact Apple owner pin. A non-discoverable caller may supply
 only the documented `lookupInfo.userRecordName`. If both forms supply record
 names they must match exactly. Names, email addresses and phone numbers never
-serve as proof. It discards both that token and any
+serve as proof. The owner-only qualification can select the documented legacy
+public `users/current` endpoint with `ICLOUD_EXECUTION_IDENTITY_ENDPOINT=current`
+when a real `users/caller` response fails its documented identity-list contract.
+This alternate endpoint accepts only its documented top-level record name and
+still compares it with the exact pin. Each attempt calls just one endpoint with a
+fresh token. Anchor qualification currently selects `current`; the default
+remains `caller`. It discards both that token and any
 rotated token. The native app uses its own private CloudKit or SwiftData APIs
 for all journal operations. Browser sessions remain independent.
 

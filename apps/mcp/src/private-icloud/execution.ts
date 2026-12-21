@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct, type AppleIdentityDiagnostic } from "./cloudkit.js";
+import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct, type AppleIdentityDiagnostic, type AppleIdentityEndpoint } from "./cloudkit.js";
 import { enrollFinishInput, enrollStartInput, importDeviceKey, verifySignature } from "./device.js";
 import { digest, randomTicket, type ICloudSessionBindings } from "./session.js";
 
@@ -8,6 +8,7 @@ export interface ExecutionBindings extends ICloudSessionBindings {
   ICLOUD_QUALIFICATION_GROUPS?: string;
   ICLOUD_WRITES_ENABLED?: string;
   ICLOUD_DEVICE_EXECUTION_ENABLED?: string;
+  ICLOUD_EXECUTION_IDENTITY_ENDPOINT?: string;
   ICLOUD_EXECUTION_JOBS_ENABLED?: string;
 }
 
@@ -125,8 +126,12 @@ export class NativeICloudExecution {
     private readonly tools: Readonly<Record<string, ExecutionToolSpec>> = {}) {}
 
   get provisioned() { return this.env.ICLOUD_DEVICE_EXECUTION_ENABLED !== undefined || Boolean(this.env.ICLOUD_NATIVE_API_TOKEN); }
+  private get identityEndpoint(): AppleIdentityEndpoint | undefined {
+    const endpoint = this.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT ?? "caller";
+    return endpoint === "caller" || endpoint === "current" ? endpoint : undefined;
+  }
   canEnroll(subject: string) {
-    return this.env.ICLOUD_DEVICE_EXECUTION_ENABLED === "qualification" &&
+    return this.identityEndpoint !== undefined && this.env.ICLOUD_DEVICE_EXECUTION_ENABLED === "qualification" &&
       this.env.ICLOUD_QUALIFICATION_SUBJECT === subject && Boolean(this.env.ICLOUD_NATIVE_API_TOKEN &&
         this.env.ICLOUD_NATIVE_API_TOKEN !== this.env.CLOUDKIT_API_TOKEN);
   }
@@ -212,7 +217,7 @@ export class NativeICloudExecution {
     const db = this.env.ICLOUD_DB, ticketHash = await digest(input.ticket);
     const row = await this.enrollment(ticketHash, Date.now());
     if (!row?.public_key || !row.name || row.device_id !== input.deviceId || row.challenge !== input.challenge) throw invalidEnrollment();
-    const apiToken = this.requireEnabled(row.subject);
+    const apiToken = this.requireEnabled(row.subject), endpoint = this.identityEndpoint!;
     await verifySignature(this.product, row.public_key, "enroll", input.deviceId, input.challenge, input.webToken, input.signature, domain);
     const now = Date.now(), claim = randomTicket();
     const match = [this.product.id, row.subject, row.apple_owner, ticketHash, input.deviceId, input.challenge] as const;
@@ -234,7 +239,7 @@ export class NativeICloudExecution {
     const deleteClaim = () => db.prepare("DELETE FROM icloud_execution_enrollments WHERE product=? AND subject=? AND claim_id=?")
       .bind(this.product.id, row.subject, claim);
     try {
-      const appleOwner = await verifyNativeAppleIdentity(this.product, apiToken, input.webToken, observed => { diagnostic = observed; });
+      const appleOwner = await verifyNativeAppleIdentity(this.product, apiToken, input.webToken, endpoint, observed => { diagnostic = observed; });
       if (appleOwner !== row.apple_owner) {
         attempt = "apple_account_mismatch";
         throw new CloudKitError("account_mismatch", "Use the Apple Account previously connected to this MCP.");
@@ -295,7 +300,7 @@ export class NativeICloudExecution {
     const attempt = await this.env.ICLOUD_DB.prepare(`SELECT execution_attempt_at,execution_attempt_result,execution_apple_http_status,
       execution_apple_error,execution_apple_response FROM icloud_sessions WHERE product=? AND subject=?`)
       .bind(this.product.id, subject).first<EnrollmentDiagnosticRow>();
-    return { available: this.canEnroll(subject), jobsEnabled: this.canQueue(subject), device: device ? this.visibleDevice(device) : null,
+    return { available: this.canEnroll(subject), jobsEnabled: this.canQueue(subject), identityEndpoint: this.identityEndpoint ?? null, device: device ? this.visibleDevice(device) : null,
       ...(attempt?.execution_attempt_at != null ? { lastEnrollmentAttempt: {
         at: new Date(attempt.execution_attempt_at).toISOString(), result: attempt.execution_attempt_result,
         appleHttpStatus: attempt.execution_apple_http_status, appleError: attempt.execution_apple_error,
