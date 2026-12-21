@@ -262,8 +262,8 @@ public `users/current` endpoint with `ICLOUD_EXECUTION_IDENTITY_ENDPOINT=current
 when a real `users/caller` response fails its documented identity-list contract.
 This alternate endpoint accepts only its documented top-level record name and
 still compares it with the exact pin. Each attempt calls just one endpoint with a
-fresh token. Anchor qualification currently selects `current`; the default
-remains `caller`. It discards both that token and any
+fresh token. Anchor and Calorie owner qualification currently select `current`
+after independent real `caller` response-contract failures; the default remains `caller`. It discards both that token and any
 rotated token. The native app uses its own private CloudKit or SwiftData APIs
 for all journal operations. Browser sessions remain independent.
 

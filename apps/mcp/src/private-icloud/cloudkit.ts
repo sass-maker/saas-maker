@@ -157,7 +157,9 @@ export async function verifyNativeAppleIdentity(product: CloudKitProduct, apiTok
     if (data.users != null) return invalidIdentity("invalid_identity_list");
     const lookup = data.lookupInfo;
     const lookupName = lookup && typeof lookup === "object" && !Array.isArray(lookup) ? (lookup as CloudObject).userRecordName : undefined;
-    if (lookupName != null && lookupName !== current) return invalidIdentity("conflicting_record_names");
+    const lookupRecordName = recordName(lookupName);
+    if (lookupName != null && !lookupRecordName) return invalidIdentity("missing_record_name");
+    if (lookupRecordName && lookupRecordName !== current) return invalidIdentity("conflicting_record_names");
     observe({ status: response.status, error: null, response: "top_level_record_name" });
     return current;
   }
