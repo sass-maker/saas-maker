@@ -394,8 +394,10 @@ test("Anchor owner catalogue publishes all object schemas but cannot dispatch a 
   f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(anchor.id, subject, owner);
   const full = await f.grant("anchor.read anchor.icloud.write", subject, anchor);
   const list = (await f.rpc(full, "tools/list", undefined, undefined, worker, anchor)).result!.tools!;
-  for (const name of Object.keys(anchorExecutionTools)) {
-    const tool = list.find(entry => entry.name === name)!;
+  for (const [name, spec] of Object.entries(anchorExecutionTools)) {
+    const tool = list.find(entry => entry.name === name);
+    if (spec.qualificationGroup === "anchor-command-parity") { assert.equal(tool, undefined); continue; }
+    assert.ok(tool);
     assert.equal(tool.inputSchema.type, "object");
     assert.equal(tool.inputSchema.oneOf, undefined);
     assert.equal(tool.inputSchema.anyOf, undefined);
@@ -404,6 +406,21 @@ test("Anchor owner catalogue publishes all object schemas but cannot dispatch a 
   const argsSchema = (command.inputSchema.properties as { args: { anyOf: { description: string }[] } }).args;
   assert.ok(argsSchema.anyOf.some(variant => variant.description === "Arguments for create_block."));
   assert.ok(argsSchema.anyOf.some(variant => variant.description === "Arguments for end_focus."));
+  assert.ok(!argsSchema.anyOf.some(variant => variant.description === "Arguments for set_three_thing_title."));
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands,anchor-command-parity";
+  const expanded = (await f.rpc(full, "tools/list", undefined, undefined, worker, anchor)).result!.tools!;
+  for (const name of Object.keys(anchorExecutionTools)) {
+    const tool = expanded.find(entry => entry.name === name);
+    assert.ok(tool);
+    assert.equal(tool.inputSchema.type, "object");
+  }
+  const expandedCommand = expanded.find(entry => entry.name === "anchor_execute_command")!;
+  const expandedArgs = (expandedCommand.inputSchema.properties as { args: { anyOf: { description: string }[] } }).args;
+  assert.ok(expandedArgs.anyOf.some(variant => variant.description === "Arguments for set_three_thing_title."));
+  const direct = expanded.find(entry => entry.name === "anchor_queue_command")!;
+  assert.equal(direct.inputSchema.type, "object");
+  const directArgs = (direct.inputSchema.properties as { args: { anyOf: { description: string }[] } }).args;
+  assert.ok(directArgs.anyOf.some(variant => variant.description === "Arguments for create_actual_entry."));
   const call = { id: uuid, action: "create_block", expectedSessionID: null, confirm: true, args: {
     blockID: uuid, title: "Fixture", plannedStart: "2026-12-21T00:00:00Z", plannedSeconds: 300, kind: "focus", flexibility: "fixed",
   } };
@@ -712,7 +729,6 @@ test("Anchor schemas constrain device arguments and result, gateway exposure has
   const catalogue = routeForActivation(calorie, ["calorie", "calorie-icloud-execution", "calorie-icloud-execution-jobs"]);
   assert.deepEqual(catalogue.toolScopes?.calorie_execute_device_tool, ["calorie.read", "calorie.write"]);
 });
-
 
 async function hostedFixture(t: TestContext) {
   const f = await setup(t);
@@ -1187,4 +1203,143 @@ test("explicit signed native MCP reauthorization increments the independent cons
   assert.equal((await f.rpc(f.read, "delete_journal_record", deleteArgs)).result!.structuredContent!.error!.code, "insufficient_scope");
   assert.equal((await f.native(device, "revoke", { epoch })).status, 200);
   assert.equal((await f.native(device, "authorize-mcp", grant)).status, 403);
+});
+
+test("expanded Anchor actions require exact owner group and signed compatible device capability at enqueue and delivery", async t => {
+  const f = await setup(t);
+  const anchor = { ...anchorProduct, origin: "https://fixture-anchor-parity.example", audience: "https://mcp.example/anchor/mcp" };
+  const worker = createPrivateICloudWorker(anchor, anchorTools, { execution: { specs: anchorExecutionTools } });
+  const execution = new NativeICloudExecution(anchor, f.env, anchorExecutionTools);
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands";
+  f.env.ICLOUD_EXECUTION_JOBS_ENABLED = "qualification";
+  f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(anchor.id, subject, owner);
+  const key = await signer(), deviceId = "a".repeat(64);
+  f.sql.prepare("INSERT INTO icloud_execution_devices(product,subject,apple_owner,device_id,public_key,name,created_at,last_seen_at,capabilities) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(anchor.id, subject, owner, deviceId, key.publicKey, "Verified fixture", Date.now(), Date.now(), JSON.stringify(["anchor_execute_command"]));
+  const full = await f.grant("anchor.read anchor.icloud.write", subject, anchor);
+  const input = { id: uuid, action: "set_checklist_number", expectedSessionID: null, confirm: true,
+    args: { itemID: uuid, dayKey: "2026-12-21", number: 0, expectedVersion: "a".repeat(64) } };
+  const submit = () => f.rpc(full, "tools/call", "anchor_execute_command", input, worker, anchor);
+  const poll = async (capabilities: string[]) => {
+    const { challenge } = await execution.challenge({ deviceId, purpose: "poll" });
+    const payload = JSON.stringify({ capabilities });
+    return execution.poll({ deviceId, challenge, payload, signature: await key.sign("poll", deviceId, challenge, payload, "fleet-icloud-execution-v1", anchor.id) });
+  };
+  assert.equal((await submit()).result!.structuredContent!.error!.code, "unavailable");
+  f.env.ICLOUD_QUALIFICATION_GROUPS = "anchor-commands,anchor-command-parity";
+  assert.equal((await submit()).result!.structuredContent!.error!.code, "device_unavailable");
+  assert.equal(f.count("icloud_execution_jobs"), 0);
+  const baseParity = ["anchor_execute_command", "anchor_get_native_records"];
+  await poll(baseParity);
+  const actualRead = await f.rpc(full, "tools/call", "anchor_get_native_records", { kind: "actualEntry", id: uuid }, worker, anchor);
+  assert.equal(actualRead.result!.structuredContent!.error!.code, "device_unavailable");
+  assert.equal(f.count("icloud_execution_jobs"), 0);
+  const compatible = ["anchor_execute_command", "anchor_get_checklist"];
+  assert.equal((await poll(compatible)).job, null);
+  const queued = (await submit()).result!.structuredContent!.item!;
+  assert.equal(queued.state, "queued");
+  // A downgraded native build must not receive a job queued for the newer
+  // schema. The original pre-delivery rejection is terminal and retryable.
+  assert.equal((await poll(["anchor_execute_command"])).job, null);
+  assert.equal((await execution.getJob(subject, queued.jobId as string)).state, "rejected");
+  assert.equal(f.sql.prepare("SELECT operation_key FROM icloud_execution_jobs WHERE job_id=?").get(queued.jobId as string)!.operation_key, null);
+  await poll(compatible);
+  const retry = (await submit()).result!.structuredContent!.item!;
+  assert.notEqual(retry.jobId, queued.jobId);
+  const claimed = (await poll(compatible)).job!;
+  assert.equal(claimed.jobId, retry.jobId);
+  assert.equal(JSON.parse(claimed.argsJSON).args.number, 0);
+  assert.equal(JSON.parse(claimed.argsJSON).args.itemID, uuid.toUpperCase());
+  const { challenge } = await execution.challenge({ deviceId, purpose: "complete" });
+  const receipt = { id: uuid.toUpperCase(), action: input.action, status: "applied", completedAt: new Date().toISOString(),
+    sessionID: null, sessionState: "idle", capturePresented: false, result: { affectedRecordIDs: [uuid], affectedRecordCount: 1 }, errorCode: null };
+  const payload = JSON.stringify({ jobId: claimed.jobId, claimId: claimed.claimId, resultJSON: JSON.stringify({ state: "applied", resultJSON: JSON.stringify(receipt) }) });
+  assert.deepEqual(await execution.complete({ deviceId, challenge, payload, signature: await key.sign("complete", deviceId, challenge, payload, "fleet-icloud-execution-v1", anchor.id) }), { accepted: true });
+  assert.equal((await execution.getJob(subject, claimed.jobId)).state, "applied");
+  assert.equal((await submit()).result!.structuredContent!.item!.jobId, retry.jobId);
+  assert.deepEqual(f.remoteRequests, []);
+});
+
+test("Anchor expanded private-history projections validate exact kind, record, page, range and never reveal private fields", () => {
+  const spec = anchorExecutionTools.anchor_get_native_records!;
+  const version = "a".repeat(64), from = "2026-12-21T00:00:00Z", to = "2026-12-22T00:00:00Z";
+  const data = { title: "Fixture", start: "2026-12-20T23:45:00Z", end: "2026-12-21T00:15:00Z", sourcePlanID: null };
+  const args = spec.parse({ kind: "actualEntry", from, to, limit: 1 });
+  const row = { id: uuid, version, data };
+  spec.validateResult(args, { records: [row], nextOffset: 1 }, "read", null);
+  assert.throws(() => spec.validateResult(args, { records: [{ ...row, data: { ...data, note: "Private" } }], nextOffset: null }, "read", null));
+  assert.throws(() => spec.validateResult(args, { records: [{ ...row, data: { ...data, end: from } }], nextOffset: null }, "read", null));
+  assert.throws(() => spec.validateResult(args, { records: [row], nextOffset: 3 }, "read", null));
+  assert.throws(() => spec.parse({ kind: "actualEntry" }));
+  assert.throws(() => spec.parse({ kind: "project", id: uuid, offset: 0 }));
+  assert.throws(() => spec.parse({ kind: "preferences", from, to }));
+  assert.throws(() => spec.parse({ kind: "behaviorProfile" }));
+  const exact = spec.parse({ kind: "actualEntry", id: uuid });
+  assert.throws(() => spec.validateResult(exact, { records: [], nextOffset: null }, "read", null));
+  assert.throws(() => spec.validateResult(exact, { records: [{ ...row, id: "22222222-2222-4222-8222-222222222222" }], nextOffset: null }, "read", null));
+  const checked = spec.parse({ kind: "plannerCheckIn", id: uuid });
+  spec.validateResult(checked, { records: [{ id: uuid, version, data: { title: "Fixture", plannedStart: from, outcome: "Blocked" } }], nextOffset: null }, "read", null);
+  assert.throws(() => spec.validateResult(checked, { records: [{ id: uuid, version, data: { title: "Fixture", plannedStart: from, outcome: "Blocked", reason: "Private" } }], nextOffset: null }, "read", null));
+});
+
+test("Anchor checklist, three-things, and day-confirmation receipts are typed and scoped to exact day without private text or baseline", () => {
+  const day = "2026-12-21", version = "a".repeat(64);
+  const checklist = anchorExecutionTools.anchor_get_checklist!;
+  const item = { id: uuid, title: "Fixture", kind: "number", isArchived: false, number: 0, checked: null };
+  checklist.validateResult({ day }, { day, version, items: [item], nextOffset: 1 }, "read", null);
+  assert.throws(() => checklist.validateResult({ day }, { day, version, items: [{ ...item, kind: "text" }], nextOffset: null }, "read", null));
+  assert.throws(() => checklist.validateResult({ day }, { day, version, items: [{ ...item, note: "Private" }], nextOffset: null }, "read", null));
+  const three = anchorExecutionTools.anchor_get_three_things!;
+  const thing = { slot: 0, id: uuid, title: "Fixture", isDone: false };
+  three.validateResult({ day }, { day, version, things: [thing] }, "read", null);
+  assert.throws(() => three.validateResult({ day }, { day, version, things: [thing, { ...thing, id: "22222222-2222-4222-8222-222222222222" }] }, "read", null));
+  const planner = anchorExecutionTools.anchor_get_planner_day!;
+  const args = { day, timeZone: "Asia/Kolkata" };
+  const result = { ...args, kind: "confirmation", confirmation: null, version };
+  planner.validateResult(args, result, "read", null);
+  assert.throws(() => planner.validateResult(args, { ...result, baseline: "Private" }, "read", null));
+  const command = anchorExecutionTools.anchor_execute_command!;
+  const number = { id: uuid, action: "set_checklist_number", expectedSessionID: null, confirm: true, args: {
+    itemID: uuid, dayKey: day, number: null, expectedVersion: version,
+  } };
+  assert.equal((command.parse(number) as { args: { number: null } }).args.number, null);
+  const { number: _number, ...missing } = number.args;
+  assert.throws(() => command.parse({ ...number, args: missing }));
+  assert.throws(() => command.parse({ ...number, args: { ...number.args, text: "Private" } }));
+});
+
+
+test("Anchor analysis receipt validates exact range, safe metric and typed aggregates without keyword or note fields", () => {
+  const analytics = anchorExecutionTools.anchor_get_native_analytics!;
+  const args = { from: "2026-12-21T00:00:00Z", to: "2026-12-22T00:00:00Z", timeZone: "Asia/Kolkata", metric: "project", limit: 1 };
+  const row = { label: "Fixture", sessionCount: 2, focusedSeconds: 63.5, completedCount: 1, distractionCount: 0 };
+  const { limit: _limit, ...scope } = args;
+  const result = { ...scope, rows: [row], nextOffset: 1 };
+  analytics.validateResult(args, result, "read", null);
+  assert.throws(() => analytics.validateResult(args, { ...result, rows: [{ ...row, keyword: "Private" }] }, "read", null));
+  assert.throws(() => analytics.validateResult(args, { ...result, rows: [{ ...row, note: "Private" }] }, "read", null));
+  assert.throws(() => analytics.validateResult(args, { ...result, metric: "tag" }, "read", null));
+  assert.throws(() => analytics.validateResult(args, { ...result, from: "2026-12-20T00:00:00Z" }, "read", null));
+  assert.throws(() => analytics.parse({ ...args, metric: "keyword" }));
+  assert.throws(() => analytics.parse({ ...args, to: "2028-01-01T00:00:00Z" }));
+  const machine = { ...args, metric: "machinePresence" };
+  analytics.validateResult(machine, { ...scope, metric: "machinePresence", rows: [{ activeSeconds: 0, trackedSeconds: 0, untrackedSeconds: 0, trackedRate: 0 }], nextOffset: null }, "read", null);
+});
+
+
+test("Anchor native parity gateway marker adds only extra scoped readers after existing execution job activation", () => {
+  const route = HOSTED_ROUTES["/anchor/mcp"]!;
+  const base = ["anchor-icloud-read", "anchor", "anchor-icloud", "anchor-icloud-commands", "anchor-icloud-execution", "anchor-icloud-execution-jobs"];
+  const extra = ["anchor_get_native_records", "anchor_get_three_things", "anchor_get_checklist", "anchor_get_planner_day", "anchor_get_native_analytics"];
+  for (const name of extra) assert.equal(routeForActivation(route, base).toolScopes?.[name], undefined);
+  const qualified = routeForActivation(route, [...base, "anchor-icloud-native-parity"]);
+  for (const name of extra) assert.deepEqual(qualified.toolScopes?.[name], ["anchor.read"]);
+  assert.deepEqual(qualified.toolScopes?.anchor_execute_command, ["anchor.read", "anchor.icloud.write"]);
+  assert.deepEqual(qualified.toolScopes?.anchor_queue_command, ["anchor.read", "anchor.icloud.write"]);
+  const readOnly = routeForActivation(route, [...base.filter(value => value !== "anchor"), "anchor-icloud-native-parity"]);
+  for (const name of extra) assert.deepEqual(readOnly.toolScopes?.[name], ["anchor.read"]);
+  assert.equal(readOnly.toolScopes?.anchor_execute_command, undefined);
+  assert.equal(readOnly.toolScopes?.anchor_queue_command, undefined);
+  const noJobs = routeForActivation(route, [...base.filter(value => value !== "anchor-icloud-execution-jobs"), "anchor-icloud-native-parity"]);
+  for (const name of extra) assert.equal(noJobs.toolScopes?.[name], undefined);
 });

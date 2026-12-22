@@ -17,6 +17,10 @@ export interface ExecutionToolSpec {
   description: string;
   schema: z.ZodType;
   catalogueSchema?: object;
+  catalogueSchemaForGroups?: (groups: ReadonlySet<string>) => object;
+  /** Optional additional authorization/capability requirements for a typed action. */
+  argumentQualification?: (args: unknown) => string | undefined;
+  requiredCapabilities?: (args: unknown) => readonly string[];
   supports?: (args: unknown) => boolean;
   parse(args: unknown): object;
   operationKey(args: object): string | null;
@@ -146,6 +150,13 @@ export class NativeICloudExecution {
     const groups = new Set((this.env.ICLOUD_QUALIFICATION_GROUPS ?? "").split(",").map(group => group.trim()));
     return (!spec.qualificationGroup || groups.has(spec.qualificationGroup)) &&
       (!spec.write || this.env.ICLOUD_WRITES_ENABLED === "1" || this.env.ICLOUD_WRITES_ENABLED === "qualification");
+  }
+  private canUseArguments(subject: string, tool: string, args: unknown) {
+    const required = this.tools[tool]?.argumentQualification?.(args);
+    return this.canUseTool(subject, tool) && (!required || (this.env.ICLOUD_QUALIFICATION_GROUPS ?? "").split(",").some(group => group.trim() === required));
+  }
+  private requiredCapabilities(tool: string, args: unknown) {
+    return this.tools[tool]?.requiredCapabilities?.(args) ?? [];
   }
   private requireEnabled(subject: string) {
     if (!this.canEnroll(subject)) throw new CloudKitError("unavailable", "Native device execution is unavailable.");
@@ -435,6 +446,19 @@ export class NativeICloudExecution {
         .bind(Date.now(), this.product.id, job.job_id, claimId).run();
       throw new CloudKitError("unavailable", "The encrypted execution request could not be read.");
     }
+    let compatible = false;
+    try {
+      const args = parseJSON(argsJSON);
+      compatible = this.canUseArguments(device.subject, job.tool, args) &&
+        this.requiredCapabilities(job.tool, args).every(required => capabilities.includes(required));
+    } catch { /* Old or incompatible typed arguments have not been dispatched. */ }
+    if (!compatible) {
+      // The internally reserved claim has never been delivered. Reject it
+      // definitively; a later explicit request may target a compatible device.
+      await db.prepare("UPDATE icloud_execution_jobs SET state='rejected',error_code='device_unavailable',completed_at=?,args_encrypted=NULL,operation_key=NULL WHERE product=? AND job_id=? AND claim_id=? AND state='claimed'")
+        .bind(Date.now(), this.product.id, job.job_id, claimId).run();
+      return { serverNow, job: null };
+    }
     return { serverNow, job: { jobId: job.job_id, claimId, tool: job.tool, argsJSON, expiresAt: new Date(job.expires_at).toISOString() } };
   }
 
@@ -528,7 +552,7 @@ export class NativeICloudExecution {
   /** For a fallback, null means the browser operation has not been dispatched
    * and may proceed directly. A recorded mutation is always deduplicated first. */
   async enqueue(subject: string, tool: string, args: object, operationKey: string | null, requireDisconnected: boolean) {
-    if (!this.canUseTool(subject, tool)) {
+    if (!this.canUseArguments(subject, tool, args)) {
       if (requireDisconnected) return null;
       throw new CloudKitError("unavailable", "Native device execution is unavailable.");
     }
@@ -541,8 +565,9 @@ export class NativeICloudExecution {
     if (prior) return this.jobStatus(prior);
     if (requireDisconnected && await this.directAvailable(subject)) return null;
     const device = await this.deviceForSubject(subject), now = Date.now();
+    const required = [tool, ...this.requiredCapabilities(tool, args)];
     if (!device || device.last_seen_at === null || device.last_seen_at < now - heartbeatLifetime ||
-      !this.visibleDevice(device).capabilities.includes(tool)) {
+      !required.every(capability => this.visibleDevice(device).capabilities.includes(capability))) {
       throw new CloudKitError("device_unavailable", "Open the opted-in native app, or reconnect iCloud in your browser.");
     }
     const jobId = randomTicket(), expiresAt = now + jobLifetime;
@@ -552,12 +577,12 @@ export class NativeICloudExecution {
       SELECT d.product,d.subject,d.apple_owner,d.device_id,?,?,?,?,?,'queued',?,?,?,? FROM icloud_execution_devices d
       JOIN icloud_sessions s ON s.product=d.product AND s.subject=d.subject AND s.apple_owner=d.apple_owner
       WHERE d.product=? AND d.subject=? AND d.device_id=? AND d.last_seen_at>=?
-        AND ? IN (SELECT value FROM json_each(d.capabilities))
+        AND NOT EXISTS (SELECT value FROM json_each(?) required WHERE required.value NOT IN (SELECT value FROM json_each(d.capabilities)))
         AND (?=0 OR (s.encrypted_token IS NULL AND (s.lease_id IS NULL OR s.lease_until<=?)))
         AND (SELECT COUNT(*) FROM icloud_execution_jobs j WHERE j.product=d.product AND j.subject=d.subject AND j.state IN ('queued','claimed'))<?
         AND (SELECT COUNT(*) FROM icloud_execution_jobs j WHERE j.product=d.product AND j.subject=d.subject)<?
       ON CONFLICT DO NOTHING`).bind(jobId, tool, key, argsDigest, ciphertext, now, expiresAt, expiresAt + receiptRetention, expiresAt + jobRetention,
-        this.product.id, subject, device.device_id, now - heartbeatLifetime, tool, requireDisconnected ? 1 : 0, Date.now(), maxActiveJobs, maxRetainedJobs).run();
+        this.product.id, subject, device.device_id, now - heartbeatLifetime, JSON.stringify(required), requireDisconnected ? 1 : 0, Date.now(), maxActiveJobs, maxRetainedJobs).run();
     if (added.meta.changes !== 1) {
       const concurrent = await this.existing(subject, key, argsDigest);
       if (concurrent) return this.jobStatus(concurrent);

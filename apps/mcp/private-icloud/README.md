@@ -423,3 +423,44 @@ replica with explicit confirmation and exact current consent revision. The
 product's new consent revision invalidates earlier grants at commit. A lost
 authorization acknowledgement can replay only its original revision. It never
 reopens a frozen or staging authority or substitutes for delegated OAuth scopes.
+
+## Anchor native parity and hosted authority boundary
+
+The staged Anchor native parity catalogue keeps the existing direct command
+and device execution tool names. A second explicit owner qualification group,
+`anchor-command-parity`, permits the newly typed actions and safe reads; the
+gateway marker `anchor-icloud-native-parity` exposes the corresponding new
+read tool names. No runtime marker or group is activated here. The companion
+accepts older and newer native device capability receipts, and checks signed
+heartbeat capability markers at enqueue and again before delivering expanded
+actions. A downgraded device receives no incompatible mutation. A definite
+server rejection before delivery preserves the terminal job and releases its
+operation key for a fresh explicit request. Native CloudKit command targeting
+continues to require the target's exact action capability.
+
+The safe Anchor record schemas in `anchor-native-policy.ts` are closed typed
+projections of native planner/history data and may also serve the future
+product-owned hosted journal. They never accept arbitrary SwiftData or
+continuity payloads, private reflection or disruption notes, free-text
+checklist values, blocker reasons, learned keywords, raw behavior profiles,
+or integration identifiers. Live timer/capture controls stay actual
+device-mediated actions. New hosted planner mutations require their matching
+native domain validation, optimistic version and protected-delete semantics;
+no broad generic record-write route is implied by this schema work.
+
+An eventual Anchor hosted authority needs isolated per-product storage and
+keys, exact existing verified Google/Apple-owner binding, explicit native
+migration and a durable fence before snapshot/activation. Anchor Mac and
+iPhone are independent replicas: each must have a separate device-bound
+signing key, product authority epoch plus per-device native grant revision,
+independent change cursor and persistent outbox. Enrollment adds a replica
+after explicit fresh owner proof; replacement/revocation must affect only the
+explicitly selected grant. The durable product store must compare the current
+grant revision at commit, and a device-specific command must explicitly
+target a reachable consented device when multiple replicas exist. A hosted
+mode cannot reopen legacy CloudKit by implicit fallback. The native app must
+preserve private local-only fields while applying typed projection updates,
+and protect deletes that could discard private local notes. Product service
+binding, hosted authority migration, multi-replica protocol and real
+qualification are separate release dependencies; this native parity change
+does not register or activate an Anchor hosted store.
