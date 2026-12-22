@@ -14,6 +14,7 @@ import { createPrivateICloudWorker } from "../private-icloud/worker.js";
 import { CloudKitError, type CloudKitProduct } from "../private-icloud/cloudkit.js";
 import { digest, encrypt } from "../private-icloud/session.js";
 import { HOSTED_ROUTES, routeForActivation } from "../hosted.js";
+import { handleHostedRequest } from "../worker.js";
 
 const product = { ...calorieProduct, origin: "https://fixture-execution.example" };
 const subject = "google-oauth2|fixture-owner", otherSubject = "google-oauth2|fixture-other";
@@ -1443,7 +1444,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner);
   const state:HostedAuthority={epoch:uuid,state:"staging",nativeRevision:1,consentRevision:1,sequence:0,nativeAllowed:true,mcpAllowed:false};
   const members=new Set<string>(), receipts=new Map<string,object>();
-  let semanticCalls=0, failAdd=false, lastGrant:object|undefined, forwardedBearer:string|undefined;
+  let semanticCalls=0, failAdd=false, failErase=false, erased:object|undefined, lastGrant:object|undefined, forwardedBearer:string|undefined;
   const ok=(data:unknown)=>({ok:true,data});
   const rejected=(code:string)=>({ok:false,error:{code,message:"synthetic"}});
   const deviceStatus=(deviceId?:string)=>({...state,nativeAllowed:deviceId?members.has(deviceId):members.size>0});
@@ -1475,8 +1476,24 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
       assert.equal(input.name,"anchor_hosted_get_record");
       return ok({record:null,tombstoneVersion:null,sequence:state.sequence});
     },
+    async revokeReplicaMcp(principal:HostedPrincipal,input:{authorization:string;deviceId:string;epoch:string;requestId:string;expectedNativeRevision:number}) {
+      assert.equal(input.authorization,`Bearer ${bearer}`);
+      const {authorization,...change}=input;
+      return service.changeReplica(principal,{...change,operation:"revoke"});
+    },
+    async erase(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number};epoch:string;sequence:number;count:number;digest:string;confirm:boolean}) {
+      if (state.state==="frozen") {
+        assert.deepEqual(input,erased);
+        return ok({...state,nativeAllowed:false});
+      }
+      assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);assert.equal(input.confirm,true);
+      erased=input;members.clear();state.state="frozen";state.nativeAllowed=false;state.mcpAllowed=false;state.nativeRevision++;
+      if(failErase){failErase=false;throw Error("lost erase response");}
+      return ok({...state});
+    },
     async nativeSemantic(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number};name:string;arguments:object}) {
       assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);
+      if(input.name==="anchor_hosted_get_planner_day")return ok({day:"2026-12-23",timeZone:"UTC",kind:"confirmation",confirmation:null,baselineHash:"c".repeat(64),version:"a".repeat(64),sequence:state.sequence});
       assert.equal(input.name,"anchor_hosted_timer_command");
       lastGrant=input.grant;semanticCalls++;
       return ok({state:"applied",records:[],sequence:state.sequence,logicalTimer:true,deviceEffectsConfirmed:false});
@@ -1496,11 +1513,12 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   async function prepare(operation:"migration"|"add"|"replace"="migration",replacedDeviceId?:string,webToken="owner-web-token") {
     const signerKey=await signer(), ticket=(await hosted.begin(subject,operation,replacedDeviceId)).ticket;
     const start=await hosted.start({ticket,publicKey:signerKey.publicKey});
+    assert.equal(start.appleOwnerFingerprint,await digest(owner));
     const finish={ticket,deviceId:start.deviceId,challenge:start.challenge,webToken,
       signature:await signerKey.sign("enroll",start.deviceId,start.challenge,webToken,"fleet-icloud-hosted-v1","anchor")};
     return {start,finish,signerKey};
   }
-  async function signed(device:Awaited<ReturnType<typeof prepare>>,purpose:"status"|"activate"|"semantic"|"revoke",args:object) {
+  async function signed(device:Awaited<ReturnType<typeof prepare>>,purpose:"status"|"activate"|"semantic"|"revoke"|"erase",args:object) {
     const deviceId=device.start.deviceId,{challenge}=await hosted.challenge({deviceId,purpose}),payload=JSON.stringify(args);
     return {deviceId,challenge,payload,signature:await device.signerKey.sign(purpose,deviceId,challenge,payload,"fleet-icloud-hosted-v1","anchor")};
   }
@@ -1512,6 +1530,15 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   await assert.rejects(hosted.finish(blocked.finish),err("busy"));
   assert.equal(await hosted.forSubject(subject),null);
   f.sql.prepare("UPDATE icloud_sessions SET lease_id=NULL WHERE product=? AND subject=?").run(selected.id,subject);
+  // A D1 batch which reports zero deletion without throwing still must not
+  // leave a usable fence beside the previous writer.
+  const ignored=await prepare();
+  f.sql.exec("CREATE TRIGGER fixture_anchor_ignore_session_delete BEFORE DELETE ON icloud_sessions WHEN OLD.product='anchor' BEGIN SELECT RAISE(IGNORE); END");
+  await assert.rejects(hosted.finish(ignored.finish));
+  assert.equal(await hosted.forSubject(subject),null);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_replica_keys WHERE product='anchor'").get()?.count,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,1);
+  f.sql.exec("DROP TRIGGER fixture_anchor_ignore_session_delete");
   const first=await prepare();
   assert.equal((await hosted.finish(first.finish)).authority.state,"staging");
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,0);
@@ -1528,6 +1555,13 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal((await hosted.native("status",await signed(first,"status",{})) as HostedAuthority).nativeAllowed,true);
   const command={epoch:uuid,name:"anchor_hosted_timer_command",arguments:{requestId:uuid,confirm:true,action:"pause_focus",sessionID:uuid,
     expectedTimerVersion:uuid,expectedSessionVersion:uuid}};
+  const invalid=await signed(first,"semantic",{...command,arguments:{...command.arguments,confirm:false}});
+  await assert.rejects(hosted.native("semantic",invalid));
+  const crossProduct=await signed(first,"semantic",command);
+  await assert.rejects(hosted.native("semantic",{...crossProduct,signature:await first.signerKey.sign("semantic",crossProduct.deviceId,
+    crossProduct.challenge,crossProduct.payload,"fleet-icloud-hosted-v1","calorie")}),err("invalid_device"));
+  const readDay=await hosted.native("semantic",await signed(second,"semantic",{epoch:uuid,name:"anchor_hosted_get_planner_day",arguments:{day:"2026-12-23",timeZone:"UTC"}}));
+  assert.ok(readDay && "version" in readDay);
   const work=await signed(first,"semantic",command);
   const response=await worker.fetch(new Request(selected.origin+"/icloud/hosted/semantic",{method:"POST",
     headers:{"Content-Type":"application/json"},body:JSON.stringify(work)}),env);
@@ -1554,6 +1588,20 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal((await hosted.native("revoke",await signed(replacement,"revoke",{epoch:uuid})) as HostedAuthority).nativeAllowed,false);
   assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
   assert.equal(members.size,1);
+  const remote=await prepare("add");await hosted.finish(remote.finish);
+  const revokeResult=await f.rpc(bearer,"tools/call","revoke_hosted_device_access",{deviceId:remote.start.deviceId,confirm:true},worker,selected);
+  assert.equal(revokeResult.result?.isError,false);
+  assert.equal((await hosted.native("status",await signed(remote,"status",{})) as HostedAuthority).nativeAllowed,false);
+  const another=await prepare("add");await hosted.finish(another.finish);
+  const manifest={epoch:uuid,sequence:0,count:1,digest:"b".repeat(64),confirm:true};
+  failErase=true;
+  await assert.rejects(hosted.native("erase",await signed(second,"erase",manifest)),/lost erase response/u);
+  assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).state,"frozen");
+  assert.equal((await hosted.native("status",await signed(another,"status",{})) as HostedAuthority).nativeAllowed,false);
+  assert.equal((await hosted.native("erase",await signed(second,"erase",manifest)) as HostedAuthority).state,"frozen");
+  await assert.rejects(hosted.native("erase",await signed(second,"erase",{...manifest,digest:"c".repeat(64)})),err("consent_changed"));
+  await assert.rejects(hosted.challenge({deviceId:another.start.deviceId,purpose:"erase"}),err("invalid_device"));
+  assert.throws(()=>f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner));
   assert.ok(f.remoteRequests.every(path=>path.endsWith("/public/users/current")));
 });
 
@@ -1569,4 +1617,30 @@ test("Anchor hosted catalogue marker retains read/write scopes and is absent whi
   const readOnly=routeForActivation(base,["anchor-icloud-read","anchor-hosted-journal"]);
   assert.deepEqual(readOnly.toolScopes?.anchor_hosted_timer_status,["anchor.read"]);
   assert.equal(readOnly.toolScopes?.anchor_hosted_timer_command,undefined);
+});
+
+
+test("the dedicated Calorie gateway exposes hosted setup only for its qualified companion catalogue", async t => {
+  const f=await hostedFixture(t);
+  const worker=createPrivateICloudWorker(product,calorieTools,{hostedJournal:true,execution:{specs:tools,automatic:true}});
+  const route=HOSTED_ROUTES["/calorie/mcp"]!;
+  const upstream=async(input:URL|Request|string,init?:RequestInit)=>{
+    assert.equal(String(input),"https://calorie-icloud-mcp.sarthakagrawal927.workers.dev/mcp");
+    return worker.fetch(new Request(product.origin+"/mcp",init),f.env);
+  };
+  async function catalogue(who:string,token:string,groups:string[]) {
+    const request=new Request("https://calorie-mcp.significanthobbies.com/calorie/mcp",{method:"POST",
+      headers:{"Content-Type":"application/json","Authorization":`Bearer ${token}`},
+      body:JSON.stringify({jsonrpc:"2.0",id:"catalogue",method:"tools/list"})});
+    const result=await handleHostedRequest(request,upstream,{grant:{subject:who,product:"calorie",resource:route.oauthAudience!,
+      scope:"calorie.read",scopes:["calorie.read","calorie.write","offline_access"]},upstreamToken:token},undefined,{writeProducts:groups});
+    assert.equal(result.status,200);
+    const reply=await result.json() as {result:{tools:{name:string}[]}};
+    return reply.result.tools.map(tool=>tool.name);
+  }
+  assert.ok(!(await catalogue(subject,f.full,["calorie"])).includes("begin_hosted_journal_migration"));
+  assert.ok((await catalogue(subject,f.full,["calorie","calorie-hosted-journal"])).includes("begin_hosted_journal_migration"));
+  assert.ok(!(await catalogue(otherSubject,f.other,["calorie","calorie-hosted-journal"])).includes("begin_hosted_journal_migration"));
+  assert.equal(f.sql.prepare("SELECT count(*) AS count FROM icloud_hosted_tickets").get()!.count,0);
+  assert.equal(f.sql.prepare("SELECT count(*) AS count FROM icloud_hosted_authorities").get()!.count,0);
 });

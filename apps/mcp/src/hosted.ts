@@ -533,6 +533,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           list_hosted_devices: ["anchor.read"],
           anchor_hosted_get_record: ["anchor.read"],
           anchor_hosted_list_records: ["anchor.read"],
+          anchor_hosted_get_planner_day: ["anchor.read"],
           anchor_hosted_timer_status: ["anchor.read"],
           ...(anchorWrites ? {
             begin_hosted_journal_migration: ["anchor.read","anchor.icloud.write"],

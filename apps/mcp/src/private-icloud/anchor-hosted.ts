@@ -5,7 +5,7 @@ import { digest, randomTicket } from "./session.js";
 import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollmentStart, hostedEnrollmentFinish,
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
-import { anchorHostedKind, anchorHostedJournalTools, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
+import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
 type Purpose = z.infer<typeof purpose>;
@@ -25,10 +25,21 @@ const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(
 const changesArgs = z.strictObject({ epoch, cursor: sequence, limit: hostedInteger.min(1).max(20) });
 const eraseArgs = z.strictObject({ epoch, sequence, count: hostedInteger.min(0).max(20_000), digest: hostedTicket, confirm: z.literal(true) });
 const authorizeArgs = z.strictObject({ epoch, consentRevision: revision, confirm: z.literal(true) });
-const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command"]),
-  arguments: z.object({ requestId: epoch, confirm: z.literal(true) }).passthrough() });
+const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command", "anchor_hosted_get_planner_day"]),
+  arguments: z.record(z.string(),z.unknown()) });
 const semanticResult = z.strictObject({ state: z.literal("applied"), sequence, records: z.array(record).max(20),
   logicalTimer: z.literal(true).optional(), deviceEffectsConfirmed: z.literal(false).optional() });
+const live = <T extends z.infer<typeof kind>>(kindName:T) => record.extend({kind:z.literal(kindName),payload:z.string().max(100_000)});
+const liveRecord=record.extend({payload:z.string().max(100_000)});
+const getResult=z.strictObject({record:liveRecord.nullable(),tombstoneVersion:epoch.nullable(),sequence});
+const listResult=z.strictObject({records:z.array(liveRecord).max(20),nextAfterID:z.string().max(128).nullable(),sequence});
+const timerStatusResult=z.strictObject({logicalTimer:z.literal(true),deviceEffectsConfirmed:z.literal(false),
+  timer:live("timerState"),session:live("focusSession").nullable(),elapsedSeconds:z.number().finite().nonnegative(),deadline:hostedInteger.nullable()});
+const plannerDayBase={day:z.iso.date(),timeZone:z.string().min(1).max(100),version:hostedTicket,sequence};
+const plannerDayResult=z.discriminatedUnion("kind",[
+  z.strictObject({...plannerDayBase,kind:z.literal("habit"),habit:live("scheduleTemplate"),completion:live("habitCompletion").nullable(),placedBlock:live("planBlock").nullable()}),
+  z.strictObject({...plannerDayBase,kind:z.literal("confirmation"),confirmation:live("dayPlanConfirmation").nullable(),baselineHash:hostedTicket}),
+]);
 const epochArgs = z.strictObject({ epoch });
 const replicaOperation = z.enum(["migration", "add", "replace"]);
 type ReplicaOperation = z.infer<typeof replicaOperation>;
@@ -97,6 +108,37 @@ function checked<T>(schema: z.ZodType<T>, value: unknown): T {
   return response.data;
 }
 function isLive(state: HostedAuthority) { return state.state === "staging" || state.state === "active"; }
+function checkedSemantic(name:string,value:unknown) {
+  const result=checked(semanticResult,value);
+  if(name==="anchor_hosted_timer_command"&&(result.logicalTimer!==true||result.deviceEffectsConfirmed!==false)) throw failure("unavailable");
+  return result;
+}
+function checkedMcpData(name:string,value:unknown,args:object) {
+  switch(name) {
+    case "anchor_hosted_get_record": {
+      const result=checked(getResult,value),query=z.object({kind,id:z.string()}).parse(args);
+      if(result.record&&(result.record.kind!==query.kind||result.record.id!==query.id||result.tombstoneVersion!==null)) throw failure("unavailable");
+      return result;
+    }
+    case "anchor_hosted_list_records": {
+      const result=checked(listResult,value),query=z.object({kind}).parse(args);
+      if(result.records.some(row=>row.kind!==query.kind)) throw failure("unavailable");
+      return result;
+    }
+    case "anchor_hosted_get_planner_day":return checkedPlannerDay(value,args);
+    case "anchor_hosted_timer_status":return checked(timerStatusResult,value);
+    case "anchor_hosted_execute":
+    case "anchor_hosted_timer_command":return checkedSemantic(name,value);
+    default:throw failure("unsupported");
+  }
+}
+function checkedPlannerDay(value:unknown,args:unknown) {
+  const result=checked(plannerDayResult,value), query=anchorHostedPlannerDayInput.parse(args);
+  if(result.day!==query.day||result.timeZone!==query.timeZone||
+      (query.habitID ? result.kind!=="habit"||result.habit.id!==query.habitID : result.kind!=="confirmation")) throw failure("unavailable");
+  return result;
+}
+
 
 /** One Anchor authority, many separately signed native replicas. The local
  * directory holds verified public keys, while the private product service
@@ -128,7 +170,7 @@ export class AnchorHostedJournal {
     if (replica) {
       const fence = await this.env.ICLOUD_DB.prepare(`SELECT ${fenceFields} FROM icloud_hosted_authorities WHERE product=? AND subject=? AND apple_owner=?`)
         .bind(this.product.id, replica.subject, replica.apple_owner).first<HostedFence>();
-      if (!fence || (replica.replica_epoch !== null && replica.replica_epoch !== fence.epoch)) throw failure("invalid_device");
+      if (!fence || (replica.replica_epoch === null ? replica.replica_state !== "pending" || replica.device_id !== fence.device_id : replica.replica_epoch !== fence.epoch)) throw failure("invalid_device");
       return { fence, replica };
     }
     if (await this.env.ICLOUD_DB.prepare("SELECT 1 FROM icloud_hosted_replica_tickets WHERE product=? AND device_id=? AND expires_at>?")
@@ -194,6 +236,7 @@ export class AnchorHostedJournal {
     const row = await this.ticket(hash);
     if (!row.device_id || !row.challenge || row.public_key !== input.publicKey) throw failure("invalid_enrollment");
     return { deviceId: row.device_id, challenge: row.challenge, apiToken: this.env.ICLOUD_NATIVE_API_TOKEN!,
+      appleOwnerFingerprint: await digest(row.apple_owner),
       expiresAt: hostedIso(row.expires_at), serverNow: hostedIso(Date.now()) };
   }
   async finish(input: z.infer<typeof hostedEnrollmentFinish>) {
@@ -244,10 +287,22 @@ export class AnchorHostedJournal {
       db.prepare(`DELETE FROM icloud_pairings WHERE product=? AND subject=? AND EXISTS
         (SELECT 1 FROM icloud_hosted_replica_keys k WHERE k.product=icloud_pairings.product AND k.subject=icloud_pairings.subject AND k.device_id=?)`)
         .bind(this.product.id,row.subject,deviceId),
+      // Force the transaction to roll back even if an unexpected provider
+      // operation reports zero changes without throwing. The fence is never
+      // usable alongside a surviving legacy session.
+      db.prepare(`UPDATE icloud_hosted_authorities SET state=CASE WHEN
+        NOT EXISTS(SELECT 1 FROM icloud_sessions s WHERE s.product=icloud_hosted_authorities.product AND
+          (s.subject=icloud_hosted_authorities.subject OR s.apple_owner=icloud_hosted_authorities.apple_owner))
+        AND EXISTS(SELECT 1 FROM icloud_hosted_replica_keys k WHERE k.product=icloud_hosted_authorities.product AND
+          k.subject=icloud_hosted_authorities.subject AND k.apple_owner=icloud_hosted_authorities.apple_owner AND
+          k.device_id=icloud_hosted_authorities.device_id AND k.operation='migration' AND k.state='pending')
+        THEN state ELSE NULL END WHERE product=? AND subject=? AND device_id=? AND state='preparing'`)
+        .bind(this.product.id,row.subject,deviceId),
     ]);
     if (admitted?.meta.changes !== 1 || keyAdded?.meta.changes !== 1 || removed?.meta.changes !== 1) throw failure("busy");
   }
   private async recordReplica(row: Ticket, deviceId: string, hash: string, claim: string) {
+    if (row.operation === "migration" || (row.operation === "replace") !== Boolean(row.replaced_device_id)) throw failure("invalid_enrollment");
     const fence = await this.forSubject(row.subject);
     if (!fence || fence.apple_owner !== row.apple_owner || fence.epoch !== row.epoch) throw failure("consent_changed");
     const state = await this.status(fence);
@@ -257,9 +312,9 @@ export class AnchorHostedJournal {
       (product,subject,apple_owner,device_id,public_key,operation,state,epoch,expected_native_revision,replaced_device_id,created_at)
       SELECT h.product,h.subject,h.apple_owner,t.device_id,t.public_key,t.operation,'pending',h.epoch,?,t.replaced_device_id,?
       FROM icloud_hosted_replica_tickets t JOIN icloud_hosted_authorities h ON h.product=t.product AND h.subject=t.subject AND h.apple_owner=t.apple_owner AND h.epoch=t.epoch
-      WHERE t.product=? AND t.ticket_hash=? AND t.claim_id=? AND t.device_id=? AND t.expires_at>? AND t.operation!='migration'
+      WHERE t.product=? AND t.ticket_hash=? AND t.claim_id=? AND t.device_id=? AND t.expires_at>? AND t.operation=?
         AND h.state IN ('preparing','hosted')`)
-      .bind(state.nativeRevision,now,this.product.id,hash,claim,deviceId,now).run();
+      .bind(state.nativeRevision,now,this.product.id,hash,claim,deviceId,now,row.operation).run();
     if (added.meta.changes !== 1) throw failure("consent_changed");
   }
 
@@ -274,6 +329,8 @@ export class AnchorHostedJournal {
   }
   async status(fence: HostedFence): Promise<HostedAuthority> {
     if (!fence.epoch && !this.canOperate(fence.subject)) throw failure("unavailable");
+    if (!fence.epoch && await this.env.ICLOUD_DB.prepare("SELECT 1 FROM icloud_sessions WHERE product=? AND (subject=? OR apple_owner=?)")
+      .bind(this.product.id,fence.subject,fence.apple_owner).first()) throw failure("busy");
     const principal = await this.principal(fence), service = this.service();
     const state = checked(hostedAuthoritySchema, !fence.epoch
       ? await service.prepare(principal,{migrationId:fence.device_id,deviceId:fence.device_id})
@@ -337,10 +394,10 @@ export class AnchorHostedJournal {
     const inserted = await this.env.ICLOUD_DB.prepare(`INSERT INTO icloud_hosted_replays(product,device_id,challenge_hash,expires_at)
       SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM icloud_hosted_replica_keys k JOIN icloud_hosted_authorities h ON h.product=k.product AND h.subject=k.subject
         WHERE k.product=? AND k.device_id=? AND k.public_key=? AND k.subject=? AND k.apple_owner=h.apple_owner
-        AND (k.epoch=h.epoch OR k.epoch IS NULL)
+        AND (k.epoch=h.epoch OR k.epoch IS NULL AND k.state='pending' AND k.device_id=h.device_id AND ?='status')
         AND (k.state='registered' OR ?='status' OR k.state='revoked' AND (? IN ('revoke','abort') OR ?='erase' AND k.erase_digest IS NOT NULL)))
       ON CONFLICT DO NOTHING`)
-      .bind(this.product.id,input.deviceId,await digest(input.challenge),expiresAt,this.product.id,input.deviceId,replica.public_key,fence.subject,action,action,action).run();
+      .bind(this.product.id,input.deviceId,await digest(input.challenge),expiresAt,this.product.id,input.deviceId,replica.public_key,fence.subject,action,action,action,action).run();
     if (inserted.meta.changes !== 1 || expiresAt <= Date.now()) throw failure("invalid_device");
     return device;
   }
@@ -419,7 +476,13 @@ export class AnchorHostedJournal {
       case "semantic": {
         const parsed = semanticArgs.parse(args);
         if (Object.hasOwn(parsed.arguments,"epoch")) throw failure("invalid_input");
-        return checked(semanticResult,await service.nativeSemantic(principal,bind({...parsed,arguments:parseAnchorHostedTool(parsed.name,parsed.arguments) as typeof parsed.arguments})));
+        const response = await service.nativeSemantic(principal,bind({...parsed,arguments:parseAnchorHostedTool(parsed.name,parsed.arguments) as typeof parsed.arguments}));
+        if (parsed.name === "anchor_hosted_get_planner_day") {
+          const data = checkedPlannerDay(response,parsed.arguments);
+          if (encoder.encode(JSON.stringify(data)).byteLength > 300_000) throw failure("unavailable");
+          return data;
+        }
+        return checkedSemantic(parsed.name,response);
       }
       case "authorize-mcp": {
         const parsed = authorizeArgs.parse(args);
@@ -488,9 +551,9 @@ export class AnchorHostedJournal {
     if (!this.canOperate(fence.subject) || state.state !== "active" || !state.mcpAllowed) throw failure("consent_changed");
     const parsed = parseAnchorHostedTool(name,args);
     try {
-      const data = z.record(z.string(),z.json()).parse(unwrap(await this.service().tool(principal,{authorization,epoch:state.epoch,
-        consentRevision:state.consentRevision,name,arguments:parsed})));
-      if (encoder.encode(JSON.stringify(data)).byteLength > 300_000 || write && data.state !== "applied") throw failure(write?"indeterminate":"unavailable");
+      const response = await this.service().tool(principal,{authorization,epoch:state.epoch,consentRevision:state.consentRevision,name,arguments:parsed});
+      const data = checkedMcpData(name,response,parsed);
+      if (encoder.encode(JSON.stringify(data)).byteLength > 300_000) throw failure(write?"indeterminate":"unavailable");
       return {data,state:write?"applied" as const:"read" as const};
     } catch(error) {
       if (write && (!(error instanceof CloudKitError) || ["unavailable","execution_unconfirmed"].includes(error.code))) throw failure("indeterminate");
