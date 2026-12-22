@@ -357,7 +357,7 @@ entrypoint of the planned separate `calorie-hosted-journal` Worker (its default 
 hosted operations to the existing independently configured qualification
 subject. The gateway marker `calorie-hosted-journal` exposes setup/status and
 revocation tools under the existing `calorie.read` / `calorie.write` OAuth
-scopes. The companion config declares the private product service binding with `CALORIE_HOSTED_JOURNAL_ENABLED=0`; the gateway marker remains absent. Enrollment and hosted journal operations stay disabled until separate owner qualification.
+scopes. The private product service binding and gateway marker are tracked for the owner qualification. Release the gateway catalogue first, while the companion remains paused at its previous deployed version. Release the companion separately with `CALORIE_HOSTED_JOURNAL_ENABLED=qualification` only after the native build is available for enrollment. No migration happens until the owner explicitly confirms the same Apple Account and hosted migration in the native app.
 
 The durable per-product/subject/Apple-owner authority fence is independent of
 the revocable iCloud session. A one-time MCP setup ticket, explicit native

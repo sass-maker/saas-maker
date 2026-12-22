@@ -212,7 +212,7 @@ test('deploy can release the Calorie private iCloud Worker without changing the 
     ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.calorie.jsonc'],
   ]);
   assert.equal(commands[0].config.name, 'calorie-icloud-mcp');
-  assert.equal(commands[0].config.vars.CALORIE_HOSTED_JOURNAL_ENABLED, '0');
+  assert.equal(commands[0].config.vars.CALORIE_HOSTED_JOURNAL_ENABLED, 'qualification');
   assert.deepEqual(commands[0].config.services, [{
     binding: 'CALORIE_HOSTED_JOURNAL',
     service: 'calorie-hosted-journal',
@@ -279,6 +279,8 @@ test('deploy can verify a successful exact main MCP workflow run directly', asyn
   assert.deepEqual(result.calls.at(-1)?.args, [
     'exec', 'wrangler', 'deploy', '--tag', sha, '--var', 'TECHDATA_FOOD_SOURCE:food',
   ]);
+  const config = JSON.parse(await readFile(join(root, 'wrangler.jsonc'), 'utf8'));
+  assert.ok(config.vars.MCP_ENABLED_WRITE_PRODUCTS.split(',').includes('calorie-hosted-journal'));
 });
 
 test('only a clean detached linked worktree at refreshed origin/main can use the exact-main receipt', async (t) => {
