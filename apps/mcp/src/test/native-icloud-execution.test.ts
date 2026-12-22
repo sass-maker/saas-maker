@@ -1349,3 +1349,43 @@ test("Anchor native parity gateway marker adds only extra scoped readers after e
   const noJobs = routeForActivation(route, [...base.filter(value => value !== "anchor-icloud-execution-jobs"), "anchor-icloud-native-parity"]);
   for (const name of extra) assert.equal(noJobs.toolScopes?.[name], undefined);
 });
+
+
+test("Calorie hosted-only daily context and routine check-in never use direct or relay authority", async t => {
+  const f=await hostedFixture(t);
+  const day={date:"2026-12-23",requestId:"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",confirm:true};
+  const daily={...day,weightKilograms:null,note:" ",cycle:{enabled:false}};
+  const routine={...day,routineId:"BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",completed:false};
+  const before=await f.rpc(f.full,"set_daily_context",daily);
+  assert.ok(before.error);
+  assert.equal(f.calls.length,0);
+  const device=await f.enrollment();
+  assert.equal((await f.post("enroll/finish",device.finish)).status,200);
+  await f.native(device,"activate",{epoch:f.state().epoch,count:3,digest:"a".repeat(64)});
+  const inputCalls:unknown[]=[];
+  let mismatch=false;
+  t.mock.method(f.service,"tool",async (_principal:HostedPrincipal,input:Parameters<CalorieHostedJournalService["tool"]>[1])=>{
+    inputCalls.push(input.args);
+    if(input.tool==="set_daily_context")return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:"UTC",weight:mismatch?
+      {kind:"weightEntry",id:uuid,version:uuid,modifiedAt:100,data:{kilograms:4}}:null,note:null,cycle:{kind:"cycleContext",id:"singleton",version:uuid,modifiedAt:100,
+      data:{enabled:false,latestPeriodStart:null,typicalCycleDays:null}}}};
+    assert.equal(input.tool,"set_routine_check_in");
+    return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:"UTC",routineId:routine.routineId.toLowerCase(),completed:false,checkIn:null}};
+  });
+  assert.equal((await f.rpc(f.read,"set_daily_context",daily)).result!.structuredContent!.error!.code,"insufficient_scope");
+  assert.equal((await f.rpc(f.full,"set_daily_context",{...daily,confirm:false})).result!.structuredContent!.error!.code,"invalid_input");
+  assert.equal(inputCalls.length,0);
+  assert.equal((await f.rpc(f.full,"set_daily_context",daily)).result!.isError,false);
+  assert.deepEqual(inputCalls[0],{...daily,requestId:day.requestId.toLowerCase(),timezone:"UTC"});
+  assert.equal((await f.rpc(f.full,"set_routine_check_in",routine)).result!.isError,false);
+  assert.deepEqual(inputCalls[1],{...routine,requestId:day.requestId.toLowerCase(),routineId:routine.routineId.toLowerCase(),timezone:"UTC"});
+  mismatch=true;
+  assert.equal((await f.rpc(f.full,"set_daily_context",daily)).result!.structuredContent!.error!.code,"indeterminate");
+  assert.ok(f.remoteRequests.every(path=>path.endsWith("/public/users/current")));
+  assert.equal(f.count("icloud_execution_jobs"),0);
+  const base=HOSTED_ROUTES["/calorie/mcp"]!;
+  assert.equal(routeForActivation(base,["calorie"]).toolScopes?.set_daily_context,undefined);
+  const activated=routeForActivation(base,["calorie","calorie-hosted-journal"]);
+  assert.deepEqual(activated.toolScopes?.set_daily_context,["calorie.read","calorie.write"]);
+  assert.deepEqual(activated.toolScopes?.set_routine_check_in,["calorie.read","calorie.write"]);
+});
