@@ -476,6 +476,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     const renewal = writeProducts.includes("anchor-icloud-renewal");
     const execution = writeProducts.includes("anchor-icloud-execution");
     const executionJobs = execution && commandQualification && writeProducts.includes("anchor-icloud-execution-jobs");
+    const nativeParity = executionJobs && writeProducts.includes("anchor-icloud-native-parity");
     return {
       ...rest,
       upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
@@ -519,6 +520,13 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           anchor_get_native_state: ["anchor.read"],
           anchor_get_native_plan_block: ["anchor.read"],
           ...(anchorWrites ? { anchor_execute_command: ["anchor.read", "anchor.icloud.write"] } : {}),
+        } : {}),
+        ...(nativeParity ? {
+          anchor_get_native_records: ["anchor.read"],
+          anchor_get_three_things: ["anchor.read"],
+          anchor_get_checklist: ["anchor.read"],
+          anchor_get_planner_day: ["anchor.read"],
+          anchor_get_native_analytics: ["anchor.read"],
         } : {}),
         ...(commandQualification ? {
           anchor_list_devices: ["anchor.read"],

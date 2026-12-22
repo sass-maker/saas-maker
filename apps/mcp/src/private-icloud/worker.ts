@@ -18,6 +18,7 @@ type ToolContext = { sessions: ICloudSessions; subject: string; qualificationGro
 export interface ProductTool {
   description: string;
   schema: object;
+  catalogueSchemaForGroups?: (groups: ReadonlySet<string>) => object;
   write: boolean;
   destructive: boolean;
   qualificationGroup?: string;
@@ -90,7 +91,7 @@ function nativeDeviceTools(devices: NativeICloudDevices): Record<string, Product
   };
 }
 
-function executionTools(execution: NativeICloudExecution, specs: Readonly<Record<string, ExecutionToolSpec>>, automatic: boolean) {
+function executionTools(execution: NativeICloudExecution, specs: Readonly<Record<string, ExecutionToolSpec>>, automatic: boolean, qualificationGroups: ReadonlySet<string>) {
   const queue = async (subject: string, name: string, args: unknown) => {
     const spec = Object.hasOwn(specs, name) ? specs[name] : undefined;
     if (!spec) throw new CloudKitError("invalid_input", "This native execution tool is unavailable.");
@@ -143,7 +144,7 @@ function executionTools(execution: NativeICloudExecution, specs: Readonly<Record
   } else {
     for (const [name, spec] of Object.entries(specs)) {
       jobs[name] = {
-        description: spec.description, schema: spec.catalogueSchema ?? z.toJSONSchema(spec.schema), write: spec.write, destructive: spec.write,
+        description: spec.description, schema: spec.catalogueSchemaForGroups?.(qualificationGroups) ?? spec.catalogueSchema ?? z.toJSONSchema(spec.schema), write: spec.write, destructive: spec.write,
         ...(spec.qualificationGroup ? { qualificationGroup: spec.qualificationGroup } : {}),
         async call({ subject }, args) { return queue(subject, name, args); },
       };
@@ -476,7 +477,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         Object.assign(availableTools, hostedControlTools);
         const jobsEnabled = executionEnabled && execution.canQueue(grant.subject);
         if (executionEnabled && options.execution) {
-          const relay = executionTools(execution, options.execution.specs, options.execution.automatic === true);
+          const relay = executionTools(execution, options.execution.specs, options.execution.automatic === true, qualificationGroups);
           Object.assign(availableTools, relay.identity);
           // The independent gateway jobs marker exposes the catalogue. Calls
           // remain fail-closed inside enqueue until the companion jobs gate is
@@ -501,7 +502,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         if (method === "ping") return rpc(id, {});
         if (method === "tools/list") return rpc(id, { tools: Object.entries(availableTools)
           .filter(([name, tool]) => eligible(name, tool))
-          .map(([name, tool]) => ({ name, description: (fence ? tool.description.replaceAll("private iCloud", "hosted journal").replaceAll("Private iCloud", "Hosted journal") : tool.description) + (jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? " When the browser credential is absent and a device is ready, this may queue work. Poll get_device_execution_job; only its read or applied receipt confirms success." : ""), inputSchema: tool.schema,
+          .map(([name, tool]) => ({ name, description: (fence ? tool.description.replaceAll("private iCloud", "hosted journal").replaceAll("Private iCloud", "Hosted journal") : tool.description) + (jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? " When the browser credential is absent and a device is ready, this may queue work. Poll get_device_execution_job; only its read or applied receipt confirms success." : ""), inputSchema: tool.catalogueSchemaForGroups?.(qualificationGroups) ?? tool.schema,
             annotations: options.annotations?.(name, tool) ?? { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
         if (method !== "tools/call") return rpcError(id, -32601, "Method unavailable.");
         const name = params?.name ?? "";

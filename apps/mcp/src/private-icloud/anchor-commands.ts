@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { ExecutionToolSpec } from "./execution.js";
 import { asObject, asObjects, checkCloudKitError, CloudKitError, type CloudKitClient, type CloudObject } from "./cloudkit.js";
 import { journalTool, qualificationTool } from "./worker.js";
+import { anchorParityActionArgs, anchorParityCapability, anchorParityGroup, anchorParityTools } from "./anchor-native-policy.js";
 
 const commandZone = { zoneName: "AnchorAgentCommands" };
 const uuid = z.uuid();
@@ -16,8 +17,8 @@ const timeZone = z.string().min(1).max(100).refine(value => {
 const deviceSessionState = z.enum(["idle", "running", "paused"]);
 const receiptSessionState = z.enum(["idle", "running", "paused", "finished"]);
 const errorCode = z.enum(["invalid_arguments", "consent_changed", "expired", "session_state_changed", "unsaved_local_edits", "reference_missing", "record_changed", "protected_record", "save_failed", "execution_unconfirmed"]);
-const actions = z.enum(["start_focus", "pause_focus", "resume_focus", "extend_focus", "end_focus", "capture_distraction", "dismiss_capture", "copy_day", "materialize_day", "reconcile_template", "create_block", "update_block", "delete_block", "create_template", "update_template", "archive_template"]);
-const actionArgs = {
+const baseActions = z.enum(["start_focus", "pause_focus", "resume_focus", "extend_focus", "end_focus", "capture_distraction", "dismiss_capture", "copy_day", "materialize_day", "reconcile_template", "create_block", "update_block", "delete_block", "create_template", "update_template", "archive_template"]);
+const baseActionArgs = {
   start_focus: z.strictObject({ intent: title, minutes: z.number().int().min(0).max(1440), goalID: uuid.optional(), projectID: uuid.optional(), planBlockID: uuid.optional(), tagIDStrings: z.array(uuid).max(50).optional() }),
   pause_focus: z.strictObject({}),
   resume_focus: z.strictObject({}),
@@ -35,9 +36,15 @@ const actionArgs = {
   update_template: z.strictObject({ templateID: uuid, expectedUpdatedAt: timestamp, title, startMinutesFromMidnight: z.number().int().min(0).max(1439), plannedSeconds, weekdayMask: z.number().int().min(0).max(127), kind, flexibility, projectID: uuid.nullable().optional(), timeZone }),
   archive_template: z.strictObject({ templateID: uuid, expectedUpdatedAt: timestamp, timeZone }),
 };
+const actionArgs = { ...baseActionArgs, ...anchorParityActionArgs };
+const actions = z.enum([...baseActions.options, ...Object.keys(anchorParityActionArgs) as (keyof typeof anchorParityActionArgs)[]]);
 const commandInput = z.strictObject({ id: uuid, targetDeviceID: uuid, expectedSessionID: uuid.nullable(), expiresInSeconds: z.number().int().min(15).max(300).default(120), confirm: z.literal(true) });
 const queuedAction = <K extends keyof typeof actionArgs>(action: K) => commandInput.extend({ action: z.literal(action), args: actionArgs[action] });
-const queueInput = z.discriminatedUnion("action", [queuedAction("start_focus"), queuedAction("pause_focus"), queuedAction("resume_focus"), queuedAction("extend_focus"), queuedAction("end_focus"), queuedAction("capture_distraction"), queuedAction("dismiss_capture"), queuedAction("copy_day"), queuedAction("materialize_day"), queuedAction("reconcile_template"), queuedAction("create_block"), queuedAction("update_block"), queuedAction("delete_block"), queuedAction("create_template"), queuedAction("update_template"), queuedAction("archive_template")]);
+const baseQueueInput = z.discriminatedUnion("action", [queuedAction("start_focus"), queuedAction("pause_focus"), queuedAction("resume_focus"), queuedAction("extend_focus"), queuedAction("end_focus"), queuedAction("capture_distraction"), queuedAction("dismiss_capture"), queuedAction("copy_day"), queuedAction("materialize_day"), queuedAction("reconcile_template"), queuedAction("create_block"), queuedAction("update_block"), queuedAction("delete_block"), queuedAction("create_template"), queuedAction("update_template"), queuedAction("archive_template")]);
+const queueInput = z.discriminatedUnion("action", [
+  ...baseQueueInput.options,
+  ...Object.keys(anchorParityActionArgs).map(action => queuedAction(action as keyof typeof anchorParityActionArgs)),
+]);
 type Action = z.infer<typeof actions>;
 const activeFocusActions = new Set<Action>(["pause_focus", "resume_focus", "extend_focus", "end_focus", "capture_distraction", "dismiss_capture"]);
 
@@ -100,7 +107,7 @@ function normalizedArgs(action: Action, value: unknown) {
   const input = actionArgs[action].safeParse(value);
   if (!input.success) throw new CloudKitError("invalid_input", "Check the exact native command arguments.");
   const normalized = { ...input.data } as Record<string, unknown>;
-  for (const key of ["goalID", "projectID", "planBlockID", "blockID", "templateID"]) {
+  for (const key of ["goalID", "projectID", "planBlockID", "blockID", "templateID", "sessionID", "distractionID", "itemID", "entryID", "habitID"]) {
     if (typeof normalized[key] === "string") normalized[key] = normalized[key].toUpperCase();
   }
   for (const key of ["tagIDStrings", "entryIDs"]) {
@@ -112,13 +119,23 @@ function normalizedArgs(action: Action, value: unknown) {
   return normalized;
 }
 const executionActions = <K extends Action>(action: K) => commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({ action: z.literal(action), args: actionArgs[action] });
-const executionCommandInput = z.discriminatedUnion("action", [executionActions("start_focus"), executionActions("pause_focus"), executionActions("resume_focus"), executionActions("extend_focus"), executionActions("end_focus"), executionActions("capture_distraction"), executionActions("dismiss_capture"), executionActions("copy_day"), executionActions("materialize_day"), executionActions("reconcile_template"), executionActions("create_block"), executionActions("update_block"), executionActions("delete_block"), executionActions("create_template"), executionActions("update_template"), executionActions("archive_template")]);
+const baseExecutionCommandInput = z.discriminatedUnion("action", [executionActions("start_focus"), executionActions("pause_focus"), executionActions("resume_focus"), executionActions("extend_focus"), executionActions("end_focus"), executionActions("capture_distraction"), executionActions("dismiss_capture"), executionActions("copy_day"), executionActions("materialize_day"), executionActions("reconcile_template"), executionActions("create_block"), executionActions("update_block"), executionActions("delete_block"), executionActions("create_template"), executionActions("update_template"), executionActions("archive_template")]);
+const executionCommandInput = z.discriminatedUnion("action", [
+  ...baseExecutionCommandInput.options,
+  ...Object.keys(anchorParityActionArgs).map(action => executionActions(action as keyof typeof anchorParityActionArgs)),
+]);
 // The MCP tool input has a plain object root for connector clients. The
 // discriminated schema above remains authoritative for action/args matching.
+const baseExecutionCommandCatalogue = commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({
+  action: baseActions.describe("Choose an Anchor action, then use the matching arguments schema."),
+  args: z.union(Object.entries(baseActionArgs).map(([action, schema]) => schema.describe(`Arguments for ${action}.`))),
+});
 const executionCommandCatalogue = commandInput.omit({ targetDeviceID: true, expiresInSeconds: true }).extend({
   action: actions.describe("Choose an Anchor action, then use the matching arguments schema."),
   args: z.union(Object.entries(actionArgs).map(([action, schema]) => schema.describe(`Arguments for ${action}.`))),
 });
+const baseDirectCommandCatalogue = commandInput.extend(baseExecutionCommandCatalogue.pick({ action: true, args: true }).shape);
+const directCommandCatalogue = commandInput.extend(executionCommandCatalogue.pick({ action: true, args: true }).shape);
 const planBlockInput = z.strictObject({ id: uuid });
 const nativeStateInput = z.strictObject({});
 const nativeStateResult = z.strictObject({ activeSessionID: uuid.nullable(), sessionState: deviceSessionState, capturePresented: z.boolean(), capabilities: z.array(actions).max(actions.options.length) });
@@ -136,6 +153,7 @@ const nativeCommandResult = z.strictObject({
 function invalidExecutionResult() { return new CloudKitError("invalid_response", "The native Anchor receipt does not match the requested operation."); }
 
 export const anchorExecutionTools: Record<string, ExecutionToolSpec> = {
+  ...anchorParityTools,
   anchor_get_native_state: {
     description: "Request live state from the opted-in native Anchor app. Poll get_device_execution_job for the device receipt.",
     schema: nativeStateInput, write: false, qualificationGroup: "anchor-commands",
@@ -157,7 +175,13 @@ export const anchorExecutionTools: Record<string, ExecutionToolSpec> = {
   },
   anchor_execute_command: {
     description: "Queue a user-confirmed action for the single enrolled native Anchor app. Use the exact active session ID for focus controls, null for planning or start. Poll get_device_execution_job for the actual receipt.",
-    schema: executionCommandInput, catalogueSchema: z.toJSONSchema(executionCommandCatalogue), write: true, qualificationGroup: "anchor-commands",
+    schema: executionCommandInput, catalogueSchema: z.toJSONSchema(baseExecutionCommandCatalogue), write: true, qualificationGroup: "anchor-commands",
+    catalogueSchemaForGroups: groups => z.toJSONSchema(groups.has(anchorParityGroup) ? executionCommandCatalogue : baseExecutionCommandCatalogue),
+    argumentQualification: args => anchorParityCapability(executionCommandInput.parse(args).action) ? anchorParityGroup : undefined,
+    requiredCapabilities: args => {
+      const capability = anchorParityCapability(executionCommandInput.parse(args).action);
+      return capability ? [capability] : [];
+    },
     parse(args) {
       const input = executionCommandInput.parse(args), expectedSessionID = input.expectedSessionID?.toUpperCase() ?? null;
       if (activeFocusActions.has(input.action) !== (expectedSessionID !== null)) throw new CloudKitError("invalid_input", "Use the exact active session ID for focus controls and null for planning or start.");
@@ -250,8 +274,11 @@ export const anchorCommandTools = {
       });
       return { items, nextCursor: zone.moreComing ? zone.syncToken : null };
     }), "anchor-commands"),
-  anchor_queue_command: qualificationTool(journalTool("Queue one user-confirmed operation to an explicitly selected opted-in native device. Use an exact active session ID for focus controls. Starting focus or changing the planner requires an idle device and null expectedSessionID. This queues a request; poll anchor_get_command_status for the actual device receipt.", queueInput,
-    async (client, owner, input) => {
+  anchor_queue_command: { ...qualificationTool(journalTool("Queue one user-confirmed operation to an explicitly selected opted-in native device. Use an exact active session ID for focus controls. Starting focus or changing the planner requires an idle device and null expectedSessionID. This queues a request; poll anchor_get_command_status for the actual device receipt.", queueInput,
+    async (client, owner, input, context) => {
+      if (anchorParityCapability(input.action) && !context.qualificationGroups?.has(anchorParityGroup)) {
+        throw new CloudKitError("unavailable", "This native action is not yet qualified.");
+      }
       const id = input.id.toUpperCase(), targetDeviceID = input.targetDeviceID.toUpperCase();
       const expectedSessionID = input.expectedSessionID?.toUpperCase() ?? null;
       const args = normalizedArgs(input.action, input.args);
@@ -292,6 +319,8 @@ export const anchorCommandTools = {
           Date.parse(command.expiresAt) !== now + input.expiresInSeconds * 1000 || JSON.stringify(command.args) !== JSON.stringify(args)) throw invalidRecord();
       return pendingCommand(command);
     }, true, true), "anchor-commands"),
+    catalogueSchemaForGroups: (groups: ReadonlySet<string>) => z.toJSONSchema(groups.has(anchorParityGroup) ? directCommandCatalogue : baseDirectCommandCatalogue),
+  },
   anchor_get_command_status: qualificationTool(journalTool("Read the native receipt for a queued Anchor command. Only a receipt with applied status means the device executed it.", z.strictObject({ id: uuid }),
     async (client, owner, input) => {
       const row = await lookup(client, owner, "command", input.id.toUpperCase());
