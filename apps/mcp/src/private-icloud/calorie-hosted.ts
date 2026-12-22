@@ -222,6 +222,7 @@ export class CalorieHostedJournal {
     const row = await this.ticket(ticketHash);
     if (!row.device_id || !row.challenge || row.public_key !== input.publicKey) throw failure("invalid_enrollment");
     return { deviceId: row.device_id, challenge: row.challenge, apiToken: this.env.ICLOUD_NATIVE_API_TOKEN!,
+      appleOwnerFingerprint: await digest(row.apple_owner),
       expiresAt: iso(row.expires_at), serverNow: iso(Date.now()) };
   }
 

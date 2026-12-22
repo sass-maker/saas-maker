@@ -846,6 +846,7 @@ async function hostedFixture(t: TestContext) {
     const start = await post("enroll/start", { ticket, publicKey: key.publicKey });
     assert.equal(start.status, 200);
     assert.equal(start.data.apiToken, env.ICLOUD_NATIVE_API_TOKEN);
+    assert.equal(start.data.appleOwnerFingerprint, await digest(owner));
     const deviceId = start.data.deviceId as string, challenge = start.data.challenge as string;
     const signature = await key.sign("enroll", deviceId, challenge, webToken, "fleet-icloud-hosted-v1");
     return { key, deviceId, finish: { ticket, deviceId, challenge, webToken, signature } };
