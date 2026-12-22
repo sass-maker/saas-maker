@@ -161,7 +161,7 @@ function safeError(error: unknown) {
   return { code: 'unavailable', message: 'Calorie could not complete the iCloud operation.' };
 }
 
-function calorieResult(name: string, data: object, isError = false) {
+function calorieResult(name: string, data: object, isError = false, hosted = false, commitState?: "read" | "applied") {
   const fields = data as Record<string, unknown>;
   const paginated = Array.isArray(fields.items);
   const hasMore = Boolean(fields.nextCursor || fields.nextOffset != null);
@@ -171,10 +171,11 @@ function calorieResult(name: string, data: object, isError = false) {
     app: 'calorie',
     tool: name,
     generatedAt: new Date().toISOString(),
-    retrievalMode: 'private-icloud',
+    retrievalMode: hosted ? 'hosted-journal' : 'private-icloud',
+    ...(commitState ? { commitState } : {}),
     hasMore,
     truncated: hasMore,
-    provenance: [{ label: 'Calorie private iCloud journal', url: 'https://calorie.significanthobbies.com' }],
+    provenance: [{ label: hosted ? 'Calorie hosted journal' : 'Calorie private iCloud journal', url: 'https://calorie.significanthobbies.com' }],
     ...(isError
       ? { error: { ...fields, retryable: false } }
       : paginated
@@ -184,6 +185,7 @@ function calorieResult(name: string, data: object, isError = false) {
 }
 
 export default createPrivateICloudWorker(calorieProduct, calorieTools, {
+  hostedJournal: true,
   execution: { specs: calorieExecutionTools, automatic: true },
   formatResult: calorieResult,
   formatError: safeError,

@@ -346,3 +346,65 @@ native command rules. `get_device_execution_status` reports reachability and
 capabilities separately from direct iCloud connection. Poll
 `get_device_execution_job` for the actual read or applied receipt. A queued
 request alone is not proof of a mutation.
+
+## Calorie explicitly consented hosted journal mode
+
+This integration is dormant until the Calorie product's private
+`HostedJournalRpc` Worker entrypoint, fresh isolated hosted record database,
+native migration/sync release, and privacy qualification are ready. The
+companion expects a named `CALORIE_HOSTED_JOURNAL` service binding to that
+entrypoint. `CALORIE_HOSTED_JOURNAL_ENABLED=qualification` limits enrollment and
+hosted operations to the existing independently configured qualification
+subject. The gateway marker `calorie-hosted-journal` exposes setup/status and
+revocation tools under the existing `calorie.read` / `calorie.write` OAuth
+scopes. Neither binding nor marker is activated by this change.
+
+The durable per-product/subject/Apple-owner authority fence is independent of
+the revocable iCloud session. A one-time MCP setup ticket, explicit native
+consent, separate device-only P-256 key, and fresh native Apple public current
+user proof must match the existing private iCloud owner pin. Fence admission
+and deletion of the old credential/session (including its dependent legacy
+device enrollments and jobs) happen together, only if no direct lease or
+unresolved claimed operation exists. D1 triggers prohibit a stale companion
+version from recreating a session against an active fence. The original
+CloudKit journal is untouched. An interrupted migration stays fenced.
+
+The product service alone validates, stages, activates, versions and commits
+hosted journal records in its new authority. Native migration uses bounded
+signed calls via `/icloud/hosted/`: `enroll/start`, `enroll/finish`,
+`challenge`, `status`, `stage`, `activate`, `commit`, `changes`, `abort`,
+`revoke`. The enrollment signature payload is the fresh Apple web token;
+other action signatures hash the exact UTF-8 JSON payload string. The signature
+message has newline-separated domain (`fleet-icloud-hosted-v1`), product,
+action, device ID, challenge and lowercase SHA-256 payload hash. The Apple
+token and any rotation are discarded after public identity verification. A
+stateless, finite-life HMAC challenge is purpose/device bound; only a valid
+signature can consume a unique replay entry. Product mutation revisions and
+request IDs remain authoritative. A lost prepare/activation response can be
+recovered via signed status. Explicit abort is accepted only for the exact
+cancelled staging epoch confirmed by the product; then the original exact
+subject and Apple pin may be freshly paired. Active hosted mode never
+automatically reverts to old data.
+
+The original scoped MCP journal operations continue under the server-selected
+authority. Hosted requests go by the private service binding with the original
+delegated bearer, exact pin-derived owner fingerprint and current authority
+epoch/consent revision; the owning product independently verifies the token,
+scope, consent and commit state. The response keeps the existing record
+envelope with hosted provenance and explicit `commitState=read|applied` for
+actual product receipts. A failed or uncertain hosted call never dispatches
+through CloudKit, the retired legacy product journal, or a native job. The
+existing iCloud-only experience remains available for accounts without a
+hosted fence.
+
+A fresh explicitly confirmed device recovery code and new proof may replace
+the single native grant for the current staging or active authority. The same
+epoch remains authoritative; a staging replacement can resume or explicitly
+abort the migration. A durable pending replacement survives a lost RPC
+acknowledgement; the private product `reauthorizeNative` CAS changes the
+native revision, so the prior key cannot commit on the new grant. Native and
+MCP revocation remain separate from hosted storage authority. Device recovery
+does not restore revoked MCP consent. Hosted migration, upload, offline sync,
+legacy endpoint fencing, export/deletion and the physical powered-off
+acceptance must be independently qualified before production activation
+(Calorie issue [#148](https://github.com/Significant-Hobbies/calorie/issues/148)).

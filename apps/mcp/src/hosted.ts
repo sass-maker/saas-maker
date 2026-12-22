@@ -555,6 +555,18 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
       },
     };
   }
+  if (route.kind === "native" && route.id === "calorie" && writeProducts.includes("calorie-hosted-journal")) {
+    route = {
+      ...route,
+      toolScopes: {
+        ...route.toolScopes,
+        begin_hosted_journal_migration: ["calorie.read", "calorie.write"],
+        begin_hosted_device_recovery: ["calorie.read", "calorie.write"],
+        get_hosted_journal_status: ["calorie.read"],
+        revoke_hosted_journal_access: ["calorie.read", "calorie.write"],
+      },
+    };
+  }
   if (!route.preserveLegacyReads || !route.writeScope || writeProducts.includes(route.id)) return route;
   const write = route.writeScope;
   const toolScopes = Object.fromEntries(Object.entries(route.toolScopes ?? {}).filter(([, scopes]) => !scopes.includes(write)));

@@ -7,7 +7,8 @@ import { NativeICloudExecution } from "../private-icloud/execution.js";
 import { calorieExecutionTools } from "../private-icloud/calorie-records.js";
 import { anchorExecutionTools } from "../private-icloud/anchor-commands.js";
 import { anchorProduct, anchorTools } from "../private-icloud/anchor.js";
-import { calorieProduct, calorieTools } from "../private-icloud/calorie.js";
+import calorieWorker, { calorieProduct, calorieTools } from "../private-icloud/calorie.js";
+import { CalorieHostedJournal, type CalorieHostedJournalService, type HostedAuthority, type HostedPrincipal } from "../private-icloud/calorie-hosted.js";
 import { createPrivateICloudWorker } from "../private-icloud/worker.js";
 import { CloudKitError, type CloudKitProduct } from "../private-icloud/cloudkit.js";
 import { digest, encrypt } from "../private-icloud/session.js";
@@ -708,4 +709,275 @@ test("Anchor schemas constrain device arguments and result, gateway exposure has
   assert.ok(!read.toolScopes?.calorie_execute_device_tool);
   const catalogue = routeForActivation(calorie, ["calorie", "calorie-icloud-execution", "calorie-icloud-execution-jobs"]);
   assert.deepEqual(catalogue.toolScopes?.calorie_execute_device_tool, ["calorie.read", "calorie.write"]);
+});
+
+
+async function hostedFixture(t: TestContext) {
+  const f = await setup(t);
+  f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT = "current";
+  let state: HostedAuthority = { epoch: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", consentRevision: 1, nativeRevision: 1,
+    state: "staging", sequence: 0, mcpAllowed: false, nativeAllowed: true };
+  let prepareCalls = 0, failPrepare = false, failRecovery = false, failTool = false;
+  let currentMigration: string | null = null;
+  let lastRecovery: { id: string; revision: number } | null = null;
+  const calls: { tool: string; authorization: string; epoch: string; consentRevision: number; args: unknown }[] = [];
+  const principal = { issuer: f.env.AUTH0_ISSUER, subject, appleOwnerFingerprint: await digest(owner) };
+  function check(p: HostedPrincipal) { assert.deepEqual(p, principal); }
+  const success = (data: unknown) => ({ ok: true, data });
+  const service: CalorieHostedJournalService = {
+    async prepare(p, input) {
+      check(p); ++prepareCalls;
+      if (currentMigration === null || currentMigration !== input.migrationId && state.state === "cancelled") {
+        if (currentMigration !== null) state = { ...state, epoch: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", state: "staging", nativeAllowed: true };
+        currentMigration = input.migrationId;
+      }
+      assert.equal(input.migrationId, currentMigration);
+      if (failPrepare) { failPrepare = false; throw new Error("synthetic lost prepare acknowledgement"); }
+      return success({ ...state });
+    },
+    async authority(p) { check(p); return success({ ...state }); },
+    async stage(p, input) {
+      check(p); assert.equal(input.nativeRevision, state.nativeRevision); assert.equal(input.epoch, state.epoch); assert.equal(state.state, "staging");
+      return success({ records: input.records.map(row => ({ kind: row.kind, id: row.id, version: state.epoch, modifiedAt: row.sourceModifiedAt, payload: row.payload })), sequence: input.records.length });
+    },
+    async activate(p, input) {
+      check(p); assert.equal(input.nativeRevision, state.nativeRevision); assert.equal(input.epoch, state.epoch);
+      state = { ...state, state: "active", mcpAllowed: true, sequence: input.count };
+      return success({ ...state });
+    },
+    async nativeCommit(p, input) {
+      check(p); assert.equal(input.nativeRevision, state.nativeRevision); assert.equal(input.epoch, state.epoch);
+      return success({ records: [], sequence: state.sequence });
+    },
+    async changes(p, input) {
+      check(p); assert.equal(input.nativeRevision, state.nativeRevision); assert.equal(input.epoch, state.epoch);
+      return success({ changes: [], nextCursor: input.cursor, hasMore: false });
+    },
+    async abort(p, input) {
+      check(p); assert.equal(input.nativeRevision, state.nativeRevision); assert.equal(state.state, "staging");
+      state = { ...state, state: "cancelled", nativeAllowed: false }; return success({ ...state });
+    },
+    async revokeNative(p, input) {
+      check(p); assert.equal(input.nativeRevision, state.nativeRevision);
+      state = { ...state, nativeRevision: state.nativeRevision + 1, nativeAllowed: false }; return success({ ...state });
+    },
+    async reauthorizeNative(p, input) {
+      check(p); assert.equal(input.epoch, state.epoch); assert.ok(["staging","active"].includes(state.state));
+      if (lastRecovery?.id === input.recoveryId) assert.equal(lastRecovery.revision, state.nativeRevision);
+      else {
+        assert.equal(input.expectedNativeRevision, state.nativeRevision);
+        state = { ...state, nativeRevision: state.nativeRevision + 1, nativeAllowed: true };
+        lastRecovery = { id: input.recoveryId, revision: state.nativeRevision };
+      }
+      if (failRecovery) { failRecovery = false; throw new Error("synthetic lost recovery acknowledgement"); }
+      return success({ ...state });
+    },
+    async tool(p, input) {
+      check(p); assert.equal(input.epoch, state.epoch); assert.equal(input.consentRevision, state.consentRevision);
+      calls.push(input);
+      if (failTool) throw new Error("synthetic lost committed response");
+      const read = input.tool === "get_journal_record";
+      return { ok: true, state: read ? "read" : "applied", data: tombstone };
+    },
+    async revokeMcp(p, input) {
+      check(p); assert.equal(input.epoch, state.epoch); assert.equal(input.consentRevision, state.consentRevision);
+      state = { ...state, consentRevision: state.consentRevision + 1, mcpAllowed: false };
+      return success({ ...state });
+    },
+  };
+  const env = Object.assign(f.env, { CALORIE_HOSTED_JOURNAL_ENABLED: "qualification", CALORIE_HOSTED_JOURNAL: service as CalorieHostedJournalService | undefined });
+  const hosted = new CalorieHostedJournal(product, env);
+  const worker = createPrivateICloudWorker(product, calorieTools, { hostedJournal: true, execution: { specs: tools, automatic: true } });
+  const full = await f.grant("calorie.read calorie.write"), read = await f.grant("calorie.read"), other = await f.grant("calorie.read calorie.write", otherSubject);
+  async function rpc(token: string, name: string, args: object = {}) { return f.rpc(token, "tools/call", name, args, worker); }
+  async function post(path: string, body: object) {
+    const response = await worker.fetch(new Request(product.origin + "/icloud/hosted/" + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }), env);
+    return { status: response.status, data: await response.json() as Record<string, unknown> };
+  }
+  async function enrollment(webToken = "owner-web-token", recovery = false) {
+    const result = await rpc(full, recovery ? "begin_hosted_device_recovery" : "begin_hosted_journal_migration", { confirm: true });
+    const ticket = result.result!.structuredContent!.item!.ticket as string;
+    const key = await signer();
+    const start = await post("enroll/start", { ticket, publicKey: key.publicKey });
+    assert.equal(start.status, 200);
+    assert.equal(start.data.apiToken, env.ICLOUD_NATIVE_API_TOKEN);
+    const deviceId = start.data.deviceId as string, challenge = start.data.challenge as string;
+    const signature = await key.sign("enroll", deviceId, challenge, webToken, "fleet-icloud-hosted-v1");
+    return { key, deviceId, finish: { ticket, deviceId, challenge, webToken, signature } };
+  }
+  async function signed(device: Awaited<ReturnType<typeof enrollment>>, action: string, args: object) {
+    const challenge = await post("challenge", { deviceId: device.deviceId, purpose: action });
+    assert.equal(challenge.status, 200);
+    const value = challenge.data.challenge as string, payload = JSON.stringify(args);
+    return { deviceId: device.deviceId, challenge: value, payload, signature: await device.key.sign(action, device.deviceId, value, payload, "fleet-icloud-hosted-v1") };
+  }
+  async function native(device: Awaited<ReturnType<typeof enrollment>>, action: string, args: object) {
+    return post(action, await signed(device, action, args));
+  }
+  return { ...f, env, hosted, service, full, read, other, rpc, post, enrollment, native, signed, calls, actualRpc: f.rpc,
+    state: () => state, prepareCalls: () => prepareCalls,
+    failPrepare() { failPrepare = true; }, failRecovery() { failRecovery = true; }, failTool() { failTool = true; } };
+}
+
+test("hosted authority verifies the native Apple owner, atomically fences direct and relay routes, and never falls back", async t => {
+  const f = await hostedFixture(t);
+  assert.equal((await f.rpc(f.read, "begin_hosted_journal_migration", { confirm: true })).result!.structuredContent!.error!.code, "insufficient_scope");
+  assert.ok((await f.rpc(f.other, "begin_hosted_journal_migration", { confirm: true })).error);
+  await f.browserConnected();
+  const existing = await f.enroll();
+  await f.heartbeat(existing);
+  const queued = await f.queue("delete_journal_record", deleteArgs);
+  assert.equal(queued?.state, "queued");
+  const wrong = await f.enrollment("other-web-token");
+  assert.equal((await f.post("enroll/finish", wrong.finish)).status, 403);
+  assert.equal(f.count("icloud_execution_devices"), 1);
+  assert.equal(f.prepareCalls(), 0);
+  const device = await f.enrollment();
+  const finished = await f.post("enroll/finish", device.finish);
+  assert.equal(finished.status, 200);
+  assert.equal((finished.data.authority as HostedAuthority).state, "staging");
+  assert.equal(f.prepareCalls(), 1);
+  assert.equal(f.count("icloud_execution_devices"), 0);
+  assert.equal(f.count("icloud_execution_jobs"), 0);
+  assert.equal(f.sql.prepare("SELECT count(*) AS count FROM icloud_sessions WHERE subject=?").get(subject)!.count, 0);
+  assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions (product,subject,apple_owner) VALUES (?,?,?)").run(product.id, subject, owner), /hosted authority fenced/);
+  assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions (product,subject,apple_owner) VALUES (?,?,?)").run(product.id, "google-oauth2|third", owner), /hosted authority fenced/);
+  assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "consent_changed");
+  const replayProof = await f.post("enroll/finish", device.finish);
+  assert.equal(replayProof.status, 403);
+  const stage = await f.native(device, "stage", { epoch: f.state().epoch, requestId: uuid,
+    records: [{ kind: "food", id: uuid, sourceModifiedAt: -1000, payload: null }] });
+  assert.equal(stage.status, 200);
+  const activated = await f.native(device, "activate", { epoch: f.state().epoch, count: 3, digest: "a".repeat(64) });
+  assert.equal(activated.status, 200);
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "hosted");
+  assert.equal((await f.rpc(f.full, "delete_journal_record", deleteArgs)).result!.structuredContent!.item!.version, "v2");
+  assert.deepEqual(f.calls[0], { tool: "delete_journal_record", authorization: `Bearer ${f.full}`, epoch: f.state().epoch, consentRevision: 1, args: deleteArgs });
+  assert.equal((await f.rpc(f.read, "delete_journal_record", deleteArgs)).result!.structuredContent!.error!.code, "insufficient_scope");
+  assert.equal(f.calls.length, 1);
+  assert.equal((await f.rpc(f.full, "delete_journal_record", { ...deleteArgs, confirm: false })).result!.structuredContent!.error!.code, "invalid_input");
+  assert.equal(f.calls.length, 1);
+  const actual = await f.actualRpc(f.full, "tools/call", "get_journal_record", getArgs, calorieWorker, calorieProduct);
+  assert.equal((actual.result!.structuredContent as Record<string, unknown>).retrievalMode, "hosted-journal");
+  assert.equal((actual.result!.structuredContent as Record<string, unknown>).commitState, "read");
+  assert.deepEqual(actual.result!.structuredContent!.item, tombstone);
+  assert.equal((await f.rpc(f.full, "calorie_execute_device_tool", { tool: "delete_journal_record", args: deleteArgs })).result!.structuredContent!.error!.code, "unsupported");
+  assert.equal((await f.rpc(f.full, "connect_icloud")).result!.structuredContent!.error!.code, "unsupported");
+  const challenge = await f.signed(device, "changes", { epoch: f.state().epoch, cursor: 0, limit: 20 });
+  assert.equal((await f.post("changes", challenge)).status, 200);
+  assert.equal((await f.post("changes", challenge)).status, 403);
+  f.env.CALORIE_HOSTED_JOURNAL_ENABLED = "0";
+  const undispatchedCount = f.calls.length;
+  assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "consent_changed");
+  assert.equal(f.calls.length, undispatchedCount);
+  f.env.CALORIE_HOSTED_JOURNAL_ENABLED = "qualification";
+  f.failTool();
+  assert.equal((await f.rpc(f.full, "delete_journal_record", deleteArgs)).result!.structuredContent!.error!.code, "indeterminate");
+  f.env.CALORIE_HOSTED_JOURNAL = undefined;
+  assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "unavailable");
+  assert.ok(f.remoteRequests.every(path => path.endsWith("/public/users/current")));
+  assert.equal((await f.rpc(f.other, "get_icloud_connection")).result!.structuredContent!.item!.connected, false);
+});
+
+test("hosted freeze refuses live direct lease and unresolved claimed device job", async t => {
+  const f = await hostedFixture(t);
+  f.sql.prepare("UPDATE icloud_sessions SET lease_id='fixture',lease_until=? WHERE subject=?").run(Date.now() + 60_000, subject);
+  const pending = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", pending.finish)).status, 409);
+  assert.equal(f.prepareCalls(), 0);
+  f.sql.prepare("UPDATE icloud_sessions SET lease_id=NULL,lease_until=0 WHERE subject=?").run(subject);
+  const old = await f.enroll(); await f.heartbeat(old);
+  await f.queue("delete_journal_record", deleteArgs);
+  assert.ok((await f.heartbeat(old)).job);
+  const second = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", second.finish)).status, 409);
+  assert.equal(f.count("icloud_execution_devices"), 1);
+  assert.equal(f.count("icloud_execution_jobs"), 1);
+  assert.equal(f.prepareCalls(), 0);
+});
+
+test("hosted lost prepare acknowledgement is recoverable; explicit staging abort restores only the exact old pin", async t => {
+  const f = await hostedFixture(t);
+  const device = await f.enrollment(); f.failPrepare();
+  assert.equal((await f.post("enroll/finish", device.finish)).status, 503);
+  // Fence remains despite uncertain product acknowledgement.
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "preparing");
+  assert.equal(f.sql.prepare("SELECT count(*) AS count FROM icloud_sessions WHERE subject=?").get(subject)!.count, 0);
+  const recovered = await f.native(device, "status", {});
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.data.nativeAllowed, true);
+  const cancelled = await f.native(device, "abort", { epoch: f.state().epoch });
+  assert.equal(cancelled.status, 200);
+  assert.equal(cancelled.data.state, "cancelled");
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "aborted");
+  assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions (product,subject,apple_owner) VALUES (?,?,?)").run(product.id, subject, "different-apple"), /hosted authority fenced/);
+  f.sql.prepare("INSERT INTO icloud_sessions (product,subject,apple_owner) VALUES (?,?,?)").run(product.id, subject, owner);
+  const status = await f.native(device, "status", {});
+  assert.equal(status.data.state, "cancelled");
+  assert.equal((await f.post("challenge", { deviceId: device.deviceId, purpose: "commit" })).status, 403);
+  const next = await f.enrollment();
+  const restarted = await f.post("enroll/finish", next.finish);
+  assert.equal(restarted.status, 200);
+  assert.equal((restarted.data.authority as HostedAuthority).epoch, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+});
+
+test("hosted native replacement recovery survives lost acknowledgement and MCP revocation preserves the hosted authority", async t => {
+  const f = await hostedFixture(t);
+  const initial = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", initial.finish)).status, 200);
+  assert.equal((await f.native(initial, "activate", { epoch: f.state().epoch, count: 3, digest: "a".repeat(64) })).status, 200);
+  const replacement = await f.enrollment("owner-web-token", true);
+  f.failRecovery();
+  assert.equal((await f.post("enroll/finish", replacement.finish)).status, 503);
+  assert.equal((await f.post("challenge", { deviceId: initial.deviceId, purpose: "commit" })).status, 403);
+  const recovered = await f.native(replacement, "status", {});
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.data.nativeRevision, 2);
+  assert.equal((await f.post("challenge", { deviceId: initial.deviceId, purpose: "status" })).status, 403);
+  assert.equal((await f.rpc(f.full, "revoke_hosted_journal_access", { confirm: true })).result!.structuredContent!.item!.mcpAllowed, false);
+  assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "consent_changed");
+  assert.equal((await f.native(replacement, "changes", { epoch: f.state().epoch, cursor: 0, limit: 20 })).status, 200);
+  const revoked = await f.native(replacement, "revoke", { epoch: f.state().epoch });
+  assert.equal(revoked.status, 200);
+  assert.equal(revoked.data.nativeAllowed, false);
+  assert.equal((await f.native(replacement, "status", {})).data.nativeAllowed, false);
+  assert.equal((await f.native(replacement, "changes", { epoch: f.state().epoch, cursor: 0, limit: 20 })).status, 403);
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "hosted");
+  assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions (product,subject,apple_owner) VALUES (?,?,?)").run(product.id, subject, owner), /hosted authority fenced/);
+});
+
+
+test("hosted staging replacement recovers the same epoch and can explicitly abort without old-key access", async t => {
+  const f = await hostedFixture(t);
+  const initial = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", initial.finish)).status, 200);
+  const epoch = f.state().epoch;
+  const replacement = await f.enrollment("owner-web-token", true);
+  const replaced = await f.post("enroll/finish", replacement.finish);
+  assert.equal(replaced.status, 200);
+  const state = replaced.data.authority as HostedAuthority;
+  assert.equal(state.state, "staging");
+  assert.equal(state.epoch, epoch);
+  assert.equal(state.nativeRevision, 2);
+  assert.equal((await f.post("challenge", { deviceId: initial.deviceId, purpose: "status" })).status, 403);
+  assert.equal((await f.native(replacement, "abort", { epoch })).data.state, "cancelled");
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "aborted");
+});
+
+
+test("hosted gateway marker exposes only exact scoped control tools and otherwise preserves the Calorie route", () => {
+  const base = HOSTED_ROUTES["/calorie/mcp"]!;
+  const unchanged = routeForActivation(base, ["calorie"]);
+  assert.ok(unchanged.kind === "native" && base.kind === "native");
+  assert.equal(unchanged.upstreamUrl, base.upstreamUrl);
+  assert.equal(unchanged.toolScopes?.begin_hosted_journal_migration, undefined);
+  const activated = routeForActivation(base, ["calorie", "calorie-hosted-journal"]);
+  assert.deepEqual(activated.toolScopes?.begin_hosted_journal_migration, ["calorie.read", "calorie.write"]);
+  assert.deepEqual(activated.toolScopes?.begin_hosted_device_recovery, ["calorie.read", "calorie.write"]);
+  assert.deepEqual(activated.toolScopes?.get_hosted_journal_status, ["calorie.read"]);
+  assert.deepEqual(activated.toolScopes?.revoke_hosted_journal_access, ["calorie.read", "calorie.write"]);
+  const readOnly = routeForActivation(base, ["calorie-hosted-journal"]);
+  assert.equal(readOnly.toolScopes?.begin_hosted_journal_migration, undefined);
+  assert.equal(readOnly.toolScopes?.begin_hosted_device_recovery, undefined);
+  assert.equal(readOnly.toolScopes?.revoke_hosted_journal_access, undefined);
 });

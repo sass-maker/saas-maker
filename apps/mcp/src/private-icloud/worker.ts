@@ -2,12 +2,13 @@ import { z } from "zod";
 import { CloudKitError, type CloudKitClient, type CloudKitProduct } from "./cloudkit.js";
 import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant, type OAuthBindings } from "./oauth.js";
 import { ICloudSessions } from "./session.js";
+import { CalorieHostedJournal, hostedJournalTools, type HostedJournalBindings } from "./calorie-hosted.js";
 import { NativeICloudExecution, executionChallengeInput, executionSignedInput, executionDeviceInput, executionJobInput,
   type ExecutionBindings, type ExecutionToolSpec } from "./execution.js";
 import { NativeICloudDevices, type NativeICloudBindings, enrollStartInput, enrollFinishInput, challengeInput,
   renewInput, revokeInput, revokeDeviceInput } from "./device.js";
 
-export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings, ExecutionBindings {
+export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings, ExecutionBindings, HostedJournalBindings {
   ICLOUD_WRITES_ENABLED?: string;
   ICLOUD_QUALIFICATION_SUBJECT?: string;
   ICLOUD_QUALIFICATION_GROUPS?: string;
@@ -373,7 +374,8 @@ function rpcError(id: unknown, code: number, message: string) {
 }
 
 interface WorkerOptions {
-  formatResult?: (name: string, data: object, isError: boolean) => object;
+  hostedJournal?: boolean;
+  formatResult?: (name: string, data: object, isError: boolean, hosted?: boolean, commitState?: "read" | "applied") => object;
   formatError?: (error: unknown) => { code: string; message: string };
   initialize?: { serverInfo: { name: string; version: string }; capabilities: { tools: { listChanged?: boolean } }; instructions: string };
   execution?: { specs: Readonly<Record<string, ExecutionToolSpec>>; automatic?: boolean };
@@ -385,19 +387,38 @@ interface WorkerOptions {
 export function createPrivateICloudWorker(product: CloudKitProduct, productTools: Record<string, ProductTool>, options: WorkerOptions = {}) {
   const tools = { ...commonTools(), ...productTools };
   const formatError = options.formatError ?? publicError;
-  function result(name: string, data: object, isError = false) {
-    return toolResult(options.formatResult?.(name, data, isError) ??
+  function result(name: string, data: object, isError = false, hosted = false, commitState?: "read" | "applied") {
+    return toolResult(options.formatResult?.(name, data, isError, hosted, commitState) ??
       (isError ? { ok: false, error: data } : { ok: true, item: data }), isError);
   }
   return {
     async scheduled(_event: unknown, env: PrivateICloudBindings) {
       if (options.execution) await new NativeICloudExecution(product, env, options.execution.specs).cleanup();
+      if (options.hostedJournal) await new CalorieHostedJournal(product, env).cleanup();
     },
     async fetch(request: Request, env: PrivateICloudBindings): Promise<Response> {
       const url = new URL(request.url);
       if (url.origin !== product.origin) return new Response(null, { status: 404 });
       if (url.pathname === "/health" && request.method === "GET") return Response.json({ ok: true, product: product.id }, { headers: secureHeaders });
       try {
+        const hosted = options.hostedJournal ? new CalorieHostedJournal(product, env) : undefined;
+        if (url.pathname.startsWith("/icloud/hosted/") && hosted) {
+          if (request.method !== "POST" || !/^application\/json(?:\s*;|$)/iu.test(request.headers.get("Content-Type") ?? "")) {
+            return new Response(null, { status: 404, headers: secureHeaders });
+          }
+          try {
+            let input: unknown;
+            try { input = JSON.parse(await limitedText(request, 3 * 1024 * 1024)); }
+            catch { throw new CloudKitError("invalid_input", "Check the hosted journal request."); }
+            return Response.json(await hosted.request(url.pathname, input), { headers: secureHeaders });
+          } catch (error) {
+            const reason = error instanceof CloudKitError || error instanceof z.ZodError ? publicError(error) : { code: "unavailable", message: "The hosted journal service is temporarily unavailable." };
+            const status = reason.code === "busy" || reason.code === "conflict" || reason.code === "migration_conflict" ? 409 :
+              ["invalid_enrollment", "invalid_device", "account_mismatch", "consent_changed", "unauthorized", "insufficient_scope"].includes(reason.code) ? 403 :
+              ["unavailable", "indeterminate", "upstream_error"].includes(reason.code) ? 503 : 400;
+            return Response.json({ error: reason }, { status, headers: secureHeaders });
+          }
+        }
         const sessions = new ICloudSessions(product, env);
         const devices = new NativeICloudDevices(product, env);
         if (url.pathname.startsWith("/icloud/device/")) return deviceRequest(request, devices);
@@ -422,7 +443,37 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const qualificationGroups = new Set(qualificationApproved ? (env.ICLOUD_QUALIFICATION_GROUPS ?? "").split(",").map(group => group.trim()).filter(Boolean) : []);
         const writeEnabled = env.ICLOUD_WRITES_ENABLED === "1" ||
           (env.ICLOUD_WRITES_ENABLED === "qualification" && qualificationApproved);
-        const executionEnabled = Boolean(options.execution && execution.canEnroll(grant.subject));
+        const fence = await hosted?.forSubject(grant.subject);
+        const executionEnabled = Boolean(!fence && options.execution && execution.canEnroll(grant.subject));
+        const hostedControlTools: Record<string, ProductTool> = {};
+        if (hosted?.canStart(grant.subject) && !fence) hostedControlTools.begin_hosted_journal_migration = {
+          description: "Issue a one-time setup code after the user explicitly chooses to move their Calorie journal to hosted journal authority. The signed native app must verify its Apple Account and complete migration before hosted writes are available.",
+          schema: z.toJSONSchema(confirmed), write: true, destructive: false,
+          async call({ subject }, args) { confirmed.parse(args); return hosted.begin(subject); },
+        };
+        if (fence) {
+          if (hosted?.canStart(grant.subject)) hostedControlTools.begin_hosted_device_recovery = {
+            description: "Issue a one-time code after explicit consent to replace this hosted journal's native device grant. The new native app must verify the same Apple Account. The current migration or hosted journal remains authoritative.",
+            schema: z.toJSONSchema(confirmed), write: true, destructive: false,
+            async call({ subject }, args) { confirmed.parse(args); return hosted.begin(subject, true); },
+          };
+          hostedControlTools.get_device_execution_status = {
+            description: "Check whether the old private iCloud device execution path is available. Hosted journal authority does not use queued device execution.",
+            schema: z.toJSONSchema(empty), write: false, destructive: false,
+            async call(_context, args) { empty.parse(args); return { available: false, jobsEnabled: false, device: null }; },
+          };
+          hostedControlTools.get_hosted_journal_status = {
+            description: "Check the selected hosted journal authority and actual migration and consent state.",
+            schema: z.toJSONSchema(empty), write: false, destructive: false,
+            async call() { throw new CloudKitError("unavailable", "Hosted journal status is unavailable."); },
+          };
+          hostedControlTools.revoke_hosted_journal_access = {
+            description: "Revoke ChatGPT access to the hosted journal after explicit confirmation. Journal storage and native sync remain separate.",
+            schema: z.toJSONSchema(confirmed), write: true, destructive: true,
+            async call() { throw new CloudKitError("unavailable", "Hosted journal access is unavailable."); },
+          };
+        }
+        Object.assign(availableTools, hostedControlTools);
         const jobsEnabled = executionEnabled && execution.canQueue(grant.subject);
         if (executionEnabled && options.execution) {
           const relay = executionTools(execution, options.execution.specs, options.execution.automatic === true);
@@ -436,29 +487,39 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
             };
           }
         }
+        const hostedTool = (name: string) => hostedJournalTools.has(name) ||
+          ["get_icloud_connection", "get_hosted_journal_status", "revoke_hosted_journal_access", "get_device_execution_status", "begin_hosted_device_recovery"].includes(name);
         const eligible = (name: string, tool: ProductTool) =>
-          (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled) &&
+          (!fence || hostedTool(name)) && (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled) &&
           (name !== "begin_icloud_device_enrollment" || devices.canEnroll(grant.subject));
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
           ...options.initialize,
-          ...(executionEnabled ? { instructions: `${options.initialize?.instructions ?? "Private iCloud journal."} Native device execution is separate from browser authorization. Check get_device_execution_status for an enrolled online device. When browser authorization has expired, use a supported device execution tool if jobs are enabled. A queued request is not a completed action. Poll get_device_execution_job for the actual read or applied receipt. Confirm writes with the user.` } : {}),
+          ...(fence ? { instructions: "Calorie uses its explicitly selected hosted journal authority. Use the ordinary journal tools and get_hosted_journal_status. Writes require explicit confirmation and durable applied receipts. During migration or revoked consent, journal work is unavailable. Do not reconnect Apple or queue native iCloud work for a hosted journal." } : executionEnabled ? { instructions: `${options.initialize?.instructions ?? "Private iCloud journal."} Native device execution is separate from browser authorization. Check get_device_execution_status for an enrolled online device. When browser authorization has expired, use a supported device execution tool if jobs are enabled. A queued request is not a completed action. Poll get_device_execution_job for the actual read or applied receipt. Confirm writes with the user.` } : {}),
         });
         if (method === "ping") return rpc(id, {});
         if (method === "tools/list") return rpc(id, { tools: Object.entries(availableTools)
           .filter(([name, tool]) => eligible(name, tool))
-          .map(([name, tool]) => ({ name, description: tool.description + (jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? " When the browser credential is absent and a device is ready, this may queue work. Poll get_device_execution_job; only its read or applied receipt confirms success." : ""), inputSchema: tool.schema,
+          .map(([name, tool]) => ({ name, description: (fence ? tool.description.replaceAll("private iCloud", "hosted journal").replaceAll("Private iCloud", "Hosted journal") : tool.description) + (jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? " When the browser credential is absent and a device is ready, this may queue work. Poll get_device_execution_job; only its read or applied receipt confirms success." : ""), inputSchema: tool.schema,
             annotations: options.annotations?.(name, tool) ?? { readOnlyHint: !tool.write, destructiveHint: tool.destructive } })) });
         if (method !== "tools/call") return rpcError(id, -32601, "Method unavailable.");
         const name = params?.name ?? "";
         const tool = Object.hasOwn(availableTools, name) ? availableTools[name] : undefined;
+        if (fence && !hostedTool(name)) return rpc(id, result(name, { code: "unsupported", message: "This tool is unavailable for the selected hosted journal." }, true, true));
         if (!tool) return rpcError(id, -32602, "Tool unavailable.");
         if (!eligible(name, tool) || (tool.write && !grant.write)) {
-          return rpc(id, result(name, { code: "insufficient_scope", message: "Write access requires activation and delegated consent." }, true));
+          return rpc(id, result(name, { code: "insufficient_scope", message: "Write access requires activation and delegated consent." }, true, Boolean(fence)));
         }
         try {
           const args = params?.arguments ?? {};
+          if (fence && hosted) {
+            if (name === "get_device_execution_status" || name === "begin_hosted_device_recovery") {
+              return rpc(id, result(name, await tool.call({ sessions, subject: grant.subject, qualificationGroups, writesEnabled: writeEnabled }, args), false, true));
+            }
+            const outcome = await hosted.mcp(fence, request.headers.get("Authorization")!, name, args, tool.write);
+            return rpc(id, result(name, outcome.data, false, true, outcome.state));
+          }
           const spec = jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? options.execution.specs[name] : undefined;
           if (spec && (!spec.supports || spec.supports(args))) {
             const parsed = spec.parse(args);
@@ -469,7 +530,10 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
           if (name === "get_icloud_connection" && executionEnabled) return rpc(id, result(name, { ...data, deviceExecution: await execution.status(grant.subject) }));
           return rpc(id, result(name, data));
         } catch (error) {
-          return rpc(id, result(name, formatError(error), true));
+          const reason = fence && !(error instanceof CloudKitError || error instanceof z.ZodError)
+            ? { code: "unavailable", message: "The hosted journal service is temporarily unavailable." }
+            : formatError(error);
+          return rpc(id, result(name, reason, true, Boolean(fence)));
         }
       } catch (error) {
         return Response.json({ ok: false, error: publicError(error) }, { status: 400, headers: secureHeaders });
