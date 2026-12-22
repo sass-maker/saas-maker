@@ -106,7 +106,7 @@ export async function importDeviceKey(value: string) {
   }
 }
 
-export async function verifySignature(product: CloudKitProduct, key: string, purpose: "enroll" | "renew" | "revoke" | "poll" | "complete" | "status" | "stage" | "activate" | "commit" | "changes" | "abort" | "erase",
+export async function verifySignature(product: CloudKitProduct, key: string, purpose: "enroll" | "renew" | "revoke" | "poll" | "complete" | "status" | "stage" | "activate" | "commit" | "changes" | "abort" | "erase" | "authorize-mcp",
   deviceId: string, nonce: string, token: string, signed: string,
   domain: "fleet-icloud-device-v1" | "fleet-icloud-execution-v1" | "fleet-icloud-hosted-v1" = "fleet-icloud-device-v1") {
   const payload = encoder.encode(`${domain}\n${product.id}\n${purpose}\n${deviceId}\n${nonce}\n${await digest(token)}`);

@@ -373,7 +373,7 @@ The product service alone validates, stages, activates, versions and commits
 hosted journal records in its new authority. Native migration uses bounded
 signed calls via `/icloud/hosted/`: `enroll/start`, `enroll/finish`,
 `challenge`, `status`, `stage`, `activate`, `commit`, `changes`, `abort`,
-`revoke`, `erase`. The enrollment signature payload is the fresh Apple web token;
+`revoke`, `erase`, `authorize-mcp`. The enrollment signature payload is the fresh Apple web token;
 other action signatures hash the exact UTF-8 JSON payload string. The signature
 message has newline-separated domain (`fleet-icloud-hosted-v1`), product,
 action, device ID, challenge and lowercase SHA-256 payload hash. The Apple
@@ -417,3 +417,9 @@ both native and MCP consent revoked. Exact frozen replay uses the original
 grant revision; the durable companion fence remains hosted permanently, so
 erasure cannot restore the archived iCloud source. Native export/local-only
 recovery and the privacy UI must be qualified before enabling erasure.
+
+An expressly revoked MCP grant can be re-enabled from the active signed native
+replica with explicit confirmation and exact current consent revision. The
+product's new consent revision invalidates earlier grants at commit. A lost
+authorization acknowledgement can replay only its original revision. It never
+reopens a frozen or staging authority or substitutes for delegated OAuth scopes.

@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 const hexTicket = z.string().regex(/^[a-f0-9]{64}$/u);
 const publicKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/u);
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u);
-const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase"]);
+const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp"]);
 const enrollmentStart = z.strictObject({ ticket: hexTicket, publicKey });
 const enrollmentFinish = z.strictObject({ ticket: hexTicket, deviceId: hexTicket, challenge: hexTicket, webToken: z.string().min(1).max(8192), signature });
 const challengeInput = z.strictObject({ deviceId: hexTicket, purpose });
@@ -37,6 +37,7 @@ const commitArgs = z.strictObject({
 });
 const changesArgs = z.strictObject({ epoch, cursor: nonnegativeInteger, limit: integer.min(1).max(20) });
 const epochArgs = z.strictObject({ epoch });
+const authorizeMcpArgs = z.strictObject({ epoch, consentRevision: positiveRevision, confirm: z.literal(true) });
 const eraseArgs = z.strictObject({ epoch, sequence: nonnegativeInteger, count: integer.min(0).max(20_000), digest: hexTicket, confirm: z.literal(true) });
 const authoritySchema = z.strictObject({
   epoch, consentRevision: positiveRevision, nativeRevision: positiveRevision,
@@ -61,6 +62,7 @@ export interface CalorieHostedJournalService {
   abort(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof epochArgs>>): Promise<unknown>;
   revokeNative(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof epochArgs>>): Promise<unknown>;
   erase(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof eraseArgs>>): Promise<unknown>;
+  authorizeMcp(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof authorizeMcpArgs>>): Promise<unknown>;
   reauthorizeNative(principal: HostedPrincipal, input: { epoch: string; expectedNativeRevision: number; recoveryId: string }): Promise<unknown>;
   tool(principal: HostedPrincipal, input: McpGrant & { tool: string; args: unknown }): Promise<unknown>;
   revokeMcp(principal: HostedPrincipal, input: McpGrant): Promise<unknown>;
@@ -383,6 +385,22 @@ export class CalorieHostedJournal {
     }
     const state = await this.status(fence);
     if (fence.state === "aborted" || fence.epoch === null) throw failure("consent_changed");
+    if (action === "authorize-mcp") {
+      const parsed = authorizeMcpArgs.parse(args);
+      if (!this.canOperate(fence.subject) || fence.state !== "hosted" || state.state !== "active" ||
+        parsed.epoch !== state.epoch || !state.nativeAllowed || fence.native_revision !== state.nativeRevision ||
+        (state.mcpAllowed ? state.consentRevision !== parsed.consentRevision + 1 : state.consentRevision !== parsed.consentRevision)) {
+        throw failure("consent_changed");
+      }
+      // A new explicit native consent increments the distinct MCP revision.
+      // Forward the original revision for an exact lost-ACK replay.
+      const result = checked(authoritySchema, await this.service().authorizeMcp(await this.principal(fence), {
+        ...parsed, nativeRevision: fence.native_revision!,
+      }));
+      if (result.epoch !== state.epoch || result.state !== "active" || !result.nativeAllowed || !result.mcpAllowed ||
+        result.nativeRevision !== fence.native_revision || result.consentRevision !== parsed.consentRevision + 1) throw failure("unavailable");
+      return result;
+    }
     if (action === "erase") {
       const parsed = eraseArgs.parse(args);
       if (fence.state !== "hosted" || parsed.epoch !== state.epoch || fence.native_revision === null ||

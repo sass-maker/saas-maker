@@ -719,7 +719,7 @@ async function hostedFixture(t: TestContext) {
   f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT = "current";
   let state: HostedAuthority = { epoch: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", consentRevision: 1, nativeRevision: 1,
     state: "staging", sequence: 0, mcpAllowed: false, nativeAllowed: true };
-  let prepareCalls = 0, failPrepare = false, failRecovery = false, failTool = false, failErase = false;
+  let prepareCalls = 0, failPrepare = false, failRecovery = false, failTool = false, failErase = false, failAuthorize = false;
   let erasedManifest: string | null = null;
   let currentMigration: string | null = null;
   let lastRecovery: { id: string; revision: number } | null = null;
@@ -763,6 +763,18 @@ async function hostedFixture(t: TestContext) {
     async revokeNative(p, input) {
       check(p); assert.equal(input.nativeRevision, state.nativeRevision);
       state = { ...state, nativeRevision: state.nativeRevision + 1, nativeAllowed: false }; return success({ ...state });
+    },
+    async authorizeMcp(p, input) {
+      check(p); assert.equal(input.epoch, state.epoch); assert.equal(input.confirm, true);
+      assert.equal(state.state, "active"); assert.equal(input.nativeRevision, state.nativeRevision);
+      if (state.mcpAllowed) {
+        if (state.consentRevision !== input.consentRevision + 1) return { ok: false, error: { code: "consent_changed" } };
+      } else {
+        if (state.consentRevision !== input.consentRevision) return { ok: false, error: { code: "consent_changed" } };
+        state = { ...state, consentRevision: state.consentRevision + 1, mcpAllowed: true };
+        if (failAuthorize) { failAuthorize = false; throw new Error("synthetic lost MCP authorization acknowledgement"); }
+      }
+      return success({ ...state });
     },
     async erase(p, input) {
       check(p); assert.equal(input.epoch, state.epoch); assert.equal(input.confirm, true);
@@ -833,7 +845,7 @@ async function hostedFixture(t: TestContext) {
   }
   return { ...f, env, hosted, service, full, read, other, rpc, post, enrollment, native, signed, calls, actualRpc: f.rpc,
     state: () => state, prepareCalls: () => prepareCalls,
-    failPrepare() { failPrepare = true; }, failRecovery() { failRecovery = true; }, failTool() { failTool = true; }, failErase() { failErase = true; } };
+    failPrepare() { failPrepare = true; }, failRecovery() { failRecovery = true; }, failTool() { failTool = true; }, failErase() { failErase = true; }, failAuthorize() { failAuthorize = true; } };
 }
 
 test("hosted authority verifies the native Apple owner, atomically fences direct and relay routes, and never falls back", async t => {
@@ -1144,4 +1156,33 @@ test("hosted signed challenge is bound to one action and concurrent replay consu
   assert.equal((await f.post("commit", signed)).status, 403);
   const results = await Promise.all([f.post("changes", signed), f.post("changes", signed)]);
   assert.deepEqual(results.map(result => result.status).sort((a, b) => a - b), [200, 403]);
+});
+
+
+test("explicit signed native MCP reauthorization increments the independent consent revision and safely replays a lost acknowledgement", async t => {
+  const f = await hostedFixture(t);
+  const device = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", device.finish)).status, 200);
+  const epoch = f.state().epoch, digest = "a".repeat(64);
+  assert.equal((await f.native(device, "authorize-mcp", { epoch, consentRevision: 1, confirm: true })).status, 403);
+  assert.equal((await f.native(device, "activate", { epoch, count: 3, digest })).status, 200);
+  assert.equal((await f.rpc(f.full, "revoke_hosted_journal_access", { confirm: true })).result!.structuredContent!.item!.mcpAllowed, false);
+  assert.equal(f.state().consentRevision, 2);
+  const grant = { epoch, consentRevision: 2, confirm: true };
+  assert.equal((await f.native(device, "authorize-mcp", { ...grant, confirm: false })).status, 400);
+  assert.equal((await f.native(device, "authorize-mcp", { ...grant, consentRevision: 1 })).status, 403);
+  f.env.CALORIE_HOSTED_JOURNAL_ENABLED = "0";
+  assert.equal((await f.native(device, "authorize-mcp", grant)).status, 403);
+  f.env.CALORIE_HOSTED_JOURNAL_ENABLED = "qualification";
+  f.failAuthorize();
+  assert.equal((await f.native(device, "authorize-mcp", grant)).status, 503);
+  const recovered = await f.native(device, "status", {});
+  assert.equal(recovered.data.mcpAllowed, true);
+  assert.equal(recovered.data.consentRevision, 3);
+  assert.equal((await f.native(device, "authorize-mcp", grant)).data.consentRevision, 3);
+  assert.equal((await f.rpc(f.read, "get_journal_record", getArgs)).result!.structuredContent!.item!.version, "v2");
+  assert.equal(f.calls.at(-1)!.consentRevision, 3);
+  assert.equal((await f.rpc(f.read, "delete_journal_record", deleteArgs)).result!.structuredContent!.error!.code, "insufficient_scope");
+  assert.equal((await f.native(device, "revoke", { epoch })).status, 200);
+  assert.equal((await f.native(device, "authorize-mcp", grant)).status, 403);
 });
