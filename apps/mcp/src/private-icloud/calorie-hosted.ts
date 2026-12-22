@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 const hexTicket = z.string().regex(/^[a-f0-9]{64}$/u);
 const publicKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/u);
 const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u);
-const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke"]);
+const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase"]);
 const enrollmentStart = z.strictObject({ ticket: hexTicket, publicKey });
 const enrollmentFinish = z.strictObject({ ticket: hexTicket, deviceId: hexTicket, challenge: hexTicket, webToken: z.string().min(1).max(8192), signature });
 const challengeInput = z.strictObject({ deviceId: hexTicket, purpose });
@@ -37,6 +37,7 @@ const commitArgs = z.strictObject({
 });
 const changesArgs = z.strictObject({ epoch, cursor: nonnegativeInteger, limit: integer.min(1).max(20) });
 const epochArgs = z.strictObject({ epoch });
+const eraseArgs = z.strictObject({ epoch, sequence: nonnegativeInteger, count: integer.min(0).max(20_000), digest: hexTicket, confirm: z.literal(true) });
 const authoritySchema = z.strictObject({
   epoch, consentRevision: positiveRevision, nativeRevision: positiveRevision,
   state: z.enum(["staging", "active", "frozen", "cancelled"]),
@@ -59,6 +60,7 @@ export interface CalorieHostedJournalService {
   changes(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof changesArgs>>): Promise<unknown>;
   abort(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof epochArgs>>): Promise<unknown>;
   revokeNative(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof epochArgs>>): Promise<unknown>;
+  erase(principal: HostedPrincipal, input: NativeGrant<z.infer<typeof eraseArgs>>): Promise<unknown>;
   reauthorizeNative(principal: HostedPrincipal, input: { epoch: string; expectedNativeRevision: number; recoveryId: string }): Promise<unknown>;
   tool(principal: HostedPrincipal, input: McpGrant & { tool: string; args: unknown }): Promise<unknown>;
   revokeMcp(principal: HostedPrincipal, input: McpGrant): Promise<unknown>;
@@ -351,20 +353,21 @@ export class CalorieHostedJournal {
       ? await service.prepare(principal, { migrationId: fence.device_id })
       : await service.authority(principal));
     if (fence.epoch !== null && state.epoch !== fence.epoch) throw failure("consent_changed");
-    if (fence.epoch === null || state.state === "active" || state.state === "cancelled") await this.recordState(fence, state);
+    if (fence.epoch === null || state.state === "active" || state.state === "cancelled" || state.state === "frozen") await this.recordState(fence, state);
     return state;
   }
   private async recordState(fence: Fence, state: HostedAuthority) {
     const selected = state.state === "cancelled" ? "aborted" : state.state === "active" ? "hosted" : fence.state;
     // A confirmed active hosted authority cannot return to iCloud via abort.
     if (fence.state === "hosted" && selected === "aborted") throw failure("consent_changed");
+    const discardPending = selected === "aborted" || state.state === "frozen";
     const changed = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_authorities SET state=?,epoch=COALESCE(epoch,?),native_revision=COALESCE(native_revision,?),
-      pending_device_id=CASE WHEN ?='aborted' THEN NULL ELSE pending_device_id END,
-      pending_public_key=CASE WHEN ?='aborted' THEN NULL ELSE pending_public_key END,
-      pending_native_revision=CASE WHEN ?='aborted' THEN NULL ELSE pending_native_revision END
+      pending_device_id=CASE WHEN ?=1 THEN NULL ELSE pending_device_id END,
+      pending_public_key=CASE WHEN ?=1 THEN NULL ELSE pending_public_key END,
+      pending_native_revision=CASE WHEN ?=1 THEN NULL ELSE pending_native_revision END
       WHERE product=? AND subject=? AND apple_owner=? AND device_id=? AND (epoch IS NULL OR epoch=?)
         AND NOT (state='hosted' AND ?!='hosted') AND NOT (state='aborted' AND ?!='aborted')`)
-      .bind(selected, state.epoch, state.nativeRevision, selected, selected, selected, this.product.id, fence.subject, fence.apple_owner, fence.device_id, state.epoch, selected, selected).run();
+      .bind(selected, state.epoch, state.nativeRevision, discardPending ? 1 : 0, discardPending ? 1 : 0, discardPending ? 1 : 0, this.product.id, fence.subject, fence.apple_owner, fence.device_id, state.epoch, selected, selected).run();
     if (changed.meta.changes !== 1) throw failure("consent_changed");
   }
 
@@ -380,6 +383,19 @@ export class CalorieHostedJournal {
     }
     const state = await this.status(fence);
     if (fence.state === "aborted" || fence.epoch === null) throw failure("consent_changed");
+    if (action === "erase") {
+      const parsed = eraseArgs.parse(args);
+      if (fence.state !== "hosted" || parsed.epoch !== state.epoch || fence.native_revision === null ||
+        !(state.state === "active" && state.nativeAllowed && fence.native_revision === state.nativeRevision ||
+          state.state === "frozen" && !state.nativeAllowed && !state.mcpAllowed)) throw failure("consent_changed");
+      // The product independently checks the exact export sequence/count/hash
+      // and the original revision, including idempotent frozen replay. A lost
+      // erasure response never enables an old iCloud session or a new grant.
+      const result = checked(authoritySchema, await this.service().erase(await this.principal(fence), { ...parsed, nativeRevision: fence.native_revision }));
+      if (result.epoch !== state.epoch || result.state !== "frozen" || result.nativeAllowed || result.mcpAllowed) throw failure("unavailable");
+      await this.recordState(fence, result);
+      return result;
+    }
     if (action === "abort" || action === "revoke") {
       const parsed = epochArgs.parse(args);
       if (parsed.epoch !== state.epoch) throw failure("consent_changed");

@@ -415,7 +415,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
             const reason = error instanceof CloudKitError || error instanceof z.ZodError ? publicError(error) : { code: "unavailable", message: "The hosted journal service is temporarily unavailable." };
             const status = reason.code === "busy" || reason.code === "conflict" || reason.code === "migration_conflict" ? 409 :
               ["invalid_enrollment", "invalid_device", "account_mismatch", "consent_changed", "unauthorized", "insufficient_scope"].includes(reason.code) ? 403 :
-              ["unavailable", "indeterminate", "upstream_error"].includes(reason.code) ? 503 : 400;
+              ["unavailable", "indeterminate", "execution_unconfirmed", "upstream_error"].includes(reason.code) ? 503 : 400;
             return Response.json({ error: reason }, { status, headers: secureHeaders });
           }
         }

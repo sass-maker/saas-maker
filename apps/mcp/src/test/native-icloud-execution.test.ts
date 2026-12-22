@@ -717,7 +717,8 @@ async function hostedFixture(t: TestContext) {
   f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT = "current";
   let state: HostedAuthority = { epoch: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", consentRevision: 1, nativeRevision: 1,
     state: "staging", sequence: 0, mcpAllowed: false, nativeAllowed: true };
-  let prepareCalls = 0, failPrepare = false, failRecovery = false, failTool = false;
+  let prepareCalls = 0, failPrepare = false, failRecovery = false, failTool = false, failErase = false;
+  let erasedManifest: string | null = null;
   let currentMigration: string | null = null;
   let lastRecovery: { id: string; revision: number } | null = null;
   const calls: { tool: string; authorization: string; epoch: string; consentRevision: number; args: unknown }[] = [];
@@ -760,6 +761,20 @@ async function hostedFixture(t: TestContext) {
     async revokeNative(p, input) {
       check(p); assert.equal(input.nativeRevision, state.nativeRevision);
       state = { ...state, nativeRevision: state.nativeRevision + 1, nativeAllowed: false }; return success({ ...state });
+    },
+    async erase(p, input) {
+      check(p); assert.equal(input.epoch, state.epoch); assert.equal(input.confirm, true);
+      const manifest = JSON.stringify(input);
+      if (state.state === "frozen") {
+        if (erasedManifest !== manifest) return { ok: false, error: { code: "conflict" } };
+      } else {
+        assert.equal(state.state, "active"); assert.equal(input.nativeRevision, state.nativeRevision);
+        if (input.sequence !== state.sequence || input.count !== 3 || input.digest !== "a".repeat(64)) return { ok: false, error: { code: "conflict" } };
+        erasedManifest = manifest;
+        state = { ...state, state: "frozen", nativeAllowed: false, mcpAllowed: false, nativeRevision: state.nativeRevision + 1, consentRevision: state.consentRevision + 1 };
+        if (failErase) { failErase = false; throw new Error("synthetic lost erasure acknowledgement"); }
+      }
+      return success({ ...state });
     },
     async reauthorizeNative(p, input) {
       check(p); assert.equal(input.epoch, state.epoch); assert.ok(["staging","active"].includes(state.state));
@@ -816,7 +831,7 @@ async function hostedFixture(t: TestContext) {
   }
   return { ...f, env, hosted, service, full, read, other, rpc, post, enrollment, native, signed, calls, actualRpc: f.rpc,
     state: () => state, prepareCalls: () => prepareCalls,
-    failPrepare() { failPrepare = true; }, failRecovery() { failRecovery = true; }, failTool() { failTool = true; } };
+    failPrepare() { failPrepare = true; }, failRecovery() { failRecovery = true; }, failTool() { failTool = true; }, failErase() { failErase = true; } };
 }
 
 test("hosted authority verifies the native Apple owner, atomically fences direct and relay routes, and never falls back", async t => {
@@ -1056,4 +1071,32 @@ test("hosted migration setup with no pinned iCloud session reports pairing requi
   const f = await hostedFixture(t);
   f.sql.prepare("DELETE FROM icloud_sessions WHERE product=? AND subject=?").run(product.id, subject);
   assert.equal((await f.rpc(f.full, "begin_hosted_journal_migration", { confirm: true })).result!.structuredContent!.error!.code, "reconnect_required");
+});
+
+
+test("signed hosted erasure requires exact active native grant and export manifest, while frozen replay never restores iCloud", async t => {
+  const f = await hostedFixture(t);
+  const device = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", device.finish)).status, 200);
+  const epoch = f.state().epoch, digest = "a".repeat(64);
+  const intent = { epoch, sequence: 3, count: 3, digest, confirm: true };
+  assert.equal((await f.native(device, "erase", intent)).status, 403);
+  assert.equal((await f.native(device, "activate", { epoch, count: 3, digest })).status, 200);
+  assert.equal((await f.native(device, "erase", { ...intent, confirm: false })).status, 400);
+  assert.equal((await f.native(device, "erase", { ...intent, sequence: 2 })).status, 409);
+  assert.equal(f.state().state, "active");
+  f.failErase();
+  // A transport loss after the product commit cannot restore the old source.
+  assert.equal((await f.native(device, "erase", intent)).status, 503);
+  const frozen = await f.native(device, "status", {});
+  assert.equal(frozen.data.state, "frozen");
+  assert.equal(frozen.data.nativeAllowed, false);
+  assert.equal(frozen.data.mcpAllowed, false);
+  assert.equal((await f.native(device, "erase", intent)).data.state, "frozen");
+  assert.equal((await f.native(device, "erase", { ...intent, digest: "b".repeat(64) })).status, 409);
+  assert.equal((await f.native(device, "commit", { epoch, requestId: uuid, mutations: [{ kind: "food", id: uuid, expectedVersion: null, payload: null }] })).status, 403);
+  assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "consent_changed");
+  assert.equal((await f.rpc(f.full, "connect_icloud")).result!.structuredContent!.error!.code, "unsupported");
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "hosted");
+  assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, subject, owner), /hosted authority fenced/);
 });
