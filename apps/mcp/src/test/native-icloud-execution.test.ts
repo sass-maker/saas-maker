@@ -85,6 +85,7 @@ async function setup(t: TestContext) {
   let rejectDirect = false, failPublic = false;
   let publicShape: "top" | "lookup" | "both" | "conflict" | "missing" | "http-text" | "redirect" | "identity-error" | "mixed" | "malformed-lookup" = "top";
   let disableExecutionDuringProof = false;
+  let identityProofHook: (() => void) | undefined;
   t.mock.method(globalThis, "fetch", async (input: URL | Request | string) => {
     const url = new URL(input instanceof Request ? input.url : input);
     if (url.href === `${env.AUTH0_ISSUER}.well-known/jwks.json`) return Response.json({ keys: [jwk] });
@@ -97,6 +98,7 @@ async function setup(t: TestContext) {
       if (publicShape === "http-text") return new Response("fixture failure", { status: 503 });
       if (publicShape === "redirect") return new Response(null, { status: 302, headers: { Location: "https://apple.example/fixture" } });
       if (disableExecutionDuringProof) env.ICLOUD_DEVICE_EXECUTION_ENABLED = "0";
+      identityProofHook?.(); identityProofHook = undefined;
       const token = url.searchParams.get("ckWebAuthToken");
       const name = token === "other-web-token" ? otherOwner : owner;
       const identity = publicShape === "top" ? { userRecordName: name } : publicShape === "lookup" ? { lookupInfo: { userRecordName: name } } :
@@ -165,7 +167,7 @@ async function setup(t: TestContext) {
     return Object.fromEntries(Object.entries(row).filter(([name]) => !name.startsWith("execution_")));
   }
   return { env, sql, execution, remoteRequests, grant, rpc, post, enroll, enrollment, signed, heartbeat, browserConnected, count, queue, sessionCredential,
-    rejectDirect() { rejectDirect = true; }, failPublic() { failPublic = true; }, publicShape(shape: typeof publicShape) { publicShape = shape; }, disableDuringProof() { disableExecutionDuringProof = true; } };
+    rejectDirect() { rejectDirect = true; }, failPublic() { failPublic = true; }, publicShape(shape: typeof publicShape) { publicShape = shape; }, disableDuringProof() { disableExecutionDuringProof = true; }, beforeIdentityResponse(hook: () => void) { identityProofHook = hook; } };
 }
 
 test("execution enrollment proves only exact pinned caller via public identity without replacing browser credential", async t => {
@@ -1099,4 +1101,47 @@ test("signed hosted erasure requires exact active native grant and export manife
   assert.equal((await f.rpc(f.full, "connect_icloud")).result!.structuredContent!.error!.code, "unsupported");
   assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "hosted");
   assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, subject, owner), /hosted authority fenced/);
+});
+
+
+test("hosted freeze rolls back the durable fence if session deletion fails within the D1 transaction", async t => {
+  const f = await hostedFixture(t);
+  const old = await f.enroll();
+  f.sql.exec("CREATE TRIGGER fixture_fail_session_delete BEFORE DELETE ON icloud_sessions WHEN OLD.subject='google-oauth2|fixture-owner' BEGIN SELECT RAISE(ABORT,'synthetic delete failure'); END");
+  const device = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", device.finish)).status, 503);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_authorities").get()!.count, 0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE subject=?").get(subject)!.count, 1);
+  assert.equal(f.count("icloud_execution_devices"), 1);
+  assert.equal(f.prepareCalls(), 0);
+  assert.equal((await f.heartbeat(old)).job, null);
+});
+
+test("hosted proof expiry during Apple verification cannot freeze a session or replace a native grant", async t => {
+  const f = await hostedFixture(t);
+  const expired = await f.enrollment();
+  f.beforeIdentityResponse(() => f.sql.exec("UPDATE icloud_hosted_tickets SET expires_at=0"));
+  assert.equal((await f.post("enroll/finish", expired.finish)).status, 409);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_authorities").get()!.count, 0);
+  assert.equal(f.prepareCalls(), 0);
+  const current = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", current.finish)).status, 200);
+  const candidate = await f.enrollment("owner-web-token", true);
+  f.beforeIdentityResponse(() => f.sql.exec("UPDATE icloud_hosted_tickets SET expires_at=0"));
+  assert.equal((await f.post("enroll/finish", candidate.finish)).status, 403);
+  assert.equal(f.state().nativeRevision, 1);
+  assert.equal(f.sql.prepare("SELECT pending_device_id FROM icloud_hosted_authorities").get()!.pending_device_id, null);
+  assert.equal((await f.native(current, "status", {})).data.nativeAllowed, true);
+});
+
+test("hosted signed challenge is bound to one action and concurrent replay consumes exactly one request", async t => {
+  const f = await hostedFixture(t);
+  const device = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", device.finish)).status, 200);
+  const epoch = f.state().epoch;
+  await f.native(device, "activate", { epoch, count: 3, digest: "a".repeat(64) });
+  const signed = await f.signed(device, "changes", { epoch, cursor: 0, limit: 20 });
+  assert.equal((await f.post("commit", signed)).status, 403);
+  const results = await Promise.all([f.post("changes", signed), f.post("changes", signed)]);
+  assert.deepEqual(results.map(result => result.status).sort((a, b) => a - b), [200, 403]);
 });

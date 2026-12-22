@@ -350,10 +350,10 @@ request alone is not proof of a mutation.
 ## Calorie explicitly consented hosted journal mode
 
 This integration is dormant until the Calorie product's private
-`HostedJournalRpc` Worker entrypoint, fresh isolated hosted record database,
+`CalorieHostedJournalEntrypoint` private Worker entrypoint, fresh isolated hosted record database,
 native migration/sync release, and privacy qualification are ready. The
 companion expects a named `CALORIE_HOSTED_JOURNAL` service binding to that
-entrypoint. `CALORIE_HOSTED_JOURNAL_ENABLED=qualification` limits enrollment and
+entrypoint of the planned separate `calorie-hosted-journal` Worker (its default HTTP handler rejects public requests). `CALORIE_HOSTED_JOURNAL_ENABLED=qualification` limits enrollment and
 hosted operations to the existing independently configured qualification
 subject. The gateway marker `calorie-hosted-journal` exposes setup/status and
 revocation tools under the existing `calorie.read` / `calorie.write` OAuth
