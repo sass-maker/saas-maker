@@ -1,26 +1,18 @@
 import { z } from "zod";
 import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct } from "./cloudkit.js";
 import { importDeviceKey, verifySignature } from "./device.js";
-import { digest, randomTicket, type ICloudSessionBindings } from "./session.js";
-import type { OAuthBindings } from "./oauth.js";
 import { calorieHostedActionNames, parseCalorieHostedAction, checkCalorieHostedActionResult } from "./calorie-hosted-actions.js";
+import { digest, randomTicket } from "./session.js";
 
-const domain = "fleet-icloud-hosted-v1";
-const lifetime = 10 * 60_000;
-const challengeLifetime = 90_000;
+import { HostedChallenges, hostedDomain as domain, hostedEnrollmentLifetime as lifetime, hostedTicket as hexTicket,
+  hostedEnrollmentStart as enrollmentStart, hostedEnrollmentFinish as enrollmentFinish, hostedSignedInput as signedInput,
+  hostedEpoch as epoch, hostedInteger as integer, hostedRevision as positiveRevision, hostedAuthoritySchema as authoritySchema,
+  hostedJson as json, hostedIso as iso, type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
+
 const encoder = new TextEncoder();
-const hexTicket = z.string().regex(/^[a-f0-9]{64}$/u);
-const publicKey = z.string().regex(/^[A-Za-z0-9_-]{87}$/u);
-const signature = z.string().regex(/^[A-Za-z0-9_-]{86}$/u);
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp"]);
-const enrollmentStart = z.strictObject({ ticket: hexTicket, publicKey });
-const enrollmentFinish = z.strictObject({ ticket: hexTicket, deviceId: hexTicket, challenge: hexTicket, webToken: z.string().min(1).max(8192), signature });
 const challengeInput = z.strictObject({ deviceId: hexTicket, purpose });
-const signedInput = z.strictObject({ deviceId: hexTicket, challenge: z.string().max(256), payload: z.string().max(600_000), signature });
-const epoch = z.uuid().regex(/^[a-f0-9-]+$/u);
-const integer = z.number().int().safe();
 const nonnegativeInteger = integer.min(0);
-const positiveRevision = integer.min(1);
 const recordKind = z.enum(["food", "foodEntry", "waterEntry", "weightEntry", "routine", "checkIn", "goalCycle", "profile", "cycleContext", "theme", "dailyNote"]);
 const recordIdentity = z.object({ kind: recordKind, id: z.string().min(1).max(50) });
 const payload = z.string().max(100_000).nullable();
@@ -40,14 +32,8 @@ const changesArgs = z.strictObject({ epoch, cursor: nonnegativeInteger, limit: i
 const epochArgs = z.strictObject({ epoch });
 const authorizeMcpArgs = z.strictObject({ epoch, consentRevision: positiveRevision, confirm: z.literal(true) });
 const eraseArgs = z.strictObject({ epoch, sequence: nonnegativeInteger, count: integer.min(0).max(20_000), digest: hexTicket, confirm: z.literal(true) });
-const authoritySchema = z.strictObject({
-  epoch, consentRevision: positiveRevision, nativeRevision: positiveRevision,
-  state: z.enum(["staging", "active", "frozen", "cancelled"]),
-  sequence: nonnegativeInteger, mcpAllowed: z.boolean(), nativeAllowed: z.boolean(),
-});
-export type HostedAuthority = z.infer<typeof authoritySchema>;
+export type { HostedAuthority, HostedPrincipal } from "./hosted-proof.js";
 type Purpose = z.infer<typeof purpose>;
-export type HostedPrincipal = { issuer: string; subject: string; appleOwnerFingerprint: string };
 type NativeGrant<T> = T & { nativeRevision: number };
 type McpGrant = { authorization: string; epoch: string; consentRevision: number };
 
@@ -69,19 +55,14 @@ export interface CalorieHostedJournalService {
   revokeMcp(principal: HostedPrincipal, input: McpGrant): Promise<unknown>;
 }
 
-export interface HostedJournalBindings extends ICloudSessionBindings, OAuthBindings {
+export interface HostedJournalBindings extends HostedProofBindings {
   CALORIE_HOSTED_JOURNAL?: CalorieHostedJournalService | undefined;
   CALORIE_HOSTED_JOURNAL_ENABLED?: string;
   ICLOUD_QUALIFICATION_SUBJECT?: string;
 }
 
-type Fence = {
-  subject: string; apple_owner: string; state: "preparing" | "hosted" | "aborted";
-  device_id: string; public_key: string; epoch: string | null; native_revision: number | null;
-  pending_device_id: string | null; pending_public_key: string | null; pending_native_revision: number | null;
-};
+type Fence = HostedFence;
 type Ticket = { purpose: "migration" | "recovery"; authority_epoch: string | null; subject: string; apple_owner: string; expires_at: number; device_id: string | null; public_key: string | null; challenge: string | null };
-const fenceFields = "subject,apple_owner,state,device_id,public_key,epoch,native_revision,pending_device_id,pending_public_key,pending_native_revision";
 
 export const hostedJournalTools = new Set([
   "get_daily_nutrition", "get_nutrition_history", "search_saved_foods", "list_goal_cycles",
@@ -113,15 +94,6 @@ function failure(code: string): CloudKitError {
   const recognized = Object.hasOwn(safeErrors, code) ? code : "unavailable";
   return new CloudKitError(recognized, safeErrors[recognized]!);
 }
-function json(value: string): unknown {
-  if (encoder.encode(value).byteLength > 600_000) throw failure("invalid_input");
-  try { return JSON.parse(value); } catch { throw failure("invalid_input"); }
-}
-function iso(value: number) { return new Date(value).toISOString(); }
-function hex(bytes: Uint8Array) {
-  return Array.from(bytes, value => value.toString(16).padStart(2, "0")).join("");
-}
-
 /** Product RPC errors are deliberately reduced to known codes. Never surface
  * untrusted provider exceptions or raw payloads in an MCP/native error. */
 function unwrap(value: unknown): unknown {
@@ -318,29 +290,16 @@ export class CalorieHostedJournal {
     return result;
   }
 
-  private challengeData(deviceId: string, action: Purpose, expiresAt: number, nonce: string) {
-    return encoder.encode(`${domain}:${this.product.id}:${this.product.container}:${deviceId}:${action}:${expiresAt}:${nonce}`);
-  }
-  private async challengeKey() {
-    return crypto.subtle.importKey("raw", encoder.encode(this.env.ICLOUD_SESSION_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-  }
   async challenge(input: z.infer<typeof challengeInput>) {
     const fence = await this.forDevice(input.deviceId);
     if ((fence.state === "aborted" || fence.pending_device_id) && input.purpose !== "status") throw failure("invalid_device");
-    const now = Date.now(), expiresAt = now + challengeLifetime, nonce = randomTicket();
-    const mac = await crypto.subtle.sign("HMAC", await this.challengeKey(), this.challengeData(input.deviceId, input.purpose, expiresAt, nonce));
-    return { challenge: `v1.${expiresAt}.${nonce}.${hex(new Uint8Array(mac))}`, expiresAt: iso(expiresAt), serverNow: iso(now) };
+    return new HostedChallenges(this.product, this.env.ICLOUD_SESSION_SECRET).issue(input.deviceId, input.purpose);
   }
 
   private async authenticate(input: z.infer<typeof signedInput>, action: Purpose) {
     const fence = await this.forDevice(input.deviceId);
     if ((fence.state === "aborted" || fence.pending_device_id) && action !== "status") throw failure("invalid_device");
-    const parts = /^v1\.(\d{13})\.([a-f0-9]{64})\.([a-f0-9]{64})$/u.exec(input.challenge);
-    if (!parts?.[1] || !parts[2] || !parts[3]) throw failure("invalid_device");
-    const expiresAt = Number(parts[1]), now = Date.now();
-    const mac = Uint8Array.from(parts[3].match(/../gu) ?? [], byte => Number.parseInt(byte, 16));
-    if (expiresAt <= now || expiresAt > now + challengeLifetime || !await crypto.subtle.verify("HMAC", await this.challengeKey(), mac,
-      this.challengeData(input.deviceId, action, expiresAt, parts[2]))) throw failure("invalid_device");
+    const expiresAt = await new HostedChallenges(this.product, this.env.ICLOUD_SESSION_SECRET).verify(input.deviceId, action, input.challenge);
     if (encoder.encode(input.payload).byteLength > 600_000) throw failure("invalid_input");
     const key = fence.pending_device_id === input.deviceId ? fence.pending_public_key : fence.public_key;
     if (!key) throw failure("invalid_device");

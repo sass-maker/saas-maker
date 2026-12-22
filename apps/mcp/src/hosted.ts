@@ -528,6 +528,21 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           anchor_get_planner_day: ["anchor.read"],
           anchor_get_native_analytics: ["anchor.read"],
         } : {}),
+        ...(writeProducts.includes("anchor-hosted-journal") ? {
+          get_hosted_journal_status: ["anchor.read"],
+          list_hosted_devices: ["anchor.read"],
+          anchor_hosted_get_record: ["anchor.read"],
+          anchor_hosted_list_records: ["anchor.read"],
+          anchor_hosted_timer_status: ["anchor.read"],
+          ...(anchorWrites ? {
+            begin_hosted_journal_migration: ["anchor.read","anchor.icloud.write"],
+            begin_hosted_device_enrollment: ["anchor.read","anchor.icloud.write"],
+            revoke_hosted_device_access: ["anchor.read","anchor.icloud.write"],
+            revoke_hosted_journal_access: ["anchor.read","anchor.icloud.write"],
+            anchor_hosted_execute: ["anchor.read","anchor.icloud.write"],
+            anchor_hosted_timer_command: ["anchor.read","anchor.icloud.write"],
+          } : {}),
+        } : {}),
         ...(commandQualification ? {
           anchor_list_devices: ["anchor.read"],
           anchor_get_command_status: ["anchor.read"],

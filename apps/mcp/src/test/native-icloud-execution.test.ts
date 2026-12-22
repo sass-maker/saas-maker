@@ -8,6 +8,7 @@ import { calorieExecutionTools } from "../private-icloud/calorie-records.js";
 import { anchorExecutionTools } from "../private-icloud/anchor-commands.js";
 import { anchorProduct, anchorTools } from "../private-icloud/anchor.js";
 import calorieWorker, { calorieProduct, calorieTools } from "../private-icloud/calorie.js";
+import { AnchorHostedJournal, type AnchorHostedJournalService } from "../private-icloud/anchor-hosted.js";
 import { CalorieHostedJournal, type CalorieHostedJournalService, type HostedAuthority, type HostedPrincipal } from "../private-icloud/calorie-hosted.js";
 import { createPrivateICloudWorker } from "../private-icloud/worker.js";
 import { CloudKitError, type CloudKitProduct } from "../private-icloud/cloudkit.js";
@@ -1433,4 +1434,139 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
   const activated=routeForActivation(base,["calorie","calorie-hosted-journal"]);
   assert.deepEqual(activated.toolScopes?.set_daily_context,["calorie.read","calorie.write"]);
   assert.deepEqual(activated.toolScopes?.set_routine_check_in,["calorie.read","calorie.write"]);
+});
+
+test("Anchor hosted replicas share one fenced journal and semantic actions use the current verified device grant", async t => {
+  const f = await setup(t);
+  const selected = {...anchorProduct,container:product.container,origin:product.origin};
+  f.env.ICLOUD_EXECUTION_IDENTITY_ENDPOINT="current";
+  f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner);
+  const state:HostedAuthority={epoch:uuid,state:"staging",nativeRevision:1,consentRevision:1,sequence:0,nativeAllowed:true,mcpAllowed:false};
+  const members=new Set<string>(), receipts=new Map<string,object>();
+  let semanticCalls=0, failAdd=false, lastGrant:object|undefined, forwardedBearer:string|undefined;
+  const ok=(data:unknown)=>({ok:true,data});
+  const rejected=(code:string)=>({ok:false,error:{code,message:"synthetic"}});
+  const deviceStatus=(deviceId?:string)=>({...state,nativeAllowed:deviceId?members.has(deviceId):members.size>0});
+  const service={
+    async prepare(principal:HostedPrincipal,input:{migrationId:string;deviceId:string}) {
+      assert.equal(principal.subject,subject);
+      assert.equal(principal.appleOwnerFingerprint,await digest(owner));
+      assert.equal(input.migrationId,input.deviceId);
+      if(!members.has(input.deviceId)) {members.add(input.deviceId);state.nativeRevision++;}
+      return ok(deviceStatus(input.deviceId));
+    },
+    async authority(_principal:HostedPrincipal,input:{deviceId?:string}) {return ok(deviceStatus(input.deviceId));},
+    async changeReplica(_principal:HostedPrincipal,input:{operation:"add"|"replace"|"revoke";deviceId:string;requestId:string;expectedNativeRevision:number;replacedDeviceId?:string}) {
+      const prior=receipts.get(input.requestId);if(prior)return ok(prior);
+      if(input.expectedNativeRevision!==state.nativeRevision)return rejected("conflict");
+      if(input.operation==="revoke")members.delete(input.deviceId);else members.add(input.deviceId);
+      if(input.replacedDeviceId)members.delete(input.replacedDeviceId);
+      const result={operation:input.operation,deviceId:input.deviceId,replacedDeviceId:input.replacedDeviceId??null,nativeRevision:++state.nativeRevision};
+      receipts.set(input.requestId,result);
+      if(failAdd){failAdd=false;throw Error("lost response");}
+      return ok(result);
+    },
+    async activate(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number}}) {
+      assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);
+      state.state="active";state.mcpAllowed=true;return ok({...state});
+    },
+    async tool(_principal:HostedPrincipal,input:{authorization:string;name:string;arguments:object}) {
+      forwardedBearer=input.authorization;
+      assert.equal(input.name,"anchor_hosted_get_record");
+      return ok({record:null,tombstoneVersion:null,sequence:state.sequence});
+    },
+    async nativeSemantic(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number};name:string;arguments:object}) {
+      assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);
+      assert.equal(input.name,"anchor_hosted_timer_command");
+      lastGrant=input.grant;semanticCalls++;
+      return ok({state:"applied",records:[],sequence:state.sequence,logicalTimer:true,deviceEffectsConfirmed:false});
+    },
+  } as unknown as AnchorHostedJournalService;
+  const env=Object.assign(f.env,{ANCHOR_HOSTED_JOURNAL_ENABLED:"qualification",ANCHOR_HOSTED_JOURNAL:service});
+  const hosted=new AnchorHostedJournal(selected,env);
+  const worker=createPrivateICloudWorker(selected,anchorTools,{hostedJournal:"anchor"});
+  const bearer=await f.grant("anchor.read anchor.icloud.write",subject,selected);
+  const readBearer=await f.grant("anchor.read",subject,selected);
+  const before=await f.rpc(bearer,"tools/list",undefined,undefined,worker,selected);
+  assert.ok(before.result?.tools?.some(tool=>tool.name==="begin_hosted_journal_migration"));
+  assert.ok(!before.result?.tools?.some(tool=>tool.name==="anchor_hosted_get_record"));
+  const wrongBearer=await f.grant("anchor.read anchor.icloud.write",otherSubject,selected);
+  const other=await f.rpc(wrongBearer,"tools/list",undefined,undefined,worker,selected);
+  assert.ok(!other.result?.tools?.some(tool=>tool.name==="begin_hosted_journal_migration"));
+  async function prepare(operation:"migration"|"add"|"replace"="migration",replacedDeviceId?:string,webToken="owner-web-token") {
+    const signerKey=await signer(), ticket=(await hosted.begin(subject,operation,replacedDeviceId)).ticket;
+    const start=await hosted.start({ticket,publicKey:signerKey.publicKey});
+    const finish={ticket,deviceId:start.deviceId,challenge:start.challenge,webToken,
+      signature:await signerKey.sign("enroll",start.deviceId,start.challenge,webToken,"fleet-icloud-hosted-v1","anchor")};
+    return {start,finish,signerKey};
+  }
+  async function signed(device:Awaited<ReturnType<typeof prepare>>,purpose:"status"|"activate"|"semantic"|"revoke",args:object) {
+    const deviceId=device.start.deviceId,{challenge}=await hosted.challenge({deviceId,purpose}),payload=JSON.stringify(args);
+    return {deviceId,challenge,payload,signature:await device.signerKey.sign(purpose,deviceId,challenge,payload,"fleet-icloud-hosted-v1","anchor")};
+  }
+  const bad=await prepare("migration",undefined,"other-web-token");
+  await assert.rejects(hosted.finish(bad.finish),err("account_mismatch"));
+  assert.equal(await hosted.forSubject(subject),null);
+  const blocked=await prepare();
+  f.sql.prepare("UPDATE icloud_sessions SET lease_id=? WHERE product=? AND subject=?").run("busy",selected.id,subject);
+  await assert.rejects(hosted.finish(blocked.finish),err("busy"));
+  assert.equal(await hosted.forSubject(subject),null);
+  f.sql.prepare("UPDATE icloud_sessions SET lease_id=NULL WHERE product=? AND subject=?").run(selected.id,subject);
+  const first=await prepare();
+  assert.equal((await hosted.finish(first.finish)).authority.state,"staging");
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,0);
+  assert.throws(()=>f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner));
+  assert.throws(()=>f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,otherSubject,owner));
+  const activation=await signed(first,"activate",{epoch:uuid,count:1,digest:"a".repeat(64)});
+  assert.equal((await hosted.native("activate",activation) as HostedAuthority).state,"active");
+  await assert.rejects(hosted.native("activate",activation),err("invalid_device"));
+  const second=await prepare("add");
+  failAdd=true;
+  await assert.rejects(hosted.finish(second.finish),/lost response/u);
+  // The original pending key and signed status recover the committed grant.
+  assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
+  assert.equal((await hosted.native("status",await signed(first,"status",{})) as HostedAuthority).nativeAllowed,true);
+  const command={epoch:uuid,name:"anchor_hosted_timer_command",arguments:{requestId:uuid,confirm:true,action:"pause_focus",sessionID:uuid,
+    expectedTimerVersion:uuid,expectedSessionVersion:uuid}};
+  const work=await signed(first,"semantic",command);
+  const response=await worker.fetch(new Request(selected.origin+"/icloud/hosted/semantic",{method:"POST",
+    headers:{"Content-Type":"application/json"},body:JSON.stringify(work)}),env);
+  assert.equal(response.status,200);
+  const result=await response.json() as {state:string;deviceEffectsConfirmed:boolean};
+  assert.equal(result.state,"applied");assert.equal(result.deviceEffectsConfirmed,false);
+  assert.deepEqual(lastGrant,{deviceId:first.start.deviceId,epoch:uuid,nativeRevision:state.nativeRevision});
+  await assert.rejects(hosted.native("semantic",work),err("invalid_device"));
+  assert.equal(semanticCalls,1);
+  const after=await f.rpc(bearer,"tools/list",undefined,undefined,worker,selected);
+  assert.ok(after.result?.tools?.some(tool=>tool.name==="anchor_hosted_get_record"));
+  assert.ok(!after.result?.tools?.some(tool=>tool.name==="connect_icloud"));
+  const read=await f.rpc(readBearer,"tools/call","anchor_hosted_get_record",{kind:"savedTag",id:uuid},worker,selected);
+  assert.equal(read.result?.isError,false);
+  assert.equal(forwardedBearer,`Bearer ${readBearer}`);
+  const denied=await f.rpc(readBearer,"tools/call","anchor_hosted_timer_command",command.arguments,worker,selected);
+  assert.equal(denied.result?.structuredContent?.error?.code,"insufficient_scope");
+  const replacement=await prepare("replace",first.start.deviceId);
+  await hosted.finish(replacement.finish);
+  assert.equal((await hosted.native("status",await signed(first,"status",{})) as HostedAuthority).nativeAllowed,false);
+  assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
+  assert.equal((await hosted.native("status",await signed(replacement,"status",{})) as HostedAuthority).nativeAllowed,true);
+  await assert.rejects(hosted.challenge({deviceId:first.start.deviceId,purpose:"semantic"}),err("invalid_device"));
+  assert.equal((await hosted.native("revoke",await signed(replacement,"revoke",{epoch:uuid})) as HostedAuthority).nativeAllowed,false);
+  assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
+  assert.equal(members.size,1);
+  assert.ok(f.remoteRequests.every(path=>path.endsWith("/public/users/current")));
+});
+
+test("Anchor hosted catalogue marker retains read/write scopes and is absent while dormant", async () => {
+  const base=HOSTED_ROUTES["/anchor/mcp"]!;
+  const groups=["anchor","anchor-icloud-read","anchor-icloud"];
+  const dormant=routeForActivation(base,groups);
+  assert.equal(dormant.toolScopes?.anchor_hosted_get_record,undefined);
+  const active=routeForActivation(base,[...groups,"anchor-hosted-journal"]);
+  assert.deepEqual(active.toolScopes?.anchor_hosted_get_record,["anchor.read"]);
+  assert.deepEqual(active.toolScopes?.anchor_hosted_execute,["anchor.read","anchor.icloud.write"]);
+  assert.deepEqual(active.toolScopes?.revoke_hosted_device_access,["anchor.read","anchor.icloud.write"]);
+  const readOnly=routeForActivation(base,["anchor-icloud-read","anchor-hosted-journal"]);
+  assert.deepEqual(readOnly.toolScopes?.anchor_hosted_timer_status,["anchor.read"]);
+  assert.equal(readOnly.toolScopes?.anchor_hosted_timer_command,undefined);
 });

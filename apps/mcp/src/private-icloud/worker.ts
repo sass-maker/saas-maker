@@ -4,12 +4,14 @@ import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant, t
 import { ICloudSessions } from "./session.js";
 import { CalorieHostedJournal, hostedJournalTools, type HostedJournalBindings } from "./calorie-hosted.js";
 import { calorieHostedActionTools } from "./calorie-hosted-actions.js";
+import { AnchorHostedJournal, type AnchorHostedBindings } from "./anchor-hosted.js";
+import { anchorHostedJournalTools, anchorHostedTools } from "./anchor-hosted-policy.js";
 import { NativeICloudExecution, executionChallengeInput, executionSignedInput, executionDeviceInput, executionJobInput,
   type ExecutionBindings, type ExecutionToolSpec } from "./execution.js";
 import { NativeICloudDevices, type NativeICloudBindings, enrollStartInput, enrollFinishInput, challengeInput,
   renewInput, revokeInput, revokeDeviceInput } from "./device.js";
 
-export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings, ExecutionBindings, HostedJournalBindings {
+export interface PrivateICloudBindings extends NativeICloudBindings, OAuthBindings, ExecutionBindings, HostedJournalBindings, AnchorHostedBindings {
   ICLOUD_WRITES_ENABLED?: string;
   ICLOUD_QUALIFICATION_SUBJECT?: string;
   ICLOUD_QUALIFICATION_GROUPS?: string;
@@ -376,7 +378,7 @@ function rpcError(id: unknown, code: number, message: string) {
 }
 
 interface WorkerOptions {
-  hostedJournal?: boolean;
+  hostedJournal?: boolean | "anchor";
   formatResult?: (name: string, data: object, isError: boolean, hosted?: boolean, commitState?: "read" | "applied") => object;
   formatError?: (error: unknown) => { code: string; message: string };
   initialize?: { serverInfo: { name: string; version: string }; capabilities: { tools: { listChanged?: boolean } }; instructions: string };
@@ -389,6 +391,8 @@ interface WorkerOptions {
 export function createPrivateICloudWorker(product: CloudKitProduct, productTools: Record<string, ProductTool>, options: WorkerOptions = {}) {
   const tools = { ...commonTools(), ...productTools };
   const formatError = options.formatError ?? publicError;
+  const hostedAdapter = (env:PrivateICloudBindings) => options.hostedJournal === "anchor" ? new AnchorHostedJournal(product,env)
+    : options.hostedJournal ? new CalorieHostedJournal(product,env) : undefined;
   function result(name: string, data: object, isError = false, hosted = false, commitState?: "read" | "applied") {
     return toolResult(options.formatResult?.(name, data, isError, hosted, commitState) ??
       (isError ? { ok: false, error: data } : { ok: true, item: data }), isError);
@@ -396,14 +400,14 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
   return {
     async scheduled(_event: unknown, env: PrivateICloudBindings) {
       if (options.execution) await new NativeICloudExecution(product, env, options.execution.specs).cleanup();
-      if (options.hostedJournal) await new CalorieHostedJournal(product, env).cleanup();
+      await hostedAdapter(env)?.cleanup();
     },
     async fetch(request: Request, env: PrivateICloudBindings): Promise<Response> {
       const url = new URL(request.url);
       if (url.origin !== product.origin) return new Response(null, { status: 404 });
       if (url.pathname === "/health" && request.method === "GET") return Response.json({ ok: true, product: product.id }, { headers: secureHeaders });
       try {
-        const hosted = options.hostedJournal ? new CalorieHostedJournal(product, env) : undefined;
+        const hosted = hostedAdapter(env);
         if (url.pathname.startsWith("/icloud/hosted/") && hosted) {
           if (request.method !== "POST" || !/^application\/json(?:\s*;|$)/iu.test(request.headers.get("Content-Type") ?? "")) {
             return new Response(null, { status: 404, headers: secureHeaders });
@@ -449,17 +453,43 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const executionEnabled = Boolean(!fence && options.execution && execution.canEnroll(grant.subject));
         const hostedControlTools: Record<string, ProductTool> = {};
         if (hosted?.canStart(grant.subject) && !fence) hostedControlTools.begin_hosted_journal_migration = {
-          description: "Issue a one-time setup code after the user explicitly chooses to move their Calorie journal to hosted journal authority. The signed native app must verify its Apple Account and complete migration before hosted writes are available.",
+          description: `Issue a one-time setup code after the user explicitly chooses to move their ${product.displayName} journal to hosted journal authority. The signed native app must verify its Apple Account and complete migration before hosted writes are available.`,
           schema: z.toJSONSchema(confirmed), write: true, destructive: false,
           async call({ subject }, args) { confirmed.parse(args); return hosted.begin(subject); },
         };
         if (fence) {
-          Object.assign(availableTools,calorieHostedActionTools);
-          if (hosted?.canStart(grant.subject)) hostedControlTools.begin_hosted_device_recovery = {
+          if (hosted instanceof CalorieHostedJournal) Object.assign(availableTools,calorieHostedActionTools);
+          if (hosted instanceof CalorieHostedJournal && hosted.canStart(grant.subject)) hostedControlTools.begin_hosted_device_recovery = {
             description: "Issue a one-time code after explicit consent to replace this hosted journal's native device grant. The new native app must verify the same Apple Account. The current migration or hosted journal remains authoritative.",
             schema: z.toJSONSchema(confirmed), write: true, destructive: false,
             async call({ subject }, args) { confirmed.parse(args); return hosted.begin(subject, true); },
           };
+          if (hosted instanceof AnchorHostedJournal) {
+            const enrollment = z.discriminatedUnion("operation", [
+              z.strictObject({ operation:z.literal("add"),confirm:z.literal(true) }),
+              z.strictObject({ operation:z.literal("replace"),replacedDeviceId:z.string().regex(/^[a-f0-9]{64}$/u),confirm:z.literal(true) }),
+            ]);
+            const revoke = z.strictObject({ deviceId:z.string().regex(/^[a-f0-9]{64}$/u),confirm:z.literal(true) });
+            if (hosted.canStart(grant.subject)) hostedControlTools.begin_hosted_device_enrollment = {
+              description:"Issue a one-time code to add a native Anchor replica or explicitly replace one selected replica after fresh Apple Account proof.",
+              schema:z.toJSONSchema(enrollment),write:true,destructive:false,
+              async call({subject},args) {
+                const input=enrollment.parse(args);
+                return hosted.begin(subject,input.operation,input.operation==="replace"?input.replacedDeviceId:undefined);
+              },
+            };
+            hostedControlTools.list_hosted_devices = {
+              description:"List the exact hosted Anchor native replicas and their current device grant status.",
+              schema:z.toJSONSchema(empty),write:false,destructive:false,
+              async call(_context,args) { empty.parse(args);return hosted.listReplicas(fence); },
+            };
+            hostedControlTools.revoke_hosted_device_access = {
+              description:"Revoke the selected hosted Anchor native replica after explicit confirmation, preserving the hosted journal and other replicas.",
+              schema:z.toJSONSchema(revoke),write:true,destructive:true,
+              async call(_context,args) { return hosted.revokeReplica(fence,request.headers.get("Authorization")!,revoke.parse(args).deviceId); },
+            };
+            Object.assign(availableTools,anchorHostedTools);
+          }
           hostedControlTools.get_device_execution_status = {
             description: "Check whether the old private iCloud device execution path is available. Hosted journal authority does not use queued device execution.",
             schema: z.toJSONSchema(empty), write: false, destructive: false,
@@ -490,16 +520,17 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
             };
           }
         }
-        const hostedTool = (name: string) => hostedJournalTools.has(name) ||
-          ["get_icloud_connection", "get_hosted_journal_status", "revoke_hosted_journal_access", "get_device_execution_status", "begin_hosted_device_recovery"].includes(name);
+        const hostedTool = (name: string) => (hosted instanceof AnchorHostedJournal ? anchorHostedJournalTools : hostedJournalTools).has(name) ||
+          ["get_icloud_connection", "get_hosted_journal_status", "revoke_hosted_journal_access", "get_device_execution_status", "begin_hosted_device_recovery",
+            "begin_hosted_device_enrollment","list_hosted_devices","revoke_hosted_device_access"].includes(name);
         const eligible = (name: string, tool: ProductTool) =>
-          (!fence || hostedTool(name)) && (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled || Boolean(fence && name === "revoke_hosted_journal_access")) &&
+          (!fence || hostedTool(name)) && (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled || Boolean(fence && ["revoke_hosted_journal_access","revoke_hosted_device_access"].includes(name))) &&
           (name !== "begin_icloud_device_enrollment" || devices.canEnroll(grant.subject));
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
           capabilities: { tools: {} }, serverInfo: { name: product.id, version: "1.0.0" },
           ...options.initialize,
-          ...(fence ? { instructions: "Calorie uses its explicitly selected hosted journal authority. Use the ordinary journal tools and get_hosted_journal_status. Writes require explicit confirmation and durable applied receipts. During migration or revoked consent, journal work is unavailable. Do not reconnect Apple or queue native iCloud work for a hosted journal." } : executionEnabled ? { instructions: `${options.initialize?.instructions ?? "Private iCloud journal."} Native device execution is separate from browser authorization. Check get_device_execution_status for an enrolled online device. When browser authorization has expired, use a supported device execution tool if jobs are enabled. A queued request is not a completed action. Poll get_device_execution_job for the actual read or applied receipt. Confirm writes with the user.` } : {}),
+          ...(fence ? { instructions: `${product.displayName} uses its explicitly selected hosted journal authority. ${hosted instanceof AnchorHostedJournal ? "Use the hosted Anchor structured journal and logical timer tools. Physical device effects remain separate." : "Use the ordinary journal tools."} Check get_hosted_journal_status. Writes require explicit confirmation and durable applied receipts. During migration or revoked consent, journal work is unavailable. Do not reconnect Apple or queue native iCloud work for a hosted journal.` } : executionEnabled ? { instructions: `${options.initialize?.instructions ?? "Private iCloud journal."} Native device execution is separate from browser authorization. Check get_device_execution_status for an enrolled online device. When browser authorization has expired, use a supported device execution tool if jobs are enabled. A queued request is not a completed action. Poll get_device_execution_job for the actual read or applied receipt. Confirm writes with the user.` } : {}),
         });
         if (method === "ping") return rpc(id, {});
         if (method === "tools/list") return rpc(id, { tools: Object.entries(availableTools)
@@ -517,7 +548,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         try {
           const args = params?.arguments ?? {};
           if (fence && hosted) {
-            if (name === "get_device_execution_status" || name === "begin_hosted_device_recovery") {
+            if (["get_device_execution_status","begin_hosted_device_recovery","begin_hosted_device_enrollment","list_hosted_devices","revoke_hosted_device_access"].includes(name)) {
               return rpc(id, result(name, await tool.call({ sessions, subject: grant.subject, qualificationGroups, writesEnabled: writeEnabled }, args), false, true));
             }
             const outcome = await hosted.mcp(fence, request.headers.get("Authorization")!, name, args, tool.write, writeEnabled && grant.write);
