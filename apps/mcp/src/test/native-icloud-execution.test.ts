@@ -1357,6 +1357,11 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
   const day={date:"2026-12-23",requestId:"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",confirm:true};
   const daily={...day,weightKilograms:null,note:" ",cycle:{enabled:false}};
   const routine={...day,routineId:"BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",completed:false};
+  const worker=createPrivateICloudWorker(product,calorieTools,{hostedJournal:true,execution:{specs:tools,automatic:true}});
+  const beforeList=await f.actualRpc(f.full,"tools/list",undefined,undefined,worker);
+  assert.ok(!beforeList.result?.tools?.some(tool=>["set_daily_context","set_routine_check_in"].includes(tool.name)));
+  assert.equal(Object.hasOwn(calorieExecutionTools,"set_daily_context"),false);
+  assert.equal(Object.hasOwn(calorieExecutionTools,"set_routine_check_in"),false);
   const before=await f.rpc(f.full,"set_daily_context",daily);
   assert.ok(before.error);
   assert.equal(f.calls.length,0);
@@ -1386,6 +1391,7 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
   assert.equal(f.count("icloud_execution_jobs"),0);
   const base=HOSTED_ROUTES["/calorie/mcp"]!;
   assert.equal(routeForActivation(base,["calorie"]).toolScopes?.set_daily_context,undefined);
+  assert.equal(routeForActivation(base,["calorie","calorie-icloud-execution","calorie-icloud-execution-jobs"]).toolScopes?.set_routine_check_in,undefined);
   const activated=routeForActivation(base,["calorie","calorie-hosted-journal"]);
   assert.deepEqual(activated.toolScopes?.set_daily_context,["calorie.read","calorie.write"]);
   assert.deepEqual(activated.toolScopes?.set_routine_check_in,["calorie.read","calorie.write"]);

@@ -35,7 +35,9 @@ export function checkCalorieHostedActionResult(name:string,args:unknown,data:unk
       result.data.cycle.data.enabled!==input.cycle.enabled||
       result.data.cycle.data.typicalCycleDays!==(input.cycle.typicalCycleDays??null)||
       (input.cycle.latestPeriodStart==null?result.data.cycle.data.latestPeriodStart!==null:
-        typeof result.data.cycle.data.latestPeriodStart!=="string"||Date.parse(result.data.cycle.data.latestPeriodStart)!==Date.parse(input.cycle.latestPeriodStart))) throw new CloudKitError("indeterminate","The hosted daily context result could not be confirmed.");
+        typeof result.data.cycle.data.latestPeriodStart!=="string"||
+        !z.iso.datetime({offset:true}).safeParse(result.data.cycle.data.latestPeriodStart).success||
+        Date.parse(result.data.cycle.data.latestPeriodStart)!==Date.parse(input.cycle.latestPeriodStart))) throw new CloudKitError("indeterminate","The hosted daily context result could not be confirmed.");
   }
   if (name==="set_routine_check_in") {
     const input=routineCheckIn.parse(args),result=checkInResult.safeParse(data);
