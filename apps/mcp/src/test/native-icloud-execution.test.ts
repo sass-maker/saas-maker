@@ -1234,6 +1234,8 @@ test("expanded Anchor actions require exact owner group and signed compatible de
   const actualRead = await f.rpc(full, "tools/call", "anchor_get_native_records", { kind: "actualEntry", id: uuid }, worker, anchor);
   assert.equal(actualRead.result!.structuredContent!.error!.code, "device_unavailable");
   assert.equal(f.count("icloud_execution_jobs"), 0);
+  await poll(["anchor_get_checklist"]);
+  assert.equal((await submit()).result!.structuredContent!.error!.code, "device_unavailable");
   const compatible = ["anchor_execute_command", "anchor_get_checklist"];
   assert.equal((await poll(compatible)).job, null);
   const queued = (await submit()).result!.structuredContent!.item!;
@@ -1306,6 +1308,8 @@ test("Anchor checklist, three-things, and day-confirmation receipts are typed an
   const { number: _number, ...missing } = number.args;
   assert.throws(() => command.parse({ ...number, args: missing }));
   assert.throws(() => command.parse({ ...number, args: { ...number.args, text: "Private" } }));
+  assert.throws(() => command.parse({ ...number, args: { ...number.args, itemID: "not-a-valid-uuid" } }));
+  assert.throws(() => command.parse({ ...number, args: { ...number.args, expectedVersion: "not-a-version" } }));
 });
 
 
@@ -1318,6 +1322,8 @@ test("Anchor analysis receipt validates exact range, safe metric and typed aggre
   analytics.validateResult(args, result, "read", null);
   assert.throws(() => analytics.validateResult(args, { ...result, rows: [{ ...row, keyword: "Private" }] }, "read", null));
   assert.throws(() => analytics.validateResult(args, { ...result, rows: [{ ...row, note: "Private" }] }, "read", null));
+  const { focusedSeconds: _focusedSeconds, ...missing } = row;
+  assert.throws(() => analytics.validateResult(args, { ...result, rows: [missing] }, "read", null));
   assert.throws(() => analytics.validateResult(args, { ...result, metric: "tag" }, "read", null));
   assert.throws(() => analytics.validateResult(args, { ...result, from: "2026-12-20T00:00:00Z" }, "read", null));
   assert.throws(() => analytics.parse({ ...args, metric: "keyword" }));

@@ -451,7 +451,10 @@ export class NativeICloudExecution {
       const args = parseJSON(argsJSON);
       compatible = this.canUseArguments(device.subject, job.tool, args) &&
         this.requiredCapabilities(job.tool, args).every(required => capabilities.includes(required));
-    } catch { /* Old or incompatible typed arguments have not been dispatched. */ }
+    } catch {
+      // Old or incompatible typed arguments have not been dispatched.
+      compatible = false;
+    }
     if (!compatible) {
       // The internally reserved claim has never been delivered. Reject it
       // definitively; a later explicit request may target a compatible device.
@@ -577,7 +580,8 @@ export class NativeICloudExecution {
       SELECT d.product,d.subject,d.apple_owner,d.device_id,?,?,?,?,?,'queued',?,?,?,? FROM icloud_execution_devices d
       JOIN icloud_sessions s ON s.product=d.product AND s.subject=d.subject AND s.apple_owner=d.apple_owner
       WHERE d.product=? AND d.subject=? AND d.device_id=? AND d.last_seen_at>=?
-        AND NOT EXISTS (SELECT value FROM json_each(?) required WHERE required.value NOT IN (SELECT value FROM json_each(d.capabilities)))
+        AND NOT EXISTS (SELECT 1 FROM json_each(?) required WHERE NOT EXISTS
+          (SELECT 1 FROM json_each(d.capabilities) advertised WHERE advertised.value=required.value))
         AND (?=0 OR (s.encrypted_token IS NULL AND (s.lease_id IS NULL OR s.lease_until<=?)))
         AND (SELECT COUNT(*) FROM icloud_execution_jobs j WHERE j.product=d.product AND j.subject=d.subject AND j.state IN ('queued','claimed'))<?
         AND (SELECT COUNT(*) FROM icloud_execution_jobs j WHERE j.product=d.product AND j.subject=d.subject)<?
