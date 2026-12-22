@@ -75,7 +75,7 @@ type Fence = {
   device_id: string; public_key: string; epoch: string | null; native_revision: number | null;
   pending_device_id: string | null; pending_public_key: string | null; pending_native_revision: number | null;
 };
-type Ticket = { purpose: "migration" | "recovery"; subject: string; apple_owner: string; expires_at: number; device_id: string | null; public_key: string | null; challenge: string | null };
+type Ticket = { purpose: "migration" | "recovery"; authority_epoch: string | null; subject: string; apple_owner: string; expires_at: number; device_id: string | null; public_key: string | null; challenge: string | null };
 const fenceFields = "subject,apple_owner,state,device_id,public_key,epoch,native_revision,pending_device_id,pending_public_key,pending_native_revision";
 
 export const hostedJournalTools = new Set([
@@ -179,9 +179,9 @@ export class CalorieHostedJournal {
     if (recovery ? !fence : Boolean(fence)) throw failure("unavailable");
     if (recovery && fence && !["staging", "active"].includes((await this.status(fence)).state)) throw failure("consent_changed");
     const ticket = randomTicket(), now = Date.now(), expiresAt = now + lifetime;
-    const saved = await this.env.ICLOUD_DB.prepare(`INSERT INTO icloud_hosted_tickets (product,subject,apple_owner,purpose,ticket_hash,expires_at)
-      SELECT product,subject,apple_owner,?,?,? FROM ${recovery ? "icloud_hosted_authorities" : "icloud_sessions"} WHERE product=? AND subject=? ${recovery ? "AND state IN ('preparing','hosted')" : ""}
-      ON CONFLICT(product,subject) DO UPDATE SET apple_owner=excluded.apple_owner,purpose=excluded.purpose,ticket_hash=excluded.ticket_hash,expires_at=excluded.expires_at,
+    const saved = await this.env.ICLOUD_DB.prepare(`INSERT INTO icloud_hosted_tickets (product,subject,apple_owner,purpose,authority_epoch,ticket_hash,expires_at)
+      SELECT product,subject,apple_owner,?,${recovery ? "epoch" : "NULL"},?,? FROM ${recovery ? "icloud_hosted_authorities" : "icloud_sessions"} WHERE product=? AND subject=? ${recovery ? "AND state IN ('preparing','hosted')" : ""}
+      ON CONFLICT(product,subject) DO UPDATE SET apple_owner=excluded.apple_owner,purpose=excluded.purpose,authority_epoch=excluded.authority_epoch,ticket_hash=excluded.ticket_hash,expires_at=excluded.expires_at,
         device_id=NULL,public_key=NULL,challenge=NULL,claim_id=NULL
       WHERE icloud_hosted_tickets.claim_id IS NULL OR icloud_hosted_tickets.expires_at<=?`)
       .bind(recovery ? "recovery" : "migration", await digest(ticket), expiresAt, this.product.id, subject, now).run();
@@ -190,11 +190,11 @@ export class CalorieHostedJournal {
   }
 
   private async ticket(ticketHash: string) {
-    const row = await this.env.ICLOUD_DB.prepare(`SELECT t.purpose,t.subject,t.apple_owner,t.expires_at,t.device_id,t.public_key,t.challenge
+    const row = await this.env.ICLOUD_DB.prepare(`SELECT t.purpose,t.authority_epoch,t.subject,t.apple_owner,t.expires_at,t.device_id,t.public_key,t.challenge
       FROM icloud_hosted_tickets t
       WHERE t.product=? AND t.ticket_hash=? AND t.expires_at>? AND t.claim_id IS NULL
       AND ((t.purpose='migration' AND EXISTS (SELECT 1 FROM icloud_sessions s WHERE s.product=t.product AND s.subject=t.subject AND s.apple_owner=t.apple_owner))
-        OR (t.purpose='recovery' AND EXISTS (SELECT 1 FROM icloud_hosted_authorities h WHERE h.product=t.product AND h.subject=t.subject AND h.apple_owner=t.apple_owner AND h.state IN ('preparing','hosted'))))`)
+        OR (t.purpose='recovery' AND EXISTS (SELECT 1 FROM icloud_hosted_authorities h WHERE h.product=t.product AND h.subject=t.subject AND h.apple_owner=t.apple_owner AND h.epoch=t.authority_epoch AND h.state IN ('preparing','hosted'))))`)
       .bind(this.product.id, ticketHash, Date.now()).first<Ticket>();
     if (!row || !this.canStart(row.subject)) throw failure("invalid_enrollment");
     return row;
@@ -267,13 +267,13 @@ export class CalorieHostedJournal {
 
   private async finishRecovery(row: Ticket, deviceId: string, ticketHash: string, claim: string) {
     const fence = await this.forSubject(row.subject);
-    if (!fence || fence.apple_owner !== row.apple_owner || !row.public_key) throw failure("invalid_enrollment");
+    if (!fence || fence.apple_owner !== row.apple_owner || fence.epoch !== row.authority_epoch || !row.public_key) throw failure("invalid_enrollment");
     const state = await this.status(fence);
     if (!["staging", "active"].includes(state.state) || !fence.epoch || fence.epoch !== state.epoch) throw failure("consent_changed");
     const changed = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_authorities SET pending_device_id=?,pending_public_key=?,pending_native_revision=?
       WHERE product=? AND subject=? AND apple_owner=? AND state IN ('preparing','hosted') AND epoch=?
         AND EXISTS (SELECT 1 FROM icloud_hosted_tickets t WHERE t.product=icloud_hosted_authorities.product
-          AND t.subject=icloud_hosted_authorities.subject AND t.apple_owner=icloud_hosted_authorities.apple_owner AND t.purpose='recovery'
+          AND t.subject=icloud_hosted_authorities.subject AND t.apple_owner=icloud_hosted_authorities.apple_owner AND t.authority_epoch=icloud_hosted_authorities.epoch AND t.purpose='recovery'
           AND t.ticket_hash=? AND t.claim_id=? AND t.device_id=? AND t.expires_at>?)`)
       .bind(deviceId, row.public_key, state.nativeRevision, this.product.id, row.subject, row.apple_owner,
         fence.epoch, ticketHash, claim, deviceId, Date.now()).run();
@@ -350,9 +350,12 @@ export class CalorieHostedJournal {
   }
   private async recordState(fence: Fence, state: HostedAuthority) {
     const selected = state.state === "cancelled" ? "aborted" : state.state === "active" ? "hosted" : fence.state;
-    const changed = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_authorities SET state=?,epoch=COALESCE(epoch,?),native_revision=COALESCE(native_revision,?)
+    const changed = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_authorities SET state=?,epoch=COALESCE(epoch,?),native_revision=COALESCE(native_revision,?),
+      pending_device_id=CASE WHEN ?='aborted' THEN NULL ELSE pending_device_id END,
+      pending_public_key=CASE WHEN ?='aborted' THEN NULL ELSE pending_public_key END,
+      pending_native_revision=CASE WHEN ?='aborted' THEN NULL ELSE pending_native_revision END
       WHERE product=? AND subject=? AND apple_owner=? AND device_id=? AND (epoch IS NULL OR epoch=?)`)
-      .bind(selected, state.epoch, state.nativeRevision, this.product.id, fence.subject, fence.apple_owner, fence.device_id, state.epoch).run();
+      .bind(selected, state.epoch, state.nativeRevision, selected, selected, selected, this.product.id, fence.subject, fence.apple_owner, fence.device_id, state.epoch).run();
     if (changed.meta.changes !== 1) throw failure("consent_changed");
   }
 
@@ -410,8 +413,8 @@ export class CalorieHostedJournal {
       else z.strictObject({}).parse(args);
       return { data: {
         backend: "hosted-journal", connected: state.state === "active" && state.mcpAllowed,
-      journalReady: state.state === "active", state: state.state, mcpAllowed: state.mcpAllowed,
-      nativeAllowed: state.nativeAllowed, deviceExecution: { available: false, jobsEnabled: false, device: null },
+        journalReady: state.state === "active", state: state.state, mcpAllowed: state.mcpAllowed,
+        nativeAllowed: state.nativeAllowed, deviceExecution: { available: false, jobsEnabled: false, device: null },
         supportedTools: [...hostedJournalTools],
       } };
     }
@@ -439,7 +442,10 @@ export class CalorieHostedJournal {
     if (!result.success || (result.data.state === "read" && write) || (result.data.state === "applied" && !write)) throw failure(write ? "indeterminate" : "unavailable");
     if (result.data.state === "indeterminate") throw failure("indeterminate");
     if (!result.data.ok) throw failure(result.data.error.code);
-    if (encoder.encode(JSON.stringify(result.data.data)).byteLength > 3 * 1024 * 1024) throw failure(write ? "indeterminate" : "unavailable");
+    // The shared gateway limits the entire MCP response to 1 MB. Its
+    // structured result is also serialized as escaped text, so bound the
+    // product data sufficiently below that limit for both representations.
+    if (encoder.encode(JSON.stringify(result.data.data)).byteLength > 300_000) throw failure(write ? "indeterminate" : "unavailable");
     return { data: result.data.data, state: result.data.state };
   }
 

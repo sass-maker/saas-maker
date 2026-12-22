@@ -392,7 +392,8 @@ delegated bearer, exact pin-derived owner fingerprint and current authority
 epoch/consent revision; the owning product independently verifies the token,
 scope, consent and commit state. The response keeps the existing record
 envelope with hosted provenance and explicit `commitState=read|applied` for
-actual product receipts. A failed or uncertain hosted call never dispatches
+actual product receipts. Hosted tool data is bounded to 300 KB so the shared
+gateway's 1 MB duplicated JSON/text envelope limit is respected. A failed or uncertain hosted call never dispatches
 through CloudKit, the retired legacy product journal, or a native job. The
 existing iCloud-only experience remains available for accounts without a
 hosted fence.

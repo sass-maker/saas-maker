@@ -46,6 +46,7 @@ CREATE TABLE icloud_hosted_tickets (
   subject TEXT NOT NULL,
   apple_owner TEXT NOT NULL,
   purpose TEXT NOT NULL CHECK (purpose IN ('migration', 'recovery')),
+  authority_epoch TEXT CHECK ((purpose='recovery')=(authority_epoch IS NOT NULL)),
   ticket_hash TEXT NOT NULL,
   expires_at INTEGER NOT NULL,
   device_id TEXT,
@@ -55,6 +56,14 @@ CREATE TABLE icloud_hosted_tickets (
   PRIMARY KEY (product, subject),
   UNIQUE (product, ticket_hash)
 );
+
+-- Disconnecting before cutover must invalidate a pending migration ticket.
+-- Re-pairing the same Apple Account must not resurrect that ticket.
+CREATE TRIGGER icloud_hosted_ticket_disconnect
+AFTER DELETE ON icloud_sessions
+BEGIN
+  DELETE FROM icloud_hosted_tickets WHERE product=OLD.product AND subject=OLD.subject AND purpose='migration';
+END;
 
 CREATE TABLE icloud_hosted_replays (
   product TEXT NOT NULL,

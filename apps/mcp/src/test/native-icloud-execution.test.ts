@@ -981,3 +981,46 @@ test("hosted gateway marker exposes only exact scoped control tools and otherwis
   assert.equal(readOnly.toolScopes?.begin_hosted_device_recovery, undefined);
   assert.equal(readOnly.toolScopes?.revoke_hosted_journal_access, undefined);
 });
+
+
+test("hosted tool receipts fit the shared MCP response boundary and oversized writes stay indeterminate", async t => {
+  const f = await hostedFixture(t);
+  const initial = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", initial.finish)).status, 200);
+  await f.native(initial, "activate", { epoch: f.state().epoch, count: 3, digest: "a".repeat(64) });
+  t.mock.method(f.service, "tool", async (_principal: HostedPrincipal, input: Parameters<CalorieHostedJournalService["tool"]>[1]) => ({
+    ok: true, state: input.tool === "get_journal_record" ? "read" : "applied", data: { huge: "x".repeat(300_001) },
+  }));
+  assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "unavailable");
+  assert.equal((await f.rpc(f.full, "delete_journal_record", deleteArgs)).result!.structuredContent!.error!.code, "indeterminate");
+  assert.ok(f.remoteRequests.every(path => path.endsWith("/public/users/current")));
+});
+
+
+test("hosted migration ticket is revoked across iCloud disconnect/re-pair and a recovery ticket cannot cross authority epochs", async t => {
+  const f = await hostedFixture(t);
+  const old = await f.enrollment();
+  f.sql.prepare("DELETE FROM icloud_sessions WHERE product=? AND subject=?").run(product.id, subject);
+  f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, subject, owner);
+  assert.equal((await f.post("enroll/finish", old.finish)).status, 403);
+  assert.equal(f.prepareCalls(), 0);
+  const current = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", current.finish)).status, 200);
+  const recovery = await f.enrollment("owner-web-token", true);
+  const oldEpoch = f.state().epoch;
+  // Simulate the fenced product epoch changing before a previously issued
+  // recovery proof arrives. It must be rejected before contacting Apple.
+  const proofCalls = f.remoteRequests.length;
+  f.sql.prepare("UPDATE icloud_hosted_authorities SET epoch=?").run("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
+  assert.equal((await f.post("enroll/finish", recovery.finish)).status, 403);
+  assert.equal(f.remoteRequests.length, proofCalls);
+  f.sql.prepare("UPDATE icloud_hosted_authorities SET epoch=?").run(oldEpoch);
+  assert.equal((await f.native(current, "abort", { epoch: oldEpoch })).data.state, "cancelled");
+  // Start a new epoch after the explicit abort. The old proof must never be
+  // accepted into it, even for the same product/subject/Apple owner.
+  f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, subject, owner);
+  const fresh = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", fresh.finish)).status, 200);
+  assert.notEqual(f.state().epoch, oldEpoch);
+  assert.equal((await f.post("enroll/finish", recovery.finish)).status, 403);
+});
