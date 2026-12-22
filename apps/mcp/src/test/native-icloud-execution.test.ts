@@ -1180,6 +1180,8 @@ test("explicit signed native MCP reauthorization increments the independent cons
   assert.equal(recovered.data.mcpAllowed, true);
   assert.equal(recovered.data.consentRevision, 3);
   assert.equal((await f.native(device, "authorize-mcp", grant)).data.consentRevision, 3);
+  assert.equal((await f.native(device, "authorize-mcp", { ...grant, consentRevision: 1 })).status, 403);
+  assert.equal((await f.native(device, "authorize-mcp", { ...grant, consentRevision: 3 })).status, 403);
   assert.equal((await f.rpc(f.read, "get_journal_record", getArgs)).result!.structuredContent!.item!.version, "v2");
   assert.equal(f.calls.at(-1)!.consentRevision, 3);
   assert.equal((await f.rpc(f.read, "delete_journal_record", deleteArgs)).result!.structuredContent!.error!.code, "insufficient_scope");
