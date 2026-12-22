@@ -212,6 +212,12 @@ test('deploy can release the Calorie private iCloud Worker without changing the 
     ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.calorie.jsonc'],
   ]);
   assert.equal(commands[0].config.name, 'calorie-icloud-mcp');
+  assert.equal(commands[0].config.vars.CALORIE_HOSTED_JOURNAL_ENABLED, '0');
+  assert.deepEqual(commands[0].config.services, [{
+    binding: 'CALORIE_HOSTED_JOURNAL',
+    service: 'calorie-hosted-journal',
+    entrypoint: 'CalorieHostedJournalEntrypoint',
+  }]);
   assert.equal(commands[0].config.vars.ICLOUD_WRITES_ENABLED, 'qualification');
   assert.equal(commands[0].config.vars.ICLOUD_DEVICE_RENEWAL_ENABLED, 'qualification');
   assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_JOBS_ENABLED, 'qualification');
