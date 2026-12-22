@@ -490,7 +490,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const hostedTool = (name: string) => hostedJournalTools.has(name) ||
           ["get_icloud_connection", "get_hosted_journal_status", "revoke_hosted_journal_access", "get_device_execution_status", "begin_hosted_device_recovery"].includes(name);
         const eligible = (name: string, tool: ProductTool) =>
-          (!fence || hostedTool(name)) && (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled) &&
+          (!fence || hostedTool(name)) && (!tool.qualificationGroup || qualificationGroups.has(tool.qualificationGroup)) && (!tool.write || writeEnabled || Boolean(fence && name === "revoke_hosted_journal_access")) &&
           (name !== "begin_icloud_device_enrollment" || devices.canEnroll(grant.subject));
         if (method === "initialize") return rpc(id, {
           protocolVersion: ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].includes(params?.protocolVersion ?? "") ? params?.protocolVersion : "2025-11-25",
@@ -517,7 +517,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
             if (name === "get_device_execution_status" || name === "begin_hosted_device_recovery") {
               return rpc(id, result(name, await tool.call({ sessions, subject: grant.subject, qualificationGroups, writesEnabled: writeEnabled }, args), false, true));
             }
-            const outcome = await hosted.mcp(fence, request.headers.get("Authorization")!, name, args, tool.write);
+            const outcome = await hosted.mcp(fence, request.headers.get("Authorization")!, name, args, tool.write, writeEnabled && grant.write);
             return rpc(id, result(name, outcome.data, false, true, outcome.state));
           }
           const spec = jobsEnabled && options.execution?.automatic && Object.hasOwn(options.execution.specs, name) ? options.execution.specs[name] : undefined;

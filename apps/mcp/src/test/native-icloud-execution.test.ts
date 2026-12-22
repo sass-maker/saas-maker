@@ -867,6 +867,10 @@ test("hosted authority verifies the native Apple owner, atomically fences direct
   assert.equal((await f.post("changes", challenge)).status, 200);
   assert.equal((await f.post("changes", challenge)).status, 403);
   f.env.CALORIE_HOSTED_JOURNAL_ENABLED = "0";
+  const disabled = (await f.rpc(f.full, "get_hosted_journal_status")).result!.structuredContent!.item!;
+  assert.equal(disabled.connected, false);
+  assert.equal(disabled.journalReady, false);
+  assert.equal(disabled.availabilityReason, "hosted_disabled");
   const undispatchedCount = f.calls.length;
   assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "consent_changed");
   assert.equal(f.calls.length, undispatchedCount);
@@ -934,7 +938,11 @@ test("hosted native replacement recovery survives lost acknowledgement and MCP r
   assert.equal(recovered.status, 200);
   assert.equal(recovered.data.nativeRevision, 2);
   assert.equal((await f.post("challenge", { deviceId: initial.deviceId, purpose: "status" })).status, 403);
+  f.env.ICLOUD_WRITES_ENABLED = "0";
   assert.equal((await f.rpc(f.full, "revoke_hosted_journal_access", { confirm: true })).result!.structuredContent!.item!.mcpAllowed, false);
+  const revokeAgain = t.mock.method(f.service, "revokeMcp", async () => { throw new Error("must not resubmit a revoked grant"); });
+  assert.equal((await f.rpc(f.full, "revoke_hosted_journal_access", { confirm: true })).result!.structuredContent!.item!.mcpAllowed, false);
+  assert.equal(revokeAgain.mock.callCount(), 0);
   assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "consent_changed");
   assert.equal((await f.native(replacement, "changes", { epoch: f.state().epoch, cursor: 0, limit: 20 })).status, 200);
   const revoked = await f.native(replacement, "revoke", { epoch: f.state().epoch });
@@ -1023,4 +1031,29 @@ test("hosted migration ticket is revoked across iCloud disconnect/re-pair and a 
   assert.equal((await f.post("enroll/finish", fresh.finish)).status, 200);
   assert.notEqual(f.state().epoch, oldEpoch);
   assert.equal((await f.post("enroll/finish", recovery.finish)).status, 403);
+});
+
+
+test("the companion cannot abort or stage an active hosted authority, even if a defective product returned cancelled", async t => {
+  const f = await hostedFixture(t);
+  const initial = await f.enrollment();
+  assert.equal((await f.post("enroll/finish", initial.finish)).status, 200);
+  const epoch = f.state().epoch;
+  await f.native(initial, "activate", { epoch, count: 3, digest: "a".repeat(64) });
+  const abort = t.mock.method(f.service, "abort", async () => ({ ok: true, data: { ...f.state(), state: "cancelled" } }));
+  assert.equal((await f.native(initial, "abort", { epoch })).status, 403);
+  assert.equal(abort.mock.callCount(), 0);
+  const stage = t.mock.method(f.service, "stage", async () => ({ ok: true, data: { records: [], sequence: 0 } }));
+  assert.equal((await f.native(initial, "stage", { epoch, requestId: uuid, records: [{ kind: "food", id: uuid, sourceModifiedAt: 1, payload: null }] })).status, 403);
+  assert.equal(stage.mock.callCount(), 0);
+  t.mock.method(f.service, "authority", async () => ({ ok: true, data: { ...f.state(), state: "cancelled" } }));
+  assert.equal((await f.rpc(f.full, "get_hosted_journal_status")).result!.structuredContent!.error!.code, "consent_changed");
+  assert.equal(f.sql.prepare("SELECT state FROM icloud_hosted_authorities").get()!.state, "hosted");
+  assert.throws(() => f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(product.id, subject, owner), /hosted authority fenced/);
+});
+
+test("hosted migration setup with no pinned iCloud session reports pairing required", async t => {
+  const f = await hostedFixture(t);
+  f.sql.prepare("DELETE FROM icloud_sessions WHERE product=? AND subject=?").run(product.id, subject);
+  assert.equal((await f.rpc(f.full, "begin_hosted_journal_migration", { confirm: true })).result!.structuredContent!.error!.code, "reconnect_required");
 });

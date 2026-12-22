@@ -91,6 +91,7 @@ const safeErrors: Record<string, string> = {
   invalid_device: "The hosted journal device is not authorized.",
   invalid_enrollment: "Start a new hosted journal enrollment from the MCP.",
   account_mismatch: "Use the Apple Account already paired with Calorie.",
+  reconnect_required: "Pair your Apple Account before starting hosted journal migration.",
   insufficient_scope: "Hosted journal access requires explicit delegated consent.",
   unauthorized: "Hosted journal authorization is unavailable.",
   conflict: "The hosted journal record changed. Read its current version before retrying.",
@@ -185,7 +186,12 @@ export class CalorieHostedJournal {
         device_id=NULL,public_key=NULL,challenge=NULL,claim_id=NULL
       WHERE icloud_hosted_tickets.claim_id IS NULL OR icloud_hosted_tickets.expires_at<=?`)
       .bind(recovery ? "recovery" : "migration", await digest(ticket), expiresAt, this.product.id, subject, now).run();
-    if (saved.meta.changes !== 1) throw failure("busy");
+    if (saved.meta.changes !== 1) {
+      if (!recovery && !await this.env.ICLOUD_DB.prepare("SELECT 1 FROM icloud_sessions WHERE product=? AND subject=?").bind(this.product.id, subject).first()) {
+        throw failure("reconnect_required");
+      }
+      throw failure("busy");
+    }
     return { ticket, expiresAt: iso(expiresAt) };
   }
 
@@ -350,12 +356,15 @@ export class CalorieHostedJournal {
   }
   private async recordState(fence: Fence, state: HostedAuthority) {
     const selected = state.state === "cancelled" ? "aborted" : state.state === "active" ? "hosted" : fence.state;
+    // A confirmed active hosted authority cannot return to iCloud via abort.
+    if (fence.state === "hosted" && selected === "aborted") throw failure("consent_changed");
     const changed = await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_authorities SET state=?,epoch=COALESCE(epoch,?),native_revision=COALESCE(native_revision,?),
       pending_device_id=CASE WHEN ?='aborted' THEN NULL ELSE pending_device_id END,
       pending_public_key=CASE WHEN ?='aborted' THEN NULL ELSE pending_public_key END,
       pending_native_revision=CASE WHEN ?='aborted' THEN NULL ELSE pending_native_revision END
-      WHERE product=? AND subject=? AND apple_owner=? AND device_id=? AND (epoch IS NULL OR epoch=?)`)
-      .bind(selected, state.epoch, state.nativeRevision, selected, selected, selected, this.product.id, fence.subject, fence.apple_owner, fence.device_id, state.epoch).run();
+      WHERE product=? AND subject=? AND apple_owner=? AND device_id=? AND (epoch IS NULL OR epoch=?)
+        AND NOT (state='hosted' AND ?!='hosted') AND NOT (state='aborted' AND ?!='aborted')`)
+      .bind(selected, state.epoch, state.nativeRevision, selected, selected, selected, this.product.id, fence.subject, fence.apple_owner, fence.device_id, state.epoch, selected, selected).run();
     if (changed.meta.changes !== 1) throw failure("consent_changed");
   }
 
@@ -377,7 +386,8 @@ export class CalorieHostedJournal {
       // Lost acknowledgements can be recovered via status; do not re-enable a
       // revoked native grant or recreate cancelled staging.
       if (action === "abort" && state.state === "cancelled" || action === "revoke" && !state.nativeAllowed) return state;
-      if (action === "revoke" && state.state !== "active" || !state.nativeAllowed || fence.native_revision !== state.nativeRevision) throw failure("consent_changed");
+      if ((action === "abort" && state.state !== "staging") || (action === "revoke" && state.state !== "active") ||
+        !state.nativeAllowed || fence.native_revision !== state.nativeRevision) throw failure("consent_changed");
       const principal = await this.principal(fence);
       const service = this.service();
       const grant = { ...parsed, nativeRevision: fence.native_revision! };
@@ -386,7 +396,8 @@ export class CalorieHostedJournal {
       await this.recordState(fence, result);
       return result;
     }
-    if (!this.canOperate(fence.subject) || !state.nativeAllowed || fence.native_revision !== state.nativeRevision) throw failure("consent_changed");
+    const requiredState = action === "stage" || action === "activate" ? "staging" : "active";
+    if (!this.canOperate(fence.subject) || state.state !== requiredState || !state.nativeAllowed || fence.native_revision !== state.nativeRevision) throw failure("consent_changed");
     const principal = await this.principal(fence), service = this.service();
     const bind = <T extends { epoch: string }>(parsed: T) => {
       if (parsed.epoch !== state.epoch) throw failure("consent_changed");
@@ -405,22 +416,30 @@ export class CalorieHostedJournal {
     }
   }
 
-  async mcp(fence: Fence, authorization: string, name: string, args: unknown, write: boolean) {
+  async mcp(fence: Fence, authorization: string, name: string, args: unknown, write: boolean, writesAvailable: boolean) {
     const state = await this.status(fence), principal = await this.principal(fence);
     if (write) z.object({ confirm: z.literal(true) }).passthrough().parse(args);
     if (name === "get_icloud_connection" || name === "get_hosted_journal_status") {
       if (name === "get_icloud_connection") z.strictObject({ checkJournal: z.boolean().optional() }).parse(args);
       else z.strictObject({}).parse(args);
+      const enabled = this.canOperate(fence.subject);
+      const available = enabled && state.state === "active" && state.mcpAllowed;
       return { data: {
-        backend: "hosted-journal", connected: state.state === "active" && state.mcpAllowed,
-        journalReady: state.state === "active", state: state.state, mcpAllowed: state.mcpAllowed,
+        backend: "hosted-journal", connected: available, journalReady: available,
+        state: state.state, mcpAllowed: state.mcpAllowed, writesAvailable: available && writesAvailable,
+        availabilityReason: available ? null : !enabled ? "hosted_disabled" : state.state === "frozen" ? "authority_frozen" : state.state !== "active" ? "migration_pending" : "consent_changed",
         nativeAllowed: state.nativeAllowed, deviceExecution: { available: false, jobsEnabled: false, device: null },
         supportedTools: [...hostedJournalTools],
       } };
     }
     if (name === "revoke_hosted_journal_access") {
       z.strictObject({ confirm: z.literal(true) }).parse(args);
-      const result = checked(authoritySchema, await this.service().revokeMcp(principal, { authorization, epoch: state.epoch, consentRevision: state.consentRevision }));
+      if (state.state !== "active") throw failure("consent_changed");
+      // If a prior revocation acknowledgement was lost, authoritative status
+      // already confirms the revoked grant. Do not resubmit with a new revision.
+      const result = state.mcpAllowed
+        ? checked(authoritySchema, await this.service().revokeMcp(principal, { authorization, epoch: state.epoch, consentRevision: state.consentRevision }))
+        : state;
       if (result.epoch !== state.epoch || result.mcpAllowed) throw failure("unavailable");
       return { data: { backend: "hosted-journal", mcpAllowed: false, journalReady: result.state === "active" } };
     }
