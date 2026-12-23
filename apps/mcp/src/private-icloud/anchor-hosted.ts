@@ -22,7 +22,9 @@ const recordFields = { ...key, payload, version: epoch, modifiedAt: hostedIntege
 const record = z.strictObject(recordFields).refine(isSafeHostedAnchorRecord);
 const recordsResult = z.strictObject({ records: z.array(record).max(20), sequence });
 const changesResult = z.strictObject({ changes: z.array(z.strictObject({ sequence: revision, record })).max(20), nextCursor: sequence, hasMore: z.boolean() });
-const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.strictObject({ ...key, payload, sourceModifiedAt: hostedInteger }).refine(row=>{
+// Swift Codable omits nil optional fields. Normalize those omissions only
+// when parsing authenticated native requests, after the raw bytes are signed.
+const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.strictObject({ ...key, payload:payload.default(null), sourceModifiedAt: hostedInteger }).refine(row=>{
   if(row.kind!=="actualEntry"&&row.kind!=="threeThing"&&!quarterKinds.some(kind=>kind===row.kind))return true;
   if(!isSafeHostedAnchorRecord(row))return false;
   if(row.kind!=="quarterActivityAttribution"||row.payload===null)return true;
@@ -30,7 +32,7 @@ const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.s
   return attribution.sourceVersion===null&&attribution.basisVersion===null;
 })).min(1).max(20) });
 const activateArgs = z.strictObject({ epoch, count: hostedInteger.min(1).max(20_000), digest: hostedTicket });
-const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(z.strictObject({ ...key, payload, expectedVersion: epoch.nullable() })
+const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(z.strictObject({ ...key, payload:payload.default(null), expectedVersion: epoch.nullable().default(null) })
   .refine(row=>!quarterKinds.some(kind=>kind===row.kind)&&((row.kind!=="actualEntry"&&row.kind!=="threeThing")||isSafeHostedAnchorRecord(row)))).min(1).max(20) });
 const changesArgs = z.strictObject({ epoch, cursor: sequence, limit: hostedInteger.min(1).max(20) });
 const eraseArgs = z.strictObject({ epoch, sequence, count: hostedInteger.min(0).max(20_000), digest: hostedTicket, confirm: z.literal(true) });

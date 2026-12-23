@@ -1447,6 +1447,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const members=new Set<string>(), receipts=new Map<string,object>();
   let unsafeRecord=false,duplicatePayload=false,wrongHistoryReceipt=false;
   let stageCalls=0,rawCommitCalls=0,quarterWrites=0,attributionCalls=0;
+  let lastRawCommit:unknown, omitStageReceiptPayload=false;
   const quarterGoal={quarter:"2027Q1",pillarID:"learning",name:null,outcome:"Synthetic outcome",commitment:"Synthetic commitment",generation:uuid};
   const quarterRecord={kind:"quarterGoal",id:"2027Q1/learning",version:uuid,modifiedAt:100,payload:JSON.stringify(quarterGoal)};
   const historicalActual={title:"Recorded work",start:"2027-03-08T08:00:00Z",end:"2027-03-08T08:10:00Z",sourcePlanID:uuid,sourceSessionID:crypto.randomUUID(),privateDeletionProtected:false};
@@ -1507,9 +1508,9 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     async stage(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number};records:{kind:string;id:string;payload:string|null;sourceModifiedAt:number}[]}) {
       assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);
       stageCalls++;assert.equal(input.records.length,1);
-      return ok({records:input.records.map(row=>({kind:row.kind,id:row.id,payload:row.payload,version:uuid,modifiedAt:row.sourceModifiedAt})),sequence:state.sequence});
+      return ok({records:input.records.map(row=>({kind:row.kind,id:row.id,...(omitStageReceiptPayload?{}:{payload:row.payload}),version:uuid,modifiedAt:row.sourceModifiedAt})),sequence:state.sequence});
     },
-    async nativeCommit(){rawCommitCalls++;return ok({records:[],sequence:state.sequence});},
+    async nativeCommit(_principal:HostedPrincipal,input:{mutations:unknown[]}){rawCommitCalls++;lastRawCommit=input.mutations;return ok({records:[],sequence:state.sequence});},
     async activate(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number}}) {
       assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);
       state.state="active";state.mcpAllowed=true;return ok({...state});
@@ -1649,7 +1650,17 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   await hosted.native("stage",await signed(first,"stage",actualStage));
   await hosted.native("stage",await signed(first,"stage",stage));
   await hosted.native("stage",await signed(first,"stage",{...attributionStage,records:[{...attributionStage.records[0]!,payload:JSON.stringify({...activity,sourceVersion:null,basisVersion:null})}]}));
-  assert.equal(stageCalls,3);
+  const omittedStage={epoch:uuid,requestId:crypto.randomUUID(),records:[{kind:"actualEntry",id:uuid,sourceModifiedAt:102}]};
+  const signedOmittedStage=await signed(first,"stage",omittedStage);
+  await assert.rejects(hosted.native("stage",{...signedOmittedStage,payload:JSON.stringify({...omittedStage,records:[{...omittedStage.records[0]!,payload:null}]})}),err("invalid_device"));
+  const stagedTombstone=await hosted.native("stage",signedOmittedStage) as {records:{payload:string|null}[]};
+  assert.equal(stagedTombstone.records[0]!.payload,null);
+  await assert.rejects(hosted.native("stage",await signed(first,"stage",{...omittedStage,records:[{...omittedStage.records[0]!,kind:"unapprovedPrivateKind"}]})));
+  await assert.rejects(hosted.native("stage",await signed(first,"stage",{...omittedStage,records:[{kind:"quarterGoal",id:"invalid-private-key",sourceModifiedAt:102}]})));
+  assert.equal(stageCalls,4);
+  omitStageReceiptPayload=true;
+  await assert.rejects(hosted.native("stage",await signed(first,"stage",{...omittedStage,requestId:crypto.randomUUID()})),err("unavailable"));
+  omitStageReceiptPayload=false;
   const activation=await signed(first,"activate",{epoch:uuid,count:1,digest:"a".repeat(64)});
   assert.equal((await hosted.native("activate",activation) as HostedAuthority).state,"active");
   await assert.rejects(hosted.native("activate",activation),err("invalid_device"));
@@ -1689,6 +1700,9 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const save={...goalDefinition,action:"save_quarter_goal",expectedVersion:null,requestId:uuid,confirm:true};
   assert.equal((await f.rpc(readBearer,"tools/call","anchor_hosted_execute",save,worker,selected)).result?.structuredContent?.error?.code,"insufficient_scope");
   assert.equal(quarterWrites,0);
+  const {expectedVersion:omittedMcpVersion,...invalidMcpSave}=save;
+  assert.equal((await f.rpc(bearer,"tools/call","anchor_hosted_execute",invalidMcpSave,worker,selected)).result?.structuredContent?.error?.code,"invalid_input");
+  assert.equal(quarterWrites,0);
   assert.equal((await f.rpc(bearer,"tools/call","anchor_hosted_execute",save,worker,selected)).result?.isError,false);
   assert.equal(quarterWrites,1);
   const forbidden=await f.rpc(bearer,"tools/call","anchor_hosted_execute",attributionAction,worker,selected);
@@ -1709,6 +1723,20 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal(rawCommitCalls,0);
   await hosted.native("commit",await signed(second,"commit",actualCommit));
   assert.equal(rawCommitCalls,1);
+  const omittedCommit={epoch:uuid,requestId:crypto.randomUUID(),mutations:[{kind:"actualEntry",id:uuid,expectedVersion:uuid}]};
+  const signedOmittedCommit=await signed(second,"commit",omittedCommit);
+  await assert.rejects(hosted.native("commit",{...signedOmittedCommit,payload:JSON.stringify({...omittedCommit,mutations:[{...omittedCommit.mutations[0]!,payload:null}]})}),err("invalid_device"));
+  await hosted.native("commit",signedOmittedCommit);
+  assert.deepEqual(lastRawCommit,[{...omittedCommit.mutations[0]!,payload:null}]);
+  const omittedVersion={epoch:uuid,requestId:crypto.randomUUID(),mutations:[{kind:"actualEntry",id:uuid,payload:actualRecord.payload}]};
+  await hosted.native("commit",await signed(second,"commit",omittedVersion));
+  assert.deepEqual(lastRawCommit,[{...omittedVersion.mutations[0]!,expectedVersion:null}]);
+  const omittedBoth={epoch:uuid,requestId:crypto.randomUUID(),mutations:[{kind:"actualEntry",id:uuid}]};
+  await hosted.native("commit",await signed(second,"commit",omittedBoth));
+  assert.deepEqual(lastRawCommit,[{...omittedBoth.mutations[0]!,payload:null,expectedVersion:null}]);
+  await assert.rejects(hosted.native("commit",await signed(second,"commit",{...omittedBoth,mutations:[{kind:"quarterGoal",id:"2027Q1/learning"}]})));
+  await assert.rejects(hosted.native("commit",await signed(second,"commit",{...omittedBoth,mutations:[{kind:"unapprovedPrivateKind",id:uuid}]})));
+  assert.equal(rawCommitCalls,4);
   const deletion={action:"delete_schedule_occurrence",id:uuid,expectedVersion:uuid,day:week.weekStart,timeZone:week.timeZone,
     expectedExclusionVersion:null,requestId:crypto.randomUUID(),confirm:true};
   const archived=await f.rpc(bearer,"tools/call","anchor_hosted_execute",deletion,worker,selected);
