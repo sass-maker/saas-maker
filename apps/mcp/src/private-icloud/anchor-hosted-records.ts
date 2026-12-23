@@ -70,7 +70,10 @@ export function isSafeHostedAnchorRecord(record:WireRecord) {
     const kind=quarterKinds.find(value=>value===record.kind);
     if((kind||record.kind==="actualEntry")&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
     const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
-    return kind?quarterRecordIdentity(kind,record.id,parsed):record.kind!=="actualEntry"||uuid.safeParse(record.id).success;
+    if(kind)return quarterRecordIdentity(kind,record.id,parsed);
+    if(record.kind!=="actualEntry")return true;
+    const actual=parsed as z.infer<typeof schemas.actualEntry>|null;
+    return uuid.safeParse(record.id).success&&(!actual?.sourceSessionID||actual.sourcePlanID===record.id);
   } catch { return false; }
 }
 export function projectMcpRecord<T extends WireRecord>(record:T):T {

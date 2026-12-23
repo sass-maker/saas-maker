@@ -1637,7 +1637,8 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const leakedActual=JSON.stringify({...historicalActual,privateNote:"hidden"});
   const duplicateActual='{"sourceSessionID":"hidden",'+actualRecord.payload.slice(1);
   for(const payload of [leakedActual,duplicateActual,JSON.stringify({...historicalActual,sourceSessionID:null}),
-    JSON.stringify({...historicalActual,sourceSessionID:"11111111-1111-0111-1111-111111111111"})]) {
+    JSON.stringify({...historicalActual,sourceSessionID:"11111111-1111-0111-1111-111111111111"}),
+    JSON.stringify({...historicalActual,sourcePlanID:crypto.randomUUID()})]) {
     await assert.rejects(hosted.native("stage",await signed(first,"stage",{...actualStage,records:[{...actualStage.records[0]!,payload}]})));
   }
   assert.equal(stageCalls,0);
@@ -1696,7 +1697,8 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   await assert.rejects(hosted.native("commit",await signed(second,"commit",{epoch:uuid,requestId:uuid,mutations:[{kind:quarterRecord.kind,id:quarterRecord.id,payload:quarterRecord.payload,expectedVersion:uuid}]})));
   const actualCommit={epoch:uuid,requestId:crypto.randomUUID(),mutations:[{kind:actualRecord.kind,id:actualRecord.id,payload:actualRecord.payload,expectedVersion:uuid}]};
   for(const payload of [leakedActual,duplicateActual,JSON.stringify({...historicalActual,sourceSessionID:null}),
-    JSON.stringify({...historicalActual,sourceSessionID:"11111111-1111-0111-1111-111111111111"})]) {
+    JSON.stringify({...historicalActual,sourceSessionID:"11111111-1111-0111-1111-111111111111"}),
+    JSON.stringify({...historicalActual,sourcePlanID:crypto.randomUUID()})]) {
     await assert.rejects(hosted.native("commit",await signed(second,"commit",{...actualCommit,mutations:[{...actualCommit.mutations[0]!,payload}]})));
   }
   assert.equal(rawCommitCalls,0);

@@ -153,7 +153,8 @@ test("scheduled deletion receipts may preserve only the same block's exact safe 
   assert.equal(isSafeHostedAnchorRecord(safe),true);
   assert.equal(isSafeHostedAnchorRecord(row("actualEntry",id,data) as typeof safe),true);
   for(const invalid of [{...data,sourceSessionID:null},{...data,sourceSessionID:"external-session-key"},{...data,sourceSessionID:"11111111-1111-0111-1111-111111111111"},
-    {...data,sourceSessionID:"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"},{...data,privateNote:"hidden"}]) {
+    {...data,sourceSessionID:"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"},
+    {...data,sourceSessionID:other,sourcePlanID:null},{...data,sourceSessionID:other,sourcePlanID:other},{...data,privateNote:"hidden"}]) {
     assert.equal(isSafeHostedAnchorRecord(row("actualEntry",id,invalid) as typeof safe),false);
   }
   assert.equal(isSafeHostedAnchorRecord({...safe,id:"external-actual-key"}),false);
