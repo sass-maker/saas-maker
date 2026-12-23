@@ -1448,6 +1448,16 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   let unsafeRecord=false,duplicatePayload=false,wrongHistoryReceipt=false;
   let stageCalls=0,rawCommitCalls=0,quarterWrites=0,attributionCalls=0;
   let lastRawCommit:unknown, omitStageReceiptPayload=false;
+  const watchCursor="22222222-2222-4222-8222-222222222222",watchTimestamp="2027-03-08T08:00:00Z";
+  const watchGoalRecord={kind:"goal",id:uuid,version:uuid,modifiedAt:100,payload:JSON.stringify({title:"Synthetic Watch goal",createdAt:watchTimestamp,archivedAt:null,tintIndex:1,symbolName:"book",themeRaw:"learning"})};
+  const idleWatchTimer={logicalTimer:true,deviceEffectsConfirmed:false,timer:{kind:"timerState",id:"active",version:uuid,modifiedAt:100,
+    payload:JSON.stringify({activeSessionID:null,planBlockID:null,capturePending:false})},session:null,elapsedSeconds:0,deadline:null};
+  const runningWatchTimer={...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:uuid,planBlockID:null,capturePending:false})},
+    session:{kind:"focusSession",id:uuid,version:uuid,modifiedAt:100,payload:JSON.stringify({startedAt:watchTimestamp,endedAt:null,plannedSeconds:600,bankedSeconds:30,
+      runningSince:watchTimestamp,stateRaw:"running",endReasonRaw:null,pausedAt:null,intent:"Synthetic Watch focus",computerActiveSeconds:0,computerAwaySeconds:0,goalID:null,projectID:null,tagIDStrings:[]})},
+    elapsedSeconds:120,deadline:Date.parse(watchTimestamp)+570_000};
+  let watchTimerReply:unknown=idleWatchTimer,watchGoalsReply:unknown={records:[watchGoalRecord],nextAfterID:watchCursor,sequence:0};
+  let watchTimerCalls=0,watchGoalCalls=0;
   const quarterGoal={quarter:"2027Q1",pillarID:"learning",name:null,outcome:"Synthetic outcome",commitment:"Synthetic commitment",generation:uuid};
   const quarterRecord={kind:"quarterGoal",id:"2027Q1/learning",version:uuid,modifiedAt:100,payload:JSON.stringify(quarterGoal)};
   const historicalActual={title:"Recorded work",start:"2027-03-08T08:00:00Z",end:"2027-03-08T08:10:00Z",sourcePlanID:uuid,sourceSessionID:crypto.randomUUID(),privateDeletionProtected:false};
@@ -1552,6 +1562,12 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     },
     async nativeSemantic(_principal:HostedPrincipal,input:{grant:{deviceId:string;nativeRevision:number};name:string;arguments:object}) {
       assert.ok(members.has(input.grant.deviceId));assert.equal(input.grant.nativeRevision,state.nativeRevision);
+      if(input.name==="anchor_hosted_timer_status") {
+        assert.deepEqual(input.arguments,{});watchTimerCalls++;return ok(watchTimerReply);
+      }
+      if(input.name==="anchor_hosted_list_records") {
+        assert.equal((input.arguments as {kind:string}).kind,"goal");watchGoalCalls++;return ok(watchGoalsReply);
+      }
       if(input.name==="anchor_hosted_get_quarter_goal_review")return ok(review);
       if(input.name==="anchor_hosted_get_planner_day")return ok({day:"2026-12-23",timeZone:"UTC",kind:"confirmation",confirmation:null,baselineHash:"c".repeat(64),version:"a".repeat(64),sequence:state.sequence});
       if(input.name==="anchor_hosted_execute") {
@@ -1579,9 +1595,31 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const wrongBearer=await f.grant("anchor.read anchor.icloud.write",otherSubject,selected);
   const other=await f.rpc(wrongBearer,"tools/list",undefined,undefined,worker,selected);
   assert.ok(!other.result?.tools?.some(tool=>tool.name==="begin_hosted_journal_migration"));
-  async function prepare(operation:"migration"|"add"|"replace"="migration",replacedDeviceId?:string,webToken="owner-web-token") {
+  async function assertUnreserved(ticket:string) {
+    const row=f.sql.prepare("SELECT device_id,public_key,challenge FROM icloud_hosted_replica_tickets WHERE product='anchor' AND ticket_hash=?").get(await digest(ticket));
+    assert.ok(row);assert.equal(row.device_id,null);assert.equal(row.public_key,null);assert.equal(row.challenge,null);
+  }
+  async function prepare(operation:"migration"|"add"|"replace"="migration",replacedDeviceId?:string,webToken="owner-web-token",activeReplicaOnly=false) {
     const signerKey=await signer(), ticket=(await hosted.begin(subject,operation,replacedDeviceId,`Bearer ${bearer}`)).ticket;
-    const start=await hosted.start({ticket,publicKey:signerKey.publicKey});
+    const input={ticket,publicKey:signerKey.publicKey,...(activeReplicaOnly?{activeReplicaOnly:true as const}:{})};
+    if(operation==="migration"&&webToken==="other-web-token") {
+      await assert.rejects(hosted.request("/icloud/hosted/enroll/start",{...input,activeReplicaOnly:true}),err("invalid_enrollment"));
+      await assert.rejects(hosted.request("/icloud/hosted/enroll/start",{...input,activeReplicaOnly:false}));
+      await assertUnreserved(ticket);
+    }
+    if(operation==="add"&&activeReplicaOnly) {
+      const currentEpoch=state.epoch;
+      try {
+        state.epoch=crypto.randomUUID();
+        await assert.rejects(hosted.request("/icloud/hosted/enroll/start",input),err("consent_changed"));
+        await assertUnreserved(ticket);
+      } finally { state.epoch=currentEpoch; }
+    }
+    const start=await hosted.request("/icloud/hosted/enroll/start",input) as Awaited<ReturnType<typeof hosted.start>>;
+    if(activeReplicaOnly) {
+      const retry=await hosted.request("/icloud/hosted/enroll/start",input) as Awaited<ReturnType<typeof hosted.start>>;
+      assert.equal(retry.deviceId,start.deviceId);assert.equal(retry.challenge,start.challenge);
+    }
     assert.equal(start.appleOwnerFingerprint,await digest(owner));
     const finish={ticket,deviceId:start.deviceId,challenge:start.challenge,webToken,
       signature:await signerKey.sign("enroll",start.deviceId,start.challenge,webToken,"fleet-icloud-hosted-v1","anchor")};
@@ -1623,6 +1661,15 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal(legacyCommitted,true);
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_replica_discarded WHERE product='anchor'").get()?.count,0);
   await assert.rejects(hosted.begin(subject,"add"),err("busy"));
+  // An elected recovery ticket during staging must remain unclaimed by a
+  // Watch, even if the sole previous replica has been revoked.
+  members.delete(first.start.deviceId);
+  const stagingRecovery=(await hosted.begin(subject,"add")).ticket,watchKey=await signer();
+  await assert.rejects(hosted.request("/icloud/hosted/enroll/start",{ticket:stagingRecovery,publicKey:watchKey.publicKey,activeReplicaOnly:true}),err("consent_changed"));
+  await assertUnreserved(stagingRecovery);
+  members.add(first.start.deviceId);
+  const stagingRead=await signed(first,"semantic",{epoch:uuid,name:"anchor_hosted_timer_status",arguments:{}});
+  await assert.rejects(hosted.native("semantic",stagingRead),err("consent_changed"));assert.equal(watchTimerCalls,0);
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,0);
   assert.throws(()=>f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner));
   assert.throws(()=>f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,otherSubject,owner));
@@ -1664,12 +1711,56 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const activation=await signed(first,"activate",{epoch:uuid,count:1,digest:"a".repeat(64)});
   assert.equal((await hosted.native("activate",activation) as HostedAuthority).state,"active");
   await assert.rejects(hosted.native("activate",activation),err("invalid_device"));
-  const second=await prepare("add");
+  const second=await prepare("add",undefined,"owner-web-token",true);
   failAdd=true;
   await assert.rejects(hosted.finish(second.finish),/lost response/u);
   // The original pending key and signed status recover the committed grant.
   assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
   assert.equal((await hosted.native("status",await signed(first,"status",{})) as HostedAuthority).nativeAllowed,true);
+  const watchTimerQuery={epoch:uuid,name:"anchor_hosted_timer_status",arguments:{}};
+  const watchGoalQuery={epoch:uuid,name:"anchor_hosted_list_records",arguments:{kind:"goal",limit:1}};
+  const signedWatchTimer=await signed(second,"semantic",watchTimerQuery);
+  assert.deepEqual(await hosted.native("semantic",signedWatchTimer),idleWatchTimer);
+  await assert.rejects(hosted.native("semantic",signedWatchTimer),err("invalid_device"));
+  await assert.rejects(hosted.native("semantic",await signed(second,"semantic",{...watchTimerQuery,arguments:{unexpected:true}})));
+  assert.equal(watchTimerCalls,1);
+  watchTimerReply=runningWatchTimer;
+  assert.deepEqual(await hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),runningWatchTimer);
+  watchTimerReply={...runningWatchTimer,timer:{...runningWatchTimer.timer,payload:JSON.stringify({activeSessionID:watchCursor,planBlockID:null,capturePending:false})}};
+  await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  const watchSessionPayload=JSON.parse(runningWatchTimer.session.payload);
+  const pausedWatchTimer={...runningWatchTimer,session:{...runningWatchTimer.session,payload:JSON.stringify({...watchSessionPayload,stateRaw:"paused",runningSince:null,pausedAt:watchTimestamp})},elapsedSeconds:30,deadline:null};
+  watchTimerReply=pausedWatchTimer;
+  assert.deepEqual(await hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),pausedWatchTimer);
+  for(const wrongSession of [{...watchSessionPayload,runningSince:null},{...watchSessionPayload,endedAt:watchTimestamp},
+      {...watchSessionPayload,stateRaw:"paused",runningSince:watchTimestamp},{...watchSessionPayload,stateRaw:"paused",runningSince:null,endedAt:watchTimestamp}]) {
+    watchTimerReply={...runningWatchTimer,session:{...runningWatchTimer.session,payload:JSON.stringify(wrongSession)}};
+    await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  }
+  for(const invalidTimer of [{...runningWatchTimer,deadline:runningWatchTimer.deadline+1000},
+    {...runningWatchTimer,elapsedSeconds:29},{...pausedWatchTimer,elapsedSeconds:31},
+    {...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:null,planBlockID:null,capturePending:true})}},
+    {...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:null,planBlockID:uuid,capturePending:false})}}]) {
+    watchTimerReply=invalidTimer;
+    await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  }
+  watchTimerReply=idleWatchTimer;
+  for(const arguments_ of [{kind:"planBlock"},{kind:"quarterGoal"},{kind:"goal",limit:21},{kind:"goal",afterID:"private-provider-key"}]) {
+    await assert.rejects(hosted.native("semantic",await signed(second,"semantic",{...watchGoalQuery,arguments:arguments_})));
+  }
+  assert.equal(watchGoalCalls,0);
+  assert.deepEqual(await hosted.native("semantic",await signed(second,"semantic",watchGoalQuery)),watchGoalsReply);
+  watchGoalsReply={records:[],nextAfterID:watchCursor,sequence:0};
+  assert.deepEqual(await hosted.native("semantic",await signed(second,"semantic",{...watchGoalQuery,arguments:{kind:"goal",afterID:uuid,limit:1}})),watchGoalsReply);
+  for(const badPage of [
+    {records:[{...watchGoalRecord,kind:"savedTag",payload:JSON.stringify({name:"Synthetic tag",createdAt:watchTimestamp,archivedAt:null,tintIndex:1})}],nextAfterID:null,sequence:0},
+    {records:[watchGoalRecord,watchGoalRecord],nextAfterID:null,sequence:0},
+    {records:[watchGoalRecord],nextAfterID:"00000000-0000-0000-0000-000000000000",sequence:0},
+    {records:[{...watchGoalRecord,payload:JSON.stringify({...JSON.parse(watchGoalRecord.payload),privateNote:"hidden"})}],nextAfterID:null,sequence:0},
+  ]) {
+    watchGoalsReply=badPage;
+    await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchGoalQuery)),err("unavailable"));
+  }
   const command={epoch:uuid,name:"anchor_hosted_timer_command",arguments:{requestId:uuid,confirm:true,action:"pause_focus",sessionID:uuid,
     expectedTimerVersion:uuid,expectedSessionVersion:uuid}};
   const invalid=await signed(first,"semantic",{...command,arguments:{...command.arguments,confirm:false}});
@@ -1767,7 +1858,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal(preserveCalls,1);
   await assert.rejects(hosted.native("semantic",await signed(second,"semantic",{epoch:uuid,name:"anchor_hosted_execute",arguments:{...protectedDelete,preservePrivate:false}})));
   assert.equal(preserveCalls,1);
-  let replacement=await prepare("replace",first.start.deviceId);
+  let replacement=await prepare("replace",first.start.deviceId,"owner-web-token",true);
   await hosted.finish(replacement.finish);
   for(let index=0;index<22;index++) {
     replacement=await prepare("replace",replacement.start.deviceId);

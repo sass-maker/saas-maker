@@ -5,13 +5,14 @@ import { digest, randomTicket } from "./session.js";
 import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollmentStart, hostedEnrollmentFinish,
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
-import { isSafeHostedAnchorRecord, projectMcpRecord } from "./anchor-hosted-records.js";
+import { isSafeHostedAnchorRecord, projectMcpRecord, anchorHostedRecordUUID } from "./anchor-hosted-records.js";
 import { checkQuarterReview,checkQuarterMutationReceipt,quarterKinds } from "./anchor-quarter-goal-policy.js";
-import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
+import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, anchorHostedNativeGoalListInput, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
 type Purpose = z.infer<typeof purpose>;
 const challengeInput = z.strictObject({ deviceId: hostedTicket, purpose });
+const anchorEnrollmentStart = hostedEnrollmentStart.extend({activeReplicaOnly:z.literal(true).optional()});
 const epoch = hostedEpoch;
 const revision = hostedRevision;
 const sequence = hostedInteger.min(0);
@@ -37,7 +38,7 @@ const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(
 const changesArgs = z.strictObject({ epoch, cursor: sequence, limit: hostedInteger.min(1).max(20) });
 const eraseArgs = z.strictObject({ epoch, sequence, count: hostedInteger.min(0).max(20_000), digest: hostedTicket, confirm: z.literal(true) });
 const authorizeArgs = z.strictObject({ epoch, consentRevision: revision, confirm: z.literal(true) });
-const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command", "anchor_hosted_get_planner_day",
+const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command", "anchor_hosted_timer_status", "anchor_hosted_list_records", "anchor_hosted_get_planner_day",
     "anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift"]),
   arguments: z.record(z.string(),z.unknown()) });
 const semanticResult = z.strictObject({ state: z.literal("applied"), sequence, records: z.array(record).max(20),
@@ -175,6 +176,34 @@ function checkedMcpData(name:string,value:unknown,args:object) {
     default:throw failure("unsupported");
   }
 }
+function checkedNativeGoalPage(value:unknown,args:unknown) {
+  const result=checked(listResult,value),query=anchorHostedNativeGoalListInput.parse(args);
+  const after=query.afterID??"",ids=result.records.map(row=>row.id);
+  // Product pages may end on a tombstone, so the next cursor can exceed the
+  // last live row. The cursor and every returned ID must still advance.
+  if(result.records.length>(query.limit??20)||result.records.some((row,index)=>row.kind!=="goal"||
+    !anchorHostedRecordUUID.safeParse(row.id).success||row.id<=(ids[index-1]??after))||
+    result.nextAfterID!==null&&(!anchorHostedRecordUUID.safeParse(result.nextAfterID).success||
+      result.nextAfterID<=after||result.nextAfterID<(ids.at(-1)??after)))throw failure("unavailable");
+  return {...result,records:result.records.map(projectMcpRecord)};
+}
+function checkedNativeTimerStatus(value:unknown) {
+  const result=checked(timerStatusResult,value);
+  const pointer=z.object({activeSessionID:anchorHostedRecordUUID.nullable(),planBlockID:anchorHostedRecordUUID.nullable(),capturePending:z.boolean()}).parse(JSON.parse(result.timer.payload));
+  if(result.timer.id!=="active"||pointer.activeSessionID!==(result.session?.id??null))throw failure("unavailable");
+  if(result.session) {
+    const lifecycle=z.object({stateRaw:z.enum(["running","paused"]),runningSince:z.iso.datetime({offset:true}).nullable(),endedAt:z.null(),
+      plannedSeconds:z.number().int().nonnegative(),bankedSeconds:z.number().nonnegative()}).safeParse(JSON.parse(result.session.payload));
+    if(!lifecycle.success)throw failure("unavailable");
+    const session=lifecycle.data,running=session.stateRaw==="running";
+    if(running!==(session.runningSince!==null)||result.elapsedSeconds<session.bankedSeconds||
+      (!running&&result.elapsedSeconds!==session.bankedSeconds))throw failure("unavailable");
+    const deadline=running&&session.runningSince!==null&&session.plannedSeconds>0
+      ?Date.parse(session.runningSince)+Math.round(Math.max(0,session.plannedSeconds-session.bankedSeconds)*1000):null;
+    if(result.deadline!==deadline)throw failure("unavailable");
+  } else if(result.elapsedSeconds!==0||result.deadline!==null||pointer.planBlockID!==null||pointer.capturePending)throw failure("unavailable");
+  return {...result,timer:projectMcpRecord(result.timer),session:result.session&&projectMcpRecord(result.session)};
+}
 function checkedPlannerDay(value:unknown,args:unknown) {
   const result=checked(plannerDayResult,value), query=anchorHostedPlannerDayInput.parse(args);
   if(result.day!==query.day||result.timeZone!==query.timeZone||
@@ -295,9 +324,18 @@ export class AnchorHostedJournal {
     if (!row || !this.canStart(row.subject)) throw failure("invalid_enrollment");
     return row;
   }
-  async start(input: z.infer<typeof hostedEnrollmentStart>) {
+  async start(input: z.infer<typeof anchorEnrollmentStart>) {
     await importDeviceKey(input.publicKey);
     const hash = await digest(input.ticket), before = await this.ticket(hash);
+    if(input.activeReplicaOnly) {
+      // A Watch must never claim the initial migration or a staging recovery
+      // ticket. Verify the current product authority before reserving a key.
+      if(before.operation==="migration"||!before.epoch)throw failure("invalid_enrollment");
+      const fence=await this.forSubject(before.subject);
+      if(!fence||fence.epoch!==before.epoch||fence.apple_owner!==before.apple_owner)throw failure("consent_changed");
+      const state=checked(hostedAuthoritySchema,await this.service().authority(await this.principal(fence),{}));
+      if(state.state!=="active"||state.epoch!==before.epoch)throw failure("consent_changed");
+    }
     if (!before.public_key) await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_replica_tickets SET device_id=?,public_key=?,challenge=?
       WHERE product=? AND ticket_hash=? AND expires_at>? AND claim_id IS NULL AND public_key IS NULL`)
       .bind(randomTicket(), input.publicKey, randomTicket(), this.product.id, hash, Date.now()).run();
@@ -572,6 +610,8 @@ export class AnchorHostedJournal {
         const parsed = semanticArgs.parse(args);
         if (Object.hasOwn(parsed.arguments,"epoch")) throw failure("invalid_input");
         const response = await service.nativeSemantic(principal,bind({...parsed,arguments:parseAnchorHostedTool(parsed.name,parsed.arguments,true) as typeof parsed.arguments}));
+        if (parsed.name === "anchor_hosted_timer_status") return checkedNativeTimerStatus(response);
+        if (parsed.name === "anchor_hosted_list_records") return checkedNativeGoalPage(response,parsed.arguments);
         if (parsed.name === "anchor_hosted_get_planner_day") {
           const data = checkedPlannerDay(response,parsed.arguments);
           if (encoder.encode(JSON.stringify(data)).byteLength > 300_000) throw failure("unavailable");
@@ -667,7 +707,7 @@ export class AnchorHostedJournal {
   }
   async request(path:string,input:unknown) {
     switch(path) {
-      case "/icloud/hosted/enroll/start": return this.start(hostedEnrollmentStart.parse(input));
+      case "/icloud/hosted/enroll/start": return this.start(anchorEnrollmentStart.parse(input));
       case "/icloud/hosted/enroll/finish": return this.finish(hostedEnrollmentFinish.parse(input));
       case "/icloud/hosted/challenge": return this.challenge(challengeInput.parse(input));
       default: return this.native(purpose.parse(path.slice("/icloud/hosted/".length)),hostedSignedInput.parse(input));
