@@ -61,8 +61,12 @@ const schemas = {
   timerState: z.strictObject({ activeSessionID: uuid.nullable(), planBlockID: uuid.nullable(), capturePending: z.boolean() }),
 } as const;
 
-export function isSafeHostedAnchorRecord(record:{kind:z.infer<typeof anchorHostedKind>;payload:string|null}) {
+type WireRecord={kind:z.infer<typeof anchorHostedKind>;payload:string|null};
+export function isSafeHostedAnchorRecord(record:WireRecord) {
   if(record.payload===null)return true;
   try { return schemas[record.kind].safeParse(JSON.parse(record.payload)).success; }
   catch { return false; }
+}
+export function projectMcpRecord<T extends WireRecord>(record:T):T {
+  return record.payload===null?record:{...record,payload:JSON.stringify(schemas[record.kind].parse(JSON.parse(record.payload)))};
 }

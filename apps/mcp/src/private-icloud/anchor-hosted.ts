@@ -5,7 +5,7 @@ import { digest, randomTicket } from "./session.js";
 import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollmentStart, hostedEnrollmentFinish,
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
-import { isSafeHostedAnchorRecord } from "./anchor-hosted-records.js";
+import { isSafeHostedAnchorRecord, projectMcpRecord } from "./anchor-hosted-records.js";
 import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
@@ -131,22 +131,32 @@ function checkedMcpData(name:string,value:unknown,args:object) {
     case "anchor_hosted_get_record": {
       const result=checked(getResult,value),query=z.object({kind,id:z.string()}).parse(args);
       if(result.record&&(result.record.kind!==query.kind||result.record.id!==query.id||result.tombstoneVersion!==null)) throw failure("unavailable");
-      return result;
+      return {...result,record:result.record&&projectMcpRecord(result.record)};
     }
     case "anchor_hosted_list_records": {
       const result=checked(listResult,value),query=z.object({kind}).parse(args);
       if(result.records.some(row=>row.kind!==query.kind)) throw failure("unavailable");
-      return result;
+      return {...result,records:result.records.map(projectMcpRecord)};
     }
-    case "anchor_hosted_get_planner_day":return checkedPlannerDay(value,args);
+    case "anchor_hosted_get_planner_day":{
+      const result=checkedPlannerDay(value,args);
+      return result.kind==="habit"?{...result,habit:projectMcpRecord(result.habit),completion:result.completion&&projectMcpRecord(result.completion),placedBlock:result.placedBlock&&projectMcpRecord(result.placedBlock)}:
+        {...result,confirmation:result.confirmation&&projectMcpRecord(result.confirmation)};
+    }
     case "anchor_hosted_get_analytics": {
       const data=checked(z.record(z.string(),z.json()),value);
       anchorHostedAnalyticsSpec.validateResult(args,data,"read",null);
       return data;
     }
-    case "anchor_hosted_timer_status":return checked(timerStatusResult,value);
+    case "anchor_hosted_timer_status":{
+      const result=checked(timerStatusResult,value);
+      return {...result,timer:projectMcpRecord(result.timer),session:result.session&&projectMcpRecord(result.session)};
+    }
     case "anchor_hosted_execute":
-    case "anchor_hosted_timer_command":return checkedSemantic(name,value,args);
+    case "anchor_hosted_timer_command":{
+      const result=checkedSemantic(name,value,args);
+      return {...result,records:result.records.map(projectMcpRecord)};
+    }
     default:throw failure("unsupported");
   }
 }
@@ -245,7 +255,9 @@ export class AnchorHostedJournal {
       WHERE icloud_hosted_replica_tickets.claim_id IS NULL OR icloud_hosted_replica_tickets.expires_at<=?`)
       .bind(operation, legacyIntent, replacedDeviceId ?? null, hash, expiresAt, this.product.id, subject,
         ...(operation === "migration" ? [] : [fence!.epoch]), now).run();
-    if (saved.meta.changes !== 1) {
+    // An updated ticket can enqueue a discarded reservation in the same
+    // transaction. D1's count includes this trigger effect.
+    if (!saved.meta.changes) {
       if (operation === "migration" && !await this.env.ICLOUD_DB.prepare("SELECT 1 FROM icloud_sessions WHERE product=? AND subject=?")
         .bind(this.product.id, subject).first()) throw failure("reconnect_required");
       throw failure("busy");
@@ -340,7 +352,9 @@ export class AnchorHostedJournal {
         THEN state ELSE NULL END WHERE product=? AND subject=? AND device_id=? AND state='preparing'`)
         .bind(this.product.id,row.subject,deviceId),
     ]);
-    if (admitted?.meta.changes !== 1 || keyAdded?.meta.changes !== 1 || removed?.meta.changes !== 1) throw failure("busy");
+    // Ticket/device cascades contribute to D1's change count. The final
+    // transactional assertion already proves the old writer is gone.
+    if (!admitted?.meta.changes || !keyAdded?.meta.changes || !removed?.meta.changes) throw failure("busy");
   }
   private async recordReplica(row: Ticket, deviceId: string, hash: string, claim: string) {
     if (row.operation === "migration" || (row.operation === "replace") !== Boolean(row.replaced_device_id)) throw failure("invalid_enrollment");
@@ -349,6 +363,10 @@ export class AnchorHostedJournal {
     const state = await this.status(fence);
     if (!isLive(state) || state.epoch !== row.epoch) throw failure("consent_changed");
     if (row.operation === "add" && state.state === "staging" && state.nativeAllowed) throw failure("busy");
+    if(row.operation==="replace") {
+      const target=checked(hostedAuthoritySchema,await this.service().authority(await this.principal(fence),{deviceId:row.replaced_device_id!}));
+      if(!target.nativeAllowed||target.epoch!==state.epoch||target.nativeRevision!==state.nativeRevision)throw failure("consent_changed");
+    }
     const now = Date.now();
     const added = await this.env.ICLOUD_DB.prepare(`INSERT INTO icloud_hosted_replica_keys
       (product,subject,apple_owner,device_id,public_key,operation,state,epoch,expected_native_revision,replaced_device_id,created_at)

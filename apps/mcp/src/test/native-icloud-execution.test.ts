@@ -1445,13 +1445,14 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner);
   const state:HostedAuthority={epoch:uuid,state:"staging",nativeRevision:1,consentRevision:1,sequence:0,nativeAllowed:true,mcpAllowed:false};
   const members=new Set<string>(), receipts=new Map<string,object>();
-  let unsafeRecord=false;
+  let unsafeRecord=false,duplicatePayload=false;
   let semanticCalls=0, preserveCalls=0, failAdd=false, failErase=false, failLegacy=false, legacyCommitted=false, erased:object|undefined, lastGrant:object|undefined, forwardedBearer:string|undefined;
-  const reservations=new Set<string>();
+  const reservations=new Set<string>(),discardedReservations=new Set<string>();
   const legacy={
     async reserve(input:{authorization:string;intentId:string;subjectFingerprint:string}) {
       assert.equal(input.authorization,`Bearer ${bearer}`);
       assert.equal(input.subjectFingerprint,await digest(subject));
+      if(discardedReservations.has(input.intentId))return {ok:false,error:{code:"conflict"}};
       reservations.add(input.intentId);
       return {ok:true,data:{intentId:input.intentId}};
     },
@@ -1465,7 +1466,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     async discard(input:{intentId:string;subjectFingerprint:string}) {
       assert.equal(input.subjectFingerprint,await digest(subject));
       assert.equal(legacyCommitted,false);
-      reservations.delete(input.intentId);
+      reservations.delete(input.intentId);discardedReservations.add(input.intentId);
       return {ok:true,data:{discarded:true}};
     },
   };
@@ -1501,8 +1502,9 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
       if(input.name==="anchor_hosted_get_analytics")return ok({metric:"hour",from:"2026-12-22T00:00:00Z",to:"2026-12-23T00:00:00Z",timeZone:"UTC",
         rows:[{hour:10,focusedSeconds:25,distractionCount:0}],nextOffset:null});
       assert.equal(input.name,"anchor_hosted_get_record");
-      const record=unsafeRecord?{kind:"savedTag",id:uuid,version:uuid,modifiedAt:100,
-        payload:JSON.stringify({name:"safe tag",createdAt:"2026-12-23T00:00:00Z",archivedAt:null,tintIndex:1,privateNote:"must not pass"})}:null;
+      const safeTag={name:"safe tag",createdAt:"2026-12-23T00:00:00Z",archivedAt:null,tintIndex:1};
+      const record=unsafeRecord||duplicatePayload?{kind:"savedTag",id:uuid,version:uuid,modifiedAt:100,
+        payload:duplicatePayload?'{"name":"hidden value",'+JSON.stringify(safeTag).slice(1):JSON.stringify({...safeTag,privateNote:"must not pass"})}:null;
       return ok({record,tombstoneVersion:null,sequence:state.sequence});
     },
     async revokeReplicaMcp(principal:HostedPrincipal,input:{authorization:string;deviceId:string;epoch:string;requestId:string;expectedNativeRevision:number}) {
@@ -1626,7 +1628,11 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   unsafeRecord=true;
   const leaked=await f.rpc(readBearer,"tools/call","anchor_hosted_get_record",{kind:"savedTag",id:uuid},worker,selected);
   assert.equal(leaked.result?.structuredContent?.error?.code,"unavailable");
-  unsafeRecord=false;
+  unsafeRecord=false;duplicatePayload=true;
+  const projected=await f.rpc(readBearer,"tools/call","anchor_hosted_get_record",{kind:"savedTag",id:uuid},worker,selected);
+  assert.equal(projected.result?.isError,false);
+  assert.ok(!JSON.stringify(projected.result?.structuredContent).includes("hidden value"));
+  duplicatePayload=false;
   const analytics=await f.rpc(readBearer,"tools/call","anchor_hosted_get_analytics",{metric:"hour",from:"2026-12-22T00:00:00Z",to:"2026-12-23T00:00:00Z",timeZone:"UTC"},worker,selected);
   assert.equal(analytics.result?.isError,false);
   const denied=await f.rpc(readBearer,"tools/call","anchor_hosted_timer_command",command.arguments,worker,selected);
@@ -1657,9 +1663,12 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
   assert.equal(members.size,1);
   const remote=await prepare("add");await hosted.finish(remote.finish);
+  const staleReplacement=await prepare("replace",remote.start.deviceId);
   const revokeResult=await f.rpc(bearer,"tools/call","revoke_hosted_device_access",{deviceId:remote.start.deviceId,confirm:true},worker,selected);
   assert.equal(revokeResult.result?.isError,false);
   assert.equal((await hosted.native("status",await signed(remote,"status",{})) as HostedAuthority).nativeAllowed,false);
+  await assert.rejects(hosted.finish(staleReplacement.finish),err("consent_changed"));
+  assert.equal(members.size,1);
   const another=await prepare("add");await hosted.finish(another.finish);
   const manifest={epoch:uuid,sequence:0,count:1,digest:"b".repeat(64),confirm:true};
   failErase=true;
