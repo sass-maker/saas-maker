@@ -497,10 +497,13 @@ legacy tenant must also be durably fenced before product preparation.
 Authoritatively cancelled staging releases that exact legacy intent.
 Expired and superseded setup tickets discard only unselected reservations
 through a durable retry outbox; a discard cannot release a selected fence.
-Active or frozen hosted authorities keep the fences. The
-separate `anchor-hosted-journal` gateway marker is absent. The companion
-`ANCHOR_HOSTED_JOURNAL_ENABLED=0` setting prevents enrollment. Additive
-migrations 0009 and 0010 are required before deploying the new companion.
+Active or frozen hosted authorities keep the fences. The separate `anchor-hosted-journal` gateway marker allows the
+hosted catalogue. The companion `ANCHOR_HOSTED_JOURNAL_ENABLED=qualification`
+setting restricts enrollment to the existing verified owner. Release the
+private product first, then the gateway catalogue, then the companion.
+Before starting enrollment, verify the production private annotation schema
+and quiesce the owner's existing native devices. Additive migrations 0009
+and 0010 are required before deploying the new companion.
 A successful native fresh Apple proof durably fences old iCloud leases and
 queued execution before staging. Hosted planner/history and logical timer
 actions use the selected product authority. Physical device effects, private
