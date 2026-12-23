@@ -481,10 +481,11 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
                 return hosted.begin(subject,input.operation,input.operation==="replace"?input.replacedDeviceId:undefined);
               },
             };
+            const devicePage=z.strictObject({afterDeviceId:z.string().regex(/^[a-f0-9]{64}$/u).optional()});
             hostedControlTools.list_hosted_devices = {
-              description:"List the exact hosted Anchor native replicas and their current device grant status.",
-              schema:z.toJSONSchema(empty),write:false,destructive:false,
-              async call(_context,args) { empty.parse(args);return hosted.listReplicas(fence); },
+              description:"Page the exact hosted Anchor native replicas and their current device grant status. Follow nextAfterDeviceId until null.",
+              schema:z.toJSONSchema(devicePage),write:false,destructive:false,
+              async call(_context,args) { return hosted.listReplicas(fence,devicePage.parse(args).afterDeviceId); },
             };
             hostedControlTools.revoke_hosted_device_access = {
               description:"Revoke the selected hosted Anchor native replica after explicit confirmation, preserving the hosted journal and other replicas.",

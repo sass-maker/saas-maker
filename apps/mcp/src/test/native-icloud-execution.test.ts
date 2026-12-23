@@ -1445,6 +1445,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner);
   const state:HostedAuthority={epoch:uuid,state:"staging",nativeRevision:1,consentRevision:1,sequence:0,nativeAllowed:true,mcpAllowed:false};
   const members=new Set<string>(), receipts=new Map<string,object>();
+  let unsafeRecord=false;
   let semanticCalls=0, preserveCalls=0, failAdd=false, failErase=false, failLegacy=false, legacyCommitted=false, erased:object|undefined, lastGrant:object|undefined, forwardedBearer:string|undefined;
   const reservations=new Set<string>();
   const legacy={
@@ -1461,6 +1462,12 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
       legacyCommitted=true;return {ok:true,data:{fenced:true}};
     },
     async abort(){legacyCommitted=false;return {ok:true,data:{released:true}};},
+    async discard(input:{intentId:string;subjectFingerprint:string}) {
+      assert.equal(input.subjectFingerprint,await digest(subject));
+      assert.equal(legacyCommitted,false);
+      reservations.delete(input.intentId);
+      return {ok:true,data:{discarded:true}};
+    },
   };
   const ok=(data:unknown)=>({ok:true,data});
   const rejected=(code:string)=>({ok:false,error:{code,message:"synthetic"}});
@@ -1494,7 +1501,9 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
       if(input.name==="anchor_hosted_get_analytics")return ok({metric:"hour",from:"2026-12-22T00:00:00Z",to:"2026-12-23T00:00:00Z",timeZone:"UTC",
         rows:[{hour:10,focusedSeconds:25,distractionCount:0}],nextOffset:null});
       assert.equal(input.name,"anchor_hosted_get_record");
-      return ok({record:null,tombstoneVersion:null,sequence:state.sequence});
+      const record=unsafeRecord?{kind:"savedTag",id:uuid,version:uuid,modifiedAt:100,
+        payload:JSON.stringify({name:"safe tag",createdAt:"2026-12-23T00:00:00Z",archivedAt:null,tintIndex:1,privateNote:"must not pass"})}:null;
+      return ok({record,tombstoneVersion:null,sequence:state.sequence});
     },
     async revokeReplicaMcp(principal:HostedPrincipal,input:{authorization:string;deviceId:string;epoch:string;requestId:string;expectedNativeRevision:number}) {
       assert.equal(input.authorization,`Bearer ${bearer}`);
@@ -1563,6 +1572,12 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_replica_keys WHERE product='anchor'").get()?.count,0);
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,1);
   f.sql.exec("DROP TRIGGER fixture_anchor_ignore_session_delete");
+  const expired=await prepare();
+  f.sql.prepare("UPDATE icloud_hosted_replica_tickets SET expires_at=0 WHERE product='anchor'").run();
+  assert.ok(reservations.has(await digest(expired.finish.ticket)));
+  await hosted.cleanup();
+  assert.equal(reservations.size,0);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_replica_discarded WHERE product='anchor'").get()?.count,0);
   const first=await prepare();
   failLegacy=true;
   await assert.rejects(hosted.finish(first.finish),err("unavailable"));
@@ -1570,6 +1585,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,0);
   assert.equal((await hosted.native("status",await signed(first,"status",{})) as HostedAuthority).state,"staging");
   assert.equal(legacyCommitted,true);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_replica_discarded WHERE product='anchor'").get()?.count,0);
   await assert.rejects(hosted.begin(subject,"add"),err("busy"));
   assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_sessions WHERE product='anchor'").get()?.count,0);
   assert.throws(()=>f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner));
@@ -1607,6 +1623,10 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const read=await f.rpc(readBearer,"tools/call","anchor_hosted_get_record",{kind:"savedTag",id:uuid},worker,selected);
   assert.equal(read.result?.isError,false);
   assert.equal(forwardedBearer,`Bearer ${readBearer}`);
+  unsafeRecord=true;
+  const leaked=await f.rpc(readBearer,"tools/call","anchor_hosted_get_record",{kind:"savedTag",id:uuid},worker,selected);
+  assert.equal(leaked.result?.structuredContent?.error?.code,"unavailable");
+  unsafeRecord=false;
   const analytics=await f.rpc(readBearer,"tools/call","anchor_hosted_get_analytics",{metric:"hour",from:"2026-12-22T00:00:00Z",to:"2026-12-23T00:00:00Z",timeZone:"UTC"},worker,selected);
   assert.equal(analytics.result?.isError,false);
   const denied=await f.rpc(readBearer,"tools/call","anchor_hosted_timer_command",command.arguments,worker,selected);
@@ -1618,8 +1638,17 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.equal(preserveCalls,1);
   await assert.rejects(hosted.native("semantic",await signed(second,"semantic",{epoch:uuid,name:"anchor_hosted_execute",arguments:{...protectedDelete,preservePrivate:false}})));
   assert.equal(preserveCalls,1);
-  const replacement=await prepare("replace",first.start.deviceId);
+  let replacement=await prepare("replace",first.start.deviceId);
   await hosted.finish(replacement.finish);
+  for(let index=0;index<22;index++) {
+    replacement=await prepare("replace",replacement.start.deviceId);
+    await hosted.finish(replacement.finish);
+  }
+  const fence=await hosted.forSubject(subject);
+  assert.ok(fence);
+  const listed=await hosted.listReplicas(fence);
+  assert.equal(listed.nextAfterDeviceId,null);
+  assert.deepEqual(new Set(listed.devices.filter(device=>device.active).map(device=>device.deviceId)),new Set([replacement.start.deviceId,second.start.deviceId]));
   assert.equal((await hosted.native("status",await signed(first,"status",{})) as HostedAuthority).nativeAllowed,false);
   assert.equal((await hosted.native("status",await signed(second,"status",{})) as HostedAuthority).nativeAllowed,true);
   assert.equal((await hosted.native("status",await signed(replacement,"status",{})) as HostedAuthority).nativeAllowed,true);

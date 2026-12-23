@@ -5,6 +5,7 @@ import { digest, randomTicket } from "./session.js";
 import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollmentStart, hostedEnrollmentFinish,
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
+import { isSafeHostedAnchorRecord } from "./anchor-hosted-records.js";
 import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
@@ -16,7 +17,8 @@ const sequence = hostedInteger.min(0);
 const kind = anchorHostedKind;
 const key = { kind, id: z.string().min(1).max(128) };
 const payload = z.string().max(100_000).nullable();
-const record = z.strictObject({ ...key, payload, version: epoch, modifiedAt: hostedInteger });
+const recordFields = { ...key, payload, version: epoch, modifiedAt: hostedInteger };
+const record = z.strictObject(recordFields).refine(isSafeHostedAnchorRecord);
 const recordsResult = z.strictObject({ records: z.array(record).max(20), sequence });
 const changesResult = z.strictObject({ changes: z.array(z.strictObject({ sequence: revision, record })).max(20), nextCursor: sequence, hasMore: z.boolean() });
 const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.strictObject({ ...key, payload, sourceModifiedAt: hostedInteger })).min(1).max(20) });
@@ -29,8 +31,8 @@ const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execut
   arguments: z.record(z.string(),z.unknown()) });
 const semanticResult = z.strictObject({ state: z.literal("applied"), sequence, records: z.array(record).max(20),
   logicalTimer: z.literal(true).optional(), deviceEffectsConfirmed: z.literal(false).optional(), hasMore:z.boolean().optional() });
-const live = <T extends z.infer<typeof kind>>(kindName:T) => record.extend({kind:z.literal(kindName),payload:z.string().max(100_000)});
-const liveRecord=record.extend({payload:z.string().max(100_000)});
+const live = <T extends z.infer<typeof kind>>(kindName:T) => z.strictObject({...recordFields,kind:z.literal(kindName),payload:z.string().max(100_000)}).refine(isSafeHostedAnchorRecord);
+const liveRecord=z.strictObject({...recordFields,payload:z.string().max(100_000)}).refine(isSafeHostedAnchorRecord);
 const getResult=z.strictObject({record:liveRecord.nullable(),tombstoneVersion:epoch.nullable(),sequence});
 const listResult=z.strictObject({records:z.array(liveRecord).max(20),nextAfterID:z.string().max(128).nullable(),sequence});
 const timerStatusResult=z.strictObject({logicalTimer:z.literal(true),deviceEffectsConfirmed:z.literal(false),
@@ -71,6 +73,7 @@ export interface AnchorLegacyFenceService {
   reserve(input:{authorization:string;intentId:string;subjectFingerprint:string}):Promise<unknown>;
   commit(input:{intentId:string;subjectFingerprint:string}):Promise<unknown>;
   abort(input:{intentId:string;subjectFingerprint:string}):Promise<unknown>;
+  discard(input:{intentId:string;subjectFingerprint:string}):Promise<unknown>;
 }
 export interface AnchorHostedBindings extends HostedProofBindings {
   ANCHOR_LEGACY_FENCE?: AnchorLegacyFenceService;
@@ -197,6 +200,18 @@ export class AnchorHostedJournal {
       this.env.ICLOUD_DB.prepare("DELETE FROM icloud_hosted_replica_tickets WHERE product=? AND expires_at<=?").bind(this.product.id, Date.now()),
       this.env.ICLOUD_DB.prepare("DELETE FROM icloud_hosted_replays WHERE product=? AND expires_at<=?").bind(this.product.id, Date.now()),
     ]);
+    if(!this.env.ANCHOR_LEGACY_FENCE)return;
+    const discarded=await this.env.ICLOUD_DB.prepare(`SELECT intent_id,subject FROM icloud_hosted_replica_discarded
+      WHERE product=? ORDER BY queued_at LIMIT 20`).bind(this.product.id).all<{intent_id:string;subject:string}>();
+    for(const row of discarded.results) {
+      // A reserved-only discard cannot release a committed legacy fence. Keep
+      // the local outbox entry until the exact remote discard is acknowledged.
+      try {
+        checked(z.strictObject({discarded:z.literal(true)}),await this.env.ANCHOR_LEGACY_FENCE.discard({intentId:row.intent_id,subjectFingerprint:await digest(row.subject)}));
+        await this.env.ICLOUD_DB.prepare(`DELETE FROM icloud_hosted_replica_discarded WHERE product=? AND intent_id=? AND subject=?`)
+          .bind(this.product.id,row.intent_id,row.subject).run();
+      } catch { /* The next scheduled sweep retries the same exact intent. */ }
+    }
   }
 
   async begin(subject: string, operation: ReplicaOperation = "migration", replacedDeviceId?: string, authorization?:string) {
@@ -397,6 +412,9 @@ export class AnchorHostedJournal {
           const receipt = checked(changeReceipt,await service.changeReplica(principal,input));
           if (receipt.operation !== input.operation || receipt.deviceId !== input.deviceId ||
             receipt.replacedDeviceId !== (input.replacedDeviceId ?? null) || receipt.nativeRevision !== input.expectedNativeRevision + 1) throw failure("unavailable");
+          if(receipt.replacedDeviceId)await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_replica_keys SET state='revoked'
+            WHERE product=? AND subject=? AND epoch=? AND device_id=?`)
+            .bind(this.product.id,fence.subject,input.epoch,receipt.replacedDeviceId).run();
         } catch(error) {
           if (!(error instanceof CloudKitError) || !["conflict","device_limit"].includes(error.code)) throw error;
           const current = checked(hostedAuthoritySchema,await service.authority(principal,{deviceId:replica.device_id}));
@@ -538,18 +556,22 @@ export class AnchorHostedJournal {
     }
   }
 
-  async listReplicas(fence:HostedFence) {
+  async listReplicas(fence:HostedFence,afterDeviceId?:string) {
     const state = await this.status(fence);
     const rows = await this.env.ICLOUD_DB.prepare(`SELECT device_id,state FROM icloud_hosted_replica_keys
-      WHERE product=? AND subject=? AND (epoch=? OR epoch IS NULL AND device_id=?) AND state!='revoked' ORDER BY created_at LIMIT 20`)
-      .bind(this.product.id,fence.subject,state.epoch,fence.device_id).all<{device_id:string;state:string}>();
-    const principal = await this.principal(fence);
-    const devices = await Promise.all(rows.results.map(async row=>{
+      WHERE product=? AND subject=? AND (epoch=? OR epoch IS NULL AND device_id=?) AND state!='revoked' AND device_id>?
+      ORDER BY device_id LIMIT 21`)
+      .bind(this.product.id,fence.subject,state.epoch,fence.device_id,afterDeviceId??"").all<{device_id:string;state:string}>();
+    const principal = await this.principal(fence), page=rows.results.slice(0,20);
+    const devices = await Promise.all(page.map(async row=>{
       const current = checked(hostedAuthoritySchema,await this.service().authority(principal,{deviceId:row.device_id}));
       if (current.epoch !== state.epoch) throw failure("consent_changed");
+      if(row.state==="registered"&&!current.nativeAllowed)await this.env.ICLOUD_DB.prepare(`UPDATE icloud_hosted_replica_keys SET state='revoked'
+        WHERE product=? AND subject=? AND epoch=? AND device_id=? AND state='registered'`)
+        .bind(this.product.id,fence.subject,state.epoch,row.device_id).run();
       return {deviceId:row.device_id,active:current.nativeAllowed,pending:row.state==="pending"&&!current.nativeAllowed};
     }));
-    return {devices};
+    return {devices,nextAfterDeviceId:rows.results.length>20?page[19]!.device_id:null};
   }
   async revokeReplica(fence:HostedFence,authorization:string,deviceId:string) {
     const state = await this.status(fence), target = await this.forDevice(deviceId);

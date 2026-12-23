@@ -45,3 +45,30 @@ AFTER DELETE ON icloud_sessions
 BEGIN
   DELETE FROM icloud_hosted_replica_tickets WHERE product=OLD.product AND subject=OLD.subject AND operation='migration';
 END;
+
+-- Retain cancelled/expired/superseded legacy reservations until a bounded
+-- private discard acknowledgement. An admitted replica owns its exact intent
+-- and must never be discarded by ticket cleanup.
+CREATE TABLE icloud_hosted_replica_discarded (
+  product TEXT NOT NULL,
+  intent_id TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  queued_at INTEGER NOT NULL,
+  PRIMARY KEY(product,intent_id)
+);
+CREATE TRIGGER icloud_replica_ticket_discard_delete
+AFTER DELETE ON icloud_hosted_replica_tickets
+WHEN OLD.legacy_intent_id IS NOT NULL AND NOT EXISTS(
+  SELECT 1 FROM icloud_hosted_replica_keys WHERE product=OLD.product AND legacy_intent_id=OLD.legacy_intent_id)
+BEGIN
+  INSERT OR IGNORE INTO icloud_hosted_replica_discarded(product,intent_id,subject,queued_at)
+  VALUES(OLD.product,OLD.legacy_intent_id,OLD.subject,OLD.expires_at);
+END;
+CREATE TRIGGER icloud_replica_ticket_discard_superseded
+AFTER UPDATE OF legacy_intent_id ON icloud_hosted_replica_tickets
+WHEN OLD.legacy_intent_id IS NOT NULL AND OLD.legacy_intent_id IS NOT NEW.legacy_intent_id AND NOT EXISTS(
+  SELECT 1 FROM icloud_hosted_replica_keys WHERE product=OLD.product AND legacy_intent_id=OLD.legacy_intent_id)
+BEGIN
+  INSERT OR IGNORE INTO icloud_hosted_replica_discarded(product,intent_id,subject,queued_at)
+  VALUES(OLD.product,OLD.legacy_intent_id,OLD.subject,OLD.expires_at);
+END;
