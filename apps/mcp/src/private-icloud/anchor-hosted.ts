@@ -7,7 +7,7 @@ import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollm
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
 import { isSafeHostedAnchorRecord, projectMcpRecord, anchorHostedRecordUUID } from "./anchor-hosted-records.js";
-import { checkQuarterReview,checkQuarterMutationReceipt,quarterKinds } from "./anchor-quarter-goal-policy.js";
+import { checkQuarterReview,checkQuarterMutationReceipt,quarterKinds,hasDuplicateJsonKeys } from "./anchor-quarter-goal-policy.js";
 import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, anchorHostedNativeGoalListInput, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
@@ -613,7 +613,7 @@ export class AnchorHostedJournal {
       case "changes": return checked(changesResult,await service.changes(principal,bind(changesArgs.parse(args))));
       case "semantic": {
         const parsed = semanticArgs.parse(args);
-        if (Object.hasOwn(parsed.arguments,"epoch")) throw failure("invalid_input");
+        if (Object.hasOwn(parsed.arguments,"epoch")||isAnchorHostedCalendarName(parsed.name)&&hasDuplicateJsonKeys(input.payload)) throw failure("invalid_input");
         const response = await service.nativeSemantic(principal,bind({...parsed,arguments:parseAnchorHostedTool(parsed.name,parsed.arguments,true) as typeof parsed.arguments}));
         if (isAnchorHostedCalendarName(parsed.name)&&parsed.name!=="anchor_hosted_calendar_apply"&&parsed.name!=="anchor_hosted_calendar_remove")
           return checkCalendarStatus(parsed.name,parsed.arguments,unwrap(response));

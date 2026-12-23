@@ -1729,6 +1729,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const calendarClaim={epoch:uuid,name:"anchor_hosted_calendar_claim",arguments:{requestId:crypto.randomUUID(),confirm:true,
     expectedPublisherRevision:null,mappedBlockCount:0,mappedBlockDigest:calendarStatus.calendarBlockDigest,mappingFingerprint:calendarStatus.mappingFingerprint}};
   assert.deepEqual(await hosted.native("semantic",await signed(first,"semantic",calendarClaim)),calendarStatus);
+  await assert.rejects(hosted.native("semantic",await signed(first,"semantic",{...calendarClaim,arguments:{...calendarClaim.arguments,expectedPublisherRevision:calendarStatus.publisherRevision}})),err("unavailable"));
   calendarReply={...calendarStatus,mappingFingerprint:"f".repeat(64)};
   await assert.rejects(hosted.native("semantic",await signed(first,"semantic",calendarClaim)),err("unavailable"));
   const calendarID=crypto.randomUUID(),calendarVersion=crypto.randomUUID(),calendarStart="2026-12-23T10:00:00Z";
@@ -1751,10 +1752,18 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     assert.equal(calendarCalls,calls);
   }
   for(const row of [{...calendarRecord,id:crypto.randomUUID()},{...calendarRecord,payload:JSON.stringify({...calendarPayload,externalEventKey:"private"})},
-      {...calendarRecord,payload:JSON.stringify({...calendarPayload,plannedSeconds:1200})}]) {
+      {...calendarRecord,payload:JSON.stringify({...calendarPayload,plannedSeconds:1200})},
+      {...calendarRecord,payload:JSON.stringify({...calendarPayload,integrationProtection:"both"})},
+      {...calendarRecord,payload:JSON.stringify({...calendarPayload,stateRaw:"completed",sessionID:crypto.randomUUID()})}]) {
     calendarReply={...appliedCalendar,records:[row]};
     await assert.rejects(hosted.native("semantic",await signed(first,"semantic",calendarApply)),err("unavailable"));
   }
+  const duplicateCalendar=await signed(first,"semantic",calendarClaim);
+  duplicateCalendar.payload=duplicateCalendar.payload.replace('"confirm":true','"confirm":false,"confirm":true');
+  duplicateCalendar.signature=await first.signerKey.sign("semantic",duplicateCalendar.deviceId,duplicateCalendar.challenge,duplicateCalendar.payload,"fleet-icloud-hosted-v1","anchor");
+  const beforeDuplicate=calendarCalls;
+  await assert.rejects(hosted.native("semantic",duplicateCalendar),err("invalid_input"));
+  assert.equal(calendarCalls,beforeDuplicate);
   const calendarRelease={epoch:uuid,name:"anchor_hosted_calendar_release",arguments:{requestId:crypto.randomUUID(),confirm:true,
     publisherRevision:calendarStatus.publisherRevision,mappingFingerprint:calendarStatus.mappingFingerprint}};
   calendarReply={...calendarStatus,isPublisher:false,publisherRevision:crypto.randomUUID()};

@@ -32,7 +32,7 @@ export function checkCalendarStatus(name:string,args:unknown,data:unknown) {
   if(!result.success)return fail();
   if(name==="anchor_hosted_calendar_claim") {
     const input=schemas.anchor_hosted_calendar_claim.parse(args);
-    if(!result.data.isPublisher||result.data.mappingFingerprint!==input.mappingFingerprint||result.data.calendarBlockCount!==input.mappedBlockCount||result.data.calendarBlockDigest!==input.mappedBlockDigest)return fail();
+    if(!result.data.isPublisher||result.data.publisherRevision===input.expectedPublisherRevision||result.data.mappingFingerprint!==input.mappingFingerprint||result.data.calendarBlockCount!==input.mappedBlockCount||result.data.calendarBlockDigest!==input.mappedBlockDigest)return fail();
   }
   if(name==="anchor_hosted_calendar_release") {
     const input=schemas.anchor_hosted_calendar_release.parse(args);
@@ -61,7 +61,13 @@ export function checkCalendarMutation(name:string,args:unknown,rows:Row[]) {
     const fields=JSON.parse(block.payload);
     if(op.action==="detach") {
       if(!["none","reminder"].includes(fields.integrationProtection))return fail();
-    } else if(!["calendar","both"].includes(fields.integrationProtection)||fields.title!==op.title||
-      Date.parse(fields.plannedStart)!==Date.parse(op.plannedStart)||fields.plannedSeconds!==op.plannedSeconds)return fail();
+    } else {
+      if(!["calendar","both"].includes(fields.integrationProtection)||fields.title!==op.title||
+        Date.parse(fields.plannedStart)!==Date.parse(op.plannedStart)||fields.plannedSeconds!==op.plannedSeconds||
+        fields.stateRaw!=="planned"||fields.sessionID!==null||fields.actualStartedAt!==null||fields.actualEndedAt!==null||
+        fields.templateID!==null||fields.templateOccurrenceDay!==null||fields.isTemplateOverride!==false||fields.isUnplannedTimeLog!==false)return fail();
+      if(op.action==="create"&&(fields.integrationProtection!=="calendar"||fields.kindRaw!=="commitment"||fields.flexibilityRaw!=="fixed"||
+        fields.projectID!==null||fields.privateDeletionProtected!==false))return fail();
+    }
   }
 }
