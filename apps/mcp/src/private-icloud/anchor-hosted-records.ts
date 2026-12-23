@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { anchorHostedKind } from "./anchor-hosted-policy.js";
+import { hostedEpoch } from "./hosted-proof.js";
 import { quarterKinds,quarterRecordSchemas,quarterRecordIdentity,hasDuplicateJsonKeys } from "./anchor-quarter-goal-policy.js";
 
 // Match the product's strict approved projection contract at the MCP wire boundary.
@@ -57,7 +58,7 @@ const schemas = {
   checklistItem: z.strictObject({ title, kind: z.enum(['checkbox','number']), rank: nonnegativeInt, archived: z.boolean() }),
   checklistCheck: z.strictObject({ itemID: uuid, day, checked: z.boolean() }),
   checklistNumber: z.strictObject({ itemID: uuid, day, value: z.number().finite() }),
-  actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), sourceSessionID: uuid.optional(), privateDeletionProtected: z.boolean().optional() }),
+  actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), sourceSessionID: hostedEpoch.optional(), privateDeletionProtected: z.boolean().optional() }),
   plannerCheckIn: z.strictObject({ title, plannedStart: date, outcome: z.enum(['Successful','Unsuccessful','Blocked']) }),
   timerState: z.strictObject({ activeSessionID: uuid.nullable(), planBlockID: uuid.nullable(), capturePending: z.boolean() }),
   ...quarterRecordSchemas,
