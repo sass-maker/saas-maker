@@ -1728,6 +1728,19 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   assert.deepEqual(await hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),runningWatchTimer);
   watchTimerReply={...runningWatchTimer,timer:{...runningWatchTimer.timer,payload:JSON.stringify({activeSessionID:watchCursor,planBlockID:null,capturePending:false})}};
   await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  const watchSessionPayload=JSON.parse(runningWatchTimer.session.payload);
+  const pausedWatchTimer={...runningWatchTimer,session:{...runningWatchTimer.session,payload:JSON.stringify({...watchSessionPayload,stateRaw:"paused",runningSince:null,pausedAt:watchTimestamp})},elapsedSeconds:30,deadline:null};
+  watchTimerReply=pausedWatchTimer;
+  assert.deepEqual(await hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),pausedWatchTimer);
+  for(const wrongSession of [{...watchSessionPayload,runningSince:null},{...watchSessionPayload,endedAt:watchTimestamp},
+      {...watchSessionPayload,stateRaw:"paused",runningSince:watchTimestamp},{...watchSessionPayload,stateRaw:"paused",runningSince:null,endedAt:watchTimestamp}]) {
+    watchTimerReply={...runningWatchTimer,session:{...runningWatchTimer.session,payload:JSON.stringify(wrongSession)}};
+    await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  }
+  watchTimerReply={...runningWatchTimer,deadline:runningWatchTimer.deadline+1000};
+  await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  watchTimerReply={...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:null,planBlockID:null,capturePending:true})}};
+  await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
   watchTimerReply=idleWatchTimer;
   for(const arguments_ of [{kind:"planBlock"},{kind:"quarterGoal"},{kind:"goal",limit:21},{kind:"goal",afterID:"private-provider-key"}]) {
     await assert.rejects(hosted.native("semantic",await signed(second,"semantic",{...watchGoalQuery,arguments:arguments_})));

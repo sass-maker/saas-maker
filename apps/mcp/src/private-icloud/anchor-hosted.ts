@@ -189,11 +189,19 @@ function checkedNativeGoalPage(value:unknown,args:unknown) {
 }
 function checkedNativeTimerStatus(value:unknown) {
   const result=checked(timerStatusResult,value);
-  const pointer=z.object({activeSessionID:anchorHostedRecordUUID.nullable()}).parse(JSON.parse(result.timer.payload));
+  const pointer=z.object({activeSessionID:anchorHostedRecordUUID.nullable(),planBlockID:anchorHostedRecordUUID.nullable(),capturePending:z.boolean()}).parse(JSON.parse(result.timer.payload));
   if(result.timer.id!=="active"||pointer.activeSessionID!==(result.session?.id??null))throw failure("unavailable");
   if(result.session) {
-    if(z.object({stateRaw:z.string()}).parse(JSON.parse(result.session.payload)).stateRaw==="finished")throw failure("unavailable");
-  } else if(result.elapsedSeconds!==0||result.deadline!==null)throw failure("unavailable");
+    const lifecycle=z.object({stateRaw:z.enum(["running","paused"]),runningSince:z.iso.datetime({offset:true}).nullable(),endedAt:z.null(),
+      plannedSeconds:z.number().int().nonnegative(),bankedSeconds:z.number().nonnegative()}).safeParse(JSON.parse(result.session.payload));
+    if(!lifecycle.success)throw failure("unavailable");
+    const session=lifecycle.data,running=session.stateRaw==="running";
+    if(running!==(session.runningSince!==null)||result.elapsedSeconds<session.bankedSeconds||
+      (!running&&result.elapsedSeconds!==session.bankedSeconds))throw failure("unavailable");
+    const deadline=running&&session.runningSince!==null&&session.plannedSeconds>0
+      ?Date.parse(session.runningSince)+Math.round(Math.max(0,session.plannedSeconds-session.bankedSeconds)*1000):null;
+    if(result.deadline!==deadline)throw failure("unavailable");
+  } else if(result.elapsedSeconds!==0||result.deadline!==null||pointer.planBlockID!==null||pointer.capturePending)throw failure("unavailable");
   return {...result,timer:projectMcpRecord(result.timer),session:result.session&&projectMcpRecord(result.session)};
 }
 function checkedPlannerDay(value:unknown,args:unknown) {
