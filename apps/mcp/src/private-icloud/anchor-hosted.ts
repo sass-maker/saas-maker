@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { anchorHostedCalendarNames, isAnchorHostedCalendarName, checkCalendarStatus, checkCalendarMutation } from "./anchor-hosted-calendar-policy.js";
 import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct } from "./cloudkit.js";
 import { importDeviceKey, verifySignature } from "./device.js";
 import { digest, randomTicket } from "./session.js";
@@ -6,7 +7,7 @@ import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollm
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
 import { isSafeHostedAnchorRecord, projectMcpRecord, anchorHostedRecordUUID } from "./anchor-hosted-records.js";
-import { checkQuarterReview,checkQuarterMutationReceipt,quarterKinds } from "./anchor-quarter-goal-policy.js";
+import { checkQuarterReview,checkQuarterMutationReceipt,quarterKinds,hasDuplicateJsonKeys } from "./anchor-quarter-goal-policy.js";
 import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, anchorHostedNativeGoalListInput, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
@@ -39,7 +40,7 @@ const changesArgs = z.strictObject({ epoch, cursor: sequence, limit: hostedInteg
 const eraseArgs = z.strictObject({ epoch, sequence, count: hostedInteger.min(0).max(20_000), digest: hostedTicket, confirm: z.literal(true) });
 const authorizeArgs = z.strictObject({ epoch, consentRevision: revision, confirm: z.literal(true) });
 const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command", "anchor_hosted_timer_status", "anchor_hosted_list_records", "anchor_hosted_get_planner_day",
-    "anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift"]),
+    "anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift",...anchorHostedCalendarNames]),
   arguments: z.record(z.string(),z.unknown()) });
 const semanticResult = z.strictObject({ state: z.literal("applied"), sequence, records: z.array(record).max(20),
   logicalTimer: z.literal(true).optional(), deviceEffectsConfirmed: z.literal(false).optional(), hasMore:z.boolean().optional() });
@@ -132,11 +133,20 @@ function checked<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 function isLive(state: HostedAuthority) { return state.state === "staging" || state.state === "active"; }
 function checkedSemantic(name:string,value:unknown,args:object) {
+  if(name==="anchor_hosted_calendar_apply"||name==="anchor_hosted_calendar_resolve") {
+    const data=unwrap(value);
+    const cancelled=z.strictObject({state:z.literal("cancelled"),records:z.tuple([]),sequence}).safeParse(data);
+    if(cancelled.success)return cancelled.data;
+  }
   const result=checked(semanticResult,value);
   if(name==="anchor_hosted_timer_command"&&(result.logicalTimer!==true||result.deviceEffectsConfirmed!==false)) throw failure("unavailable");
   const materialize=name==="anchor_hosted_execute"&&z.object({action:z.string()}).parse(args).action==="materialize_day";
   if(materialize?typeof result.hasMore!=="boolean":result.hasMore!==undefined)throw failure("unavailable");
   if(name==="anchor_hosted_execute")checkQuarterMutationReceipt(args,result.records);
+  if(isAnchorHostedCalendarName(name)) {
+    if(result.logicalTimer!==undefined||result.deviceEffectsConfirmed!==undefined)throw failure("unavailable");
+    checkCalendarMutation(name,args,result.records);
+  }
   return result;
 }
 function checkedMcpData(name:string,value:unknown,args:object) {
@@ -608,8 +618,10 @@ export class AnchorHostedJournal {
       case "changes": return checked(changesResult,await service.changes(principal,bind(changesArgs.parse(args))));
       case "semantic": {
         const parsed = semanticArgs.parse(args);
-        if (Object.hasOwn(parsed.arguments,"epoch")) throw failure("invalid_input");
+        if (Object.hasOwn(parsed.arguments,"epoch")||isAnchorHostedCalendarName(parsed.name)&&hasDuplicateJsonKeys(input.payload)) throw failure("invalid_input");
         const response = await service.nativeSemantic(principal,bind({...parsed,arguments:parseAnchorHostedTool(parsed.name,parsed.arguments,true) as typeof parsed.arguments}));
+        if (isAnchorHostedCalendarName(parsed.name)&&parsed.name!=="anchor_hosted_calendar_apply"&&parsed.name!=="anchor_hosted_calendar_remove"&&parsed.name!=="anchor_hosted_calendar_resolve")
+          return checkCalendarStatus(parsed.name,parsed.arguments,unwrap(response));
         if (parsed.name === "anchor_hosted_timer_status") return checkedNativeTimerStatus(response);
         if (parsed.name === "anchor_hosted_list_records") return checkedNativeGoalPage(response,parsed.arguments);
         if (parsed.name === "anchor_hosted_get_planner_day") {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAnchorHostedCalendarName, parseAnchorHostedCalendar } from "./anchor-hosted-calendar-policy.js";
 import { CloudKitError } from "./cloudkit.js";
 import { hostedEpoch as uuid } from "./hosted-proof.js";
 import type { ProductTool } from "./worker.js";
@@ -120,6 +121,7 @@ const schemas = {
 export const anchorHostedJournalTools = new Set(Object.keys(schemas));
 
 export function parseAnchorHostedTool(name:string,args:unknown,native=false):object {
+  if(native&&isAnchorHostedCalendarName(name))return parseAnchorHostedCalendar(name,args);
   if(native&&name==="anchor_hosted_list_records")return anchorHostedNativeGoalListInput.parse(args);
   if(native&&name==="anchor_hosted_execute"&&args&&typeof args==="object"&&(args as {action?:unknown}).action==="set_quarter_activity_attributions") {
     return nativeActivityAttribution.parse(args);
