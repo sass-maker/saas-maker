@@ -172,6 +172,28 @@ test("scheduled deletion receipts may preserve only the same block's exact safe 
   assert.throws(()=>checkQuarterMutationReceipt({...deleteOccurrence,action:"delete_plan_block"},[tombstone,marker,actual]));
 });
 
+test("priority replacement and clearing receipts may retire exactly one prior safe assignment",()=>{
+  const input={action:"set_three_thing_title",day:"2027-03-08",slot:0,timeZone:"UTC",title:"Replacement priority",requestId:id,confirm:true,expectedVersion:generation};
+  const priority=row("threeThing",`${input.day}/${input.slot}`,{day:input.day,slot:input.slot,thingID:id,title:input.title,isDone:false});
+  const retired=row("quarterGoalAssignment",other,null);
+  checkQuarterMutationReceipt(input,[]);
+  assert.throws(()=>checkQuarterMutationReceipt({...input,expectedVersion:null},[]));
+  checkQuarterMutationReceipt({...input,title:"",expectedVersion:null},[]);
+  checkQuarterMutationReceipt(input,[priority]);
+  checkQuarterMutationReceipt(input,[retired,priority]);
+  checkQuarterMutationReceipt({...input,title:""},[{...priority,payload:null},retired]);
+  assert.throws(()=>checkQuarterMutationReceipt({...input,expectedVersion:null},[priority,retired]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[priority,{...retired,id}]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[priority,{...retired,id:"external-provider-key"}]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[priority,{...retired,payload:JSON.stringify(assignment)}]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[priority,retired,retired]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[retired]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[{...priority,id:`${input.day}/1`},retired]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[{...priority,payload:null},retired]));
+  assert.throws(()=>checkQuarterMutationReceipt(input,[row("threeThing",priority.id,{day:input.day,slot:input.slot,thingID:other,title:input.title,isDone:false}),retired]));
+  assert.throws(()=>checkQuarterMutationReceipt({...input,title:""},[priority,retired]));
+});
+
 test("new review tools require the selected hosted Anchor marker and only its existing read scope",()=>{
   const base=HOSTED_ROUTES["/anchor/mcp"]!;
   for(const name of ["anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift"]) {

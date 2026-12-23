@@ -215,6 +215,27 @@ export function checkQuarterMutationReceipt(args:object,records:readonly Receipt
       receiptPayload(exactReceiptRow(records,"planRemoval",id),"planRemoval").blockID!==id)throw badReceipt();
     return;
   }
+  if(withoutRetention.action==="set_three_thing_title") {
+    const input=z.object({day,slot:z.number().int().min(0).max(2),requestId:uuid,title:z.string().trim().max(240),
+      expectedVersion:uuid.nullable()}).parse(withoutRetention);
+    if(records.length===0) {
+      if(input.title&&input.expectedVersion===null)throw badReceipt();
+      return; // An unchanged title or an already empty priority.
+    }
+    if(records.length>2)throw badReceipt();
+    const priority=exactReceiptRow(records,"threeThing",`${input.day}/${input.slot}`);
+    if(input.title) {
+      if(priority.payload===null)throw badReceipt();
+      const saved=z.strictObject({day,slot:z.number().int().min(0).max(2),thingID:uuid,title:z.string(),isDone:z.literal(false)}).parse(JSON.parse(priority.payload));
+      if(saved.day!==input.day||saved.slot!==input.slot||saved.thingID!==input.requestId||saved.title!==input.title)throw badReceipt();
+    } else if(priority.payload!==null)throw badReceipt();
+    if(records.length===2) {
+      const old=records.find(row=>row.kind==="quarterGoalAssignment");
+      if(!old||old.payload!==null||!uuid.safeParse(old.id).success||input.expectedVersion===null||
+        (input.title&&old.id===input.requestId))throw badReceipt();
+    }
+    return;
+  }
   const parsed=quarterMutation.safeParse(withoutRetention);
   if(!parsed.success) {
     if(quarterMutation.options.some(schema=>schema.shape.action.safeParse(withoutRetention.action).success))throw badReceipt();
