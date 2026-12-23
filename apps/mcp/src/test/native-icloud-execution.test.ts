@@ -1374,7 +1374,8 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
     inputCalls.push(input.args);
     if(input.tool==="set_daily_context")return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:"UTC",weight:mismatch?
       {kind:"weightEntry",id:uuid,version:uuid,modifiedAt:100,data:{kilograms:4}}:null,note:null,cycle:{kind:"cycleContext",id:"singleton",version:uuid,modifiedAt:100,
-      data:{enabled:false,latestPeriodStart:null,typicalCycleDays:null}}}};
+      data:{enabled:false,latestPeriodStart:(input.args as {cycle:{latestPeriodStart?:string}}).cycle.latestPeriodStart?
+        "2026-11-01T00:00:00Z":null,typicalCycleDays:null}}}};
     assert.equal(input.tool,"set_routine_check_in");
     return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:"UTC",routineId:routine.routineId.toLowerCase(),completed:false,checkIn:null}};
   });
@@ -1385,6 +1386,8 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
   assert.deepEqual(inputCalls[0],{...daily,requestId:day.requestId.toLowerCase(),timezone:"UTC"});
   assert.equal((await f.rpc(f.full,"set_routine_check_in",routine)).result!.isError,false);
   assert.deepEqual(inputCalls[1],{...routine,requestId:day.requestId.toLowerCase(),routineId:routine.routineId.toLowerCase(),timezone:"UTC"});
+  const fractional={...daily,requestId:crypto.randomUUID(),cycle:{enabled:false,latestPeriodStart:"2026-11-01T05:30:00.123+05:30"}};
+  assert.equal((await f.rpc(f.full,"set_daily_context",fractional)).result!.isError,false);
   mismatch=true;
   assert.equal((await f.rpc(f.full,"set_daily_context",daily)).result!.structuredContent!.error!.code,"indeterminate");
   assert.ok(f.remoteRequests.every(path=>path.endsWith("/public/users/current")));
