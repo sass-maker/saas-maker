@@ -199,6 +199,10 @@ test('deploy can release the Anchor private iCloud Worker without changing the g
     binding: 'ANCHOR_HOSTED_JOURNAL',
     service: 'anchor-hosted-journal',
     entrypoint: 'AnchorHostedJournalEntrypoint',
+  }, {
+    binding: 'ANCHOR_LEGACY_FENCE',
+    service: 'personal-platform',
+    entrypoint: 'AnchorLegacyFenceEntrypoint',
   }]);
   assert.equal(commands[0].config.vars.ICLOUD_DEVICE_RENEWAL_ENABLED, 'qualification');
   assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_JOBS_ENABLED, 'qualification');

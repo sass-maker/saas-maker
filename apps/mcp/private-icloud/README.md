@@ -495,6 +495,8 @@ reserves an opaque legacy tenant intent without exposing its old account ID.
 Fresh native Apple proof then fences the old iCloud session; the exact
 legacy tenant must also be durably fenced before product preparation.
 Authoritatively cancelled staging releases that exact legacy intent.
+Expired and superseded setup tickets discard only unselected reservations
+through a durable retry outbox; a discard cannot release a selected fence.
 Active or frozen hosted authorities keep the fences. The
 separate `anchor-hosted-journal` gateway marker is absent. The companion
 `ANCHOR_HOSTED_JOURNAL_ENABLED=0` setting prevents enrollment. Additive

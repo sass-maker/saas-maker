@@ -22,6 +22,11 @@
       "binding": "ANCHOR_HOSTED_JOURNAL",
       "service": "anchor-hosted-journal",
       "entrypoint": "AnchorHostedJournalEntrypoint"
+    },
+    {
+      "binding": "ANCHOR_LEGACY_FENCE",
+      "service": "personal-platform",
+      "entrypoint": "AnchorLegacyFenceEntrypoint"
     }
   ],
   "d1_databases": [{
