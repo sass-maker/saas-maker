@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { anchorHostedKind } from "./anchor-hosted-policy.js";
+import { quarterKinds,quarterRecordSchemas,quarterRecordIdentity } from "./anchor-quarter-goal-policy.js";
 
 // Match the product's strict approved projection contract at the MCP wire boundary.
 // The product independently enforces identities, relationships and mutation policy.
@@ -59,13 +60,16 @@ const schemas = {
   actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), privateDeletionProtected: z.boolean().optional() }),
   plannerCheckIn: z.strictObject({ title, plannedStart: date, outcome: z.enum(['Successful','Unsuccessful','Blocked']) }),
   timerState: z.strictObject({ activeSessionID: uuid.nullable(), planBlockID: uuid.nullable(), capturePending: z.boolean() }),
+  ...quarterRecordSchemas,
 } as const;
 
-type WireRecord={kind:z.infer<typeof anchorHostedKind>;payload:string|null};
+type WireRecord={kind:z.infer<typeof anchorHostedKind>;id:string;payload:string|null};
 export function isSafeHostedAnchorRecord(record:WireRecord) {
-  if(record.payload===null)return true;
-  try { return schemas[record.kind].safeParse(JSON.parse(record.payload)).success; }
-  catch { return false; }
+  try {
+    const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
+    const kind=quarterKinds.find(value=>value===record.kind);
+    return kind?quarterRecordIdentity(kind,record.id,parsed):true;
+  } catch { return false; }
 }
 export function projectMcpRecord<T extends WireRecord>(record:T):T {
   return record.payload===null?record:{...record,payload:JSON.stringify(schemas[record.kind].parse(JSON.parse(record.payload)))};

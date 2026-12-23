@@ -505,3 +505,22 @@ A successful native fresh Apple proof durably fences old iCloud leases and
 queued execution before staging. Hosted planner/history and logical timer
 actions use the selected product authority. Physical device effects, private
 notes, and private integration identifiers are outside this hosted protocol.
+
+Quarterly Goals and recurring occurrence suppression use the same selected
+hosted authority. Quarterly goal metadata, explicit links to structured
+Three Things or checklist items, and the review preference have dedicated
+versioned records; goal lifecycle generations prevent deleted assignments
+from reviving. Remembered normalized-title rules, private-only checklist
+links, learned keywords and provider identities remain within native encrypted
+iCloud. Native-derived activity labels carry exact source and goal-basis
+versions. The weekly review distinguishes missing and stale labels and
+counts overlapping elapsed time once. Category drift is derived only from
+approved structured schedule and recorded-time fields.
+
+Recurring exclusions preserve the original local occurrence day independently
+of template revisions. A confirmed hosted deletion writes the exact block
+tombstone together with a safe occurrence or standalone removal marker;
+provider event keys are never accepted. The new record types can be staged
+with the exact source manifest, and after activation their changes use
+versioned semantic requests. The signed native-only attribution action
+is excluded from the MCP tool schema.

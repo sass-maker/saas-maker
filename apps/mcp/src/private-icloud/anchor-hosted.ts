@@ -6,6 +6,7 @@ import { HostedChallenges, hostedDomain, hostedEnrollmentLifetime, hostedEnrollm
   hostedSignedInput, hostedTicket, hostedEpoch, hostedInteger, hostedRevision, hostedAuthoritySchema, hostedJson, hostedIso,
   type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
 import { isSafeHostedAnchorRecord, projectMcpRecord } from "./anchor-hosted-records.js";
+import { checkQuarterReview,checkQuarterMutationReceipt,quarterKinds } from "./anchor-quarter-goal-policy.js";
 import { anchorHostedKind, anchorHostedJournalTools, anchorHostedPlannerDayInput, anchorHostedAnalyticsSpec, parseAnchorHostedTool } from "./anchor-hosted-policy.js";
 
 const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
@@ -21,13 +22,21 @@ const recordFields = { ...key, payload, version: epoch, modifiedAt: hostedIntege
 const record = z.strictObject(recordFields).refine(isSafeHostedAnchorRecord);
 const recordsResult = z.strictObject({ records: z.array(record).max(20), sequence });
 const changesResult = z.strictObject({ changes: z.array(z.strictObject({ sequence: revision, record })).max(20), nextCursor: sequence, hasMore: z.boolean() });
-const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.strictObject({ ...key, payload, sourceModifiedAt: hostedInteger })).min(1).max(20) });
+const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.strictObject({ ...key, payload, sourceModifiedAt: hostedInteger }).refine(row=>{
+  if(!quarterKinds.some(kind=>kind===row.kind))return true;
+  if(!isSafeHostedAnchorRecord(row))return false;
+  if(row.kind!=="quarterActivityAttribution"||row.payload===null)return true;
+  const attribution=JSON.parse(row.payload) as {sourceVersion:unknown;basisVersion:unknown};
+  return attribution.sourceVersion===null&&attribution.basisVersion===null;
+})).min(1).max(20) });
 const activateArgs = z.strictObject({ epoch, count: hostedInteger.min(1).max(20_000), digest: hostedTicket });
-const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(z.strictObject({ ...key, payload, expectedVersion: epoch.nullable() })).min(1).max(20) });
+const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(z.strictObject({ ...key, payload, expectedVersion: epoch.nullable() })
+  .refine(row=>!quarterKinds.some(kind=>kind===row.kind))).min(1).max(20) });
 const changesArgs = z.strictObject({ epoch, cursor: sequence, limit: hostedInteger.min(1).max(20) });
 const eraseArgs = z.strictObject({ epoch, sequence, count: hostedInteger.min(0).max(20_000), digest: hostedTicket, confirm: z.literal(true) });
 const authorizeArgs = z.strictObject({ epoch, consentRevision: revision, confirm: z.literal(true) });
-const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command", "anchor_hosted_get_planner_day"]),
+const semanticArgs = z.strictObject({ epoch, name: z.enum(["anchor_hosted_execute", "anchor_hosted_timer_command", "anchor_hosted_get_planner_day",
+    "anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift"]),
   arguments: z.record(z.string(),z.unknown()) });
 const semanticResult = z.strictObject({ state: z.literal("applied"), sequence, records: z.array(record).max(20),
   logicalTimer: z.literal(true).optional(), deviceEffectsConfirmed: z.literal(false).optional(), hasMore:z.boolean().optional() });
@@ -124,6 +133,7 @@ function checkedSemantic(name:string,value:unknown,args:object) {
   if(name==="anchor_hosted_timer_command"&&(result.logicalTimer!==true||result.deviceEffectsConfirmed!==false)) throw failure("unavailable");
   const materialize=name==="anchor_hosted_execute"&&z.object({action:z.string()}).parse(args).action==="materialize_day";
   if(materialize?typeof result.hasMore!=="boolean":result.hasMore!==undefined)throw failure("unavailable");
+  if(name==="anchor_hosted_execute")checkQuarterMutationReceipt(args,result.records);
   return result;
 }
 function checkedMcpData(name:string,value:unknown,args:object) {
@@ -148,6 +158,9 @@ function checkedMcpData(name:string,value:unknown,args:object) {
       anchorHostedAnalyticsSpec.validateResult(args,data,"read",null);
       return data;
     }
+    case "anchor_hosted_get_quarter_goal_review":
+    case "anchor_hosted_list_quarter_review_items":
+    case "anchor_hosted_get_category_drift":return checkQuarterReview(name,args,unwrap(value));
     case "anchor_hosted_timer_status":{
       const result=checked(timerStatusResult,value);
       return {...result,timer:projectMcpRecord(result.timer),session:result.session&&projectMcpRecord(result.session)};
@@ -560,6 +573,11 @@ export class AnchorHostedJournal {
         if (parsed.name === "anchor_hosted_get_planner_day") {
           const data = checkedPlannerDay(response,parsed.arguments);
           if (encoder.encode(JSON.stringify(data)).byteLength > 300_000) throw failure("unavailable");
+          return data;
+        }
+        if (["anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift"].includes(parsed.name)) {
+          const data=checkQuarterReview(parsed.name,parsed.arguments,unwrap(response));
+          if(encoder.encode(JSON.stringify(data)).byteLength>300_000)throw failure("unavailable");
           return data;
         }
         return checkedSemantic(parsed.name,response,parsed.arguments);

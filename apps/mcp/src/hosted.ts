@@ -528,6 +528,9 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           anchor_hosted_list_records: ["anchor.read"],
           anchor_hosted_get_planner_day: ["anchor.read"],
           anchor_hosted_get_analytics: ["anchor.read"],
+          anchor_hosted_get_quarter_goal_review: ["anchor.read"],
+          anchor_hosted_list_quarter_review_items: ["anchor.read"],
+          anchor_hosted_get_category_drift: ["anchor.read"],
           anchor_hosted_timer_status: ["anchor.read"],
           ...(anchorWrites ? {
             begin_hosted_journal_migration: ["anchor.read","anchor.icloud.write"],
