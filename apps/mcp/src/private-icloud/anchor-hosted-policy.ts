@@ -102,7 +102,7 @@ const schemas = {
   anchor_hosted_get_record: z.strictObject({kind:anchorHostedKind,id:z.string().min(1).max(128)})
     .refine(args=>canonicalHostedReadKey(args.kind,args.id)),
   anchor_hosted_list_records: z.strictObject({kind:anchorHostedKind,afterID:z.string().max(128).optional(),limit:z.number().int().min(1).max(20).optional()})
-    .refine(args=>!args.afterID||canonicalHostedReadKey(args.kind,args.afterID)),
+    .refine(args=>args.afterID===undefined||canonicalHostedReadKey(args.kind,args.afterID)),
   anchor_hosted_execute:execute,
   anchor_hosted_get_planner_day:anchorHostedPlannerDayInput,
   anchor_hosted_get_analytics:anchorHostedAnalyticsSpec.schema,

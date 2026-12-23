@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseAnchorHostedTool } from "../private-icloud/anchor-hosted-policy.js";
 import { isSafeHostedAnchorRecord, projectMcpRecord } from "../private-icloud/anchor-hosted-records.js";
-import { checkQuarterMutationReceipt, checkQuarterReview } from "../private-icloud/anchor-quarter-goal-policy.js";
+import { checkQuarterMutationReceipt, checkQuarterReview, hasDuplicateJsonKeys } from "../private-icloud/anchor-quarter-goal-policy.js";
 import { HOSTED_ROUTES,routeForActivation } from "../hosted.js";
 
 const id="11111111-1111-4111-8111-111111111111",other="22222222-2222-4222-8222-222222222222";
@@ -64,10 +64,14 @@ test("hosted quarterly record identities and exclusion projections admit no priv
   assert.equal(isSafeHostedAnchorRecord(duplicate),false);
   const escaped={...goalRecord,payload:'{"\\u006futcome":"hidden duplicate",'+goalRecord.payload!.slice(1)} as Parameters<typeof projectMcpRecord>[0];
   assert.equal(isSafeHostedAnchorRecord(escaped),false);
+  assert.equal(hasDuplicateJsonKeys('{"outer":[{"value":1,"value":2}]}'),true);
+  assert.equal(hasDuplicateJsonKeys('{"outer":[{"value":1},{"value":2}]}'),false);
   const quoted=row("quarterGoal","2027Q1/learning",{...goal,outcome:'A valid quoted "name": example'});
   assert.equal(isSafeHostedAnchorRecord(quoted as Parameters<typeof isSafeHostedAnchorRecord>[0]),true);
   assert.throws(()=>parseAnchorHostedTool("anchor_hosted_get_record",{kind:"quarterGoal",id:"private-provider-key"}));
   assert.throws(()=>parseAnchorHostedTool("anchor_hosted_list_records",{kind:"routineOccurrenceExclusion",afterID:"private-provider-key"}));
+  assert.throws(()=>parseAnchorHostedTool("anchor_hosted_list_records",{kind:"routineOccurrenceExclusion",afterID:""}));
+  assert.deepEqual(parseAnchorHostedTool("anchor_hosted_list_records",{kind:"routineOccurrenceExclusion"}),{kind:"routineOccurrenceExclusion"});
   assert.deepEqual(parseAnchorHostedTool("anchor_hosted_get_record",{kind:"quarterGoal",id:"2027Q1/learning"}),{kind:"quarterGoal",id:"2027Q1/learning"});
 });
 
