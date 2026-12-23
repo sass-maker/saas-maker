@@ -5,7 +5,8 @@ import { quarterKinds,quarterRecordSchemas,quarterRecordIdentity,hasDuplicateJso
 
 // Match the product's strict approved projection contract at the MCP wire boundary.
 // The product independently enforces identities, relationships and mutation policy.
-const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+export const anchorHostedRecordUUID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+const uuid = anchorHostedRecordUUID;
 const date = z.iso.datetime({ offset: true });
 const nullableDate = date.nullable();
 const day = z.iso.date();

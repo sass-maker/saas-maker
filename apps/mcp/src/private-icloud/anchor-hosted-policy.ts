@@ -3,6 +3,7 @@ import { CloudKitError } from "./cloudkit.js";
 import { hostedEpoch as uuid } from "./hosted-proof.js";
 import type { ProductTool } from "./worker.js";
 import { anchorParityTools } from "./anchor-native-policy.js";
+import { anchorHostedRecordUUID } from "./anchor-hosted-records.js";
 import { quarterKinds, quarterRecordIdentity, quarterActions, deleteScheduleOccurrence, nativeActivityAttribution, quarterReviewInput, quarterReviewItemsInput, categoryDriftInput } from "./anchor-quarter-goal-policy.js";
 
 export const anchorHostedKind = z.enum(["savedTag","project","goal","planBlock","scheduleTemplate","focusSession","distraction",
@@ -98,6 +99,10 @@ function canonicalHostedReadKey(kind:z.infer<typeof anchorHostedKind>,id:string)
   const exact=quarterKinds.find(value=>value===kind);
   return !exact||quarterRecordIdentity(exact,id,null);
 }
+// The Watch start screen needs only the existing safe legacy Goal definitions.
+// Keep the signed-native read distinct from the wider delegated MCP list schema.
+export const anchorHostedNativeGoalListInput=z.strictObject({kind:z.literal("goal"),
+  afterID:z.union([anchorHostedRecordUUID,z.literal("")]).optional(),limit:z.number().int().min(1).max(20).optional()});
 const schemas = {
   anchor_hosted_get_record: z.strictObject({kind:anchorHostedKind,id:z.string().min(1).max(128)})
     .refine(args=>canonicalHostedReadKey(args.kind,args.id)),
@@ -115,6 +120,7 @@ const schemas = {
 export const anchorHostedJournalTools = new Set(Object.keys(schemas));
 
 export function parseAnchorHostedTool(name:string,args:unknown,native=false):object {
+  if(native&&name==="anchor_hosted_list_records")return anchorHostedNativeGoalListInput.parse(args);
   if(native&&name==="anchor_hosted_execute"&&args&&typeof args==="object"&&(args as {action?:unknown}).action==="set_quarter_activity_attributions") {
     return nativeActivityAttribution.parse(args);
   }
