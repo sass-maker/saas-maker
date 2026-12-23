@@ -3,6 +3,7 @@ import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct } from "
 import { importDeviceKey, verifySignature } from "./device.js";
 import { digest, randomTicket, type ICloudSessionBindings } from "./session.js";
 import type { OAuthBindings } from "./oauth.js";
+import { calorieHostedActionNames, parseCalorieHostedAction, checkCalorieHostedActionResult } from "./calorie-hosted-actions.js";
 
 const domain = "fleet-icloud-hosted-v1";
 const lifetime = 10 * 60_000;
@@ -85,7 +86,7 @@ const fenceFields = "subject,apple_owner,state,device_id,public_key,epoch,native
 export const hostedJournalTools = new Set([
   "get_daily_nutrition", "get_nutrition_history", "search_saved_foods", "list_goal_cycles",
   "list_journal_records", "get_journal_record_schema", "get_journal_record", "create_journal_record",
-  "update_journal_record", "delete_journal_record", "log_saved_food",
+  "update_journal_record", "delete_journal_record", "log_saved_food", ...calorieHostedActionNames,
 ]);
 const safeErrors: Record<string, string> = {
   invalid_input: "Check the exact hosted journal request.",
@@ -221,6 +222,7 @@ export class CalorieHostedJournal {
     const row = await this.ticket(ticketHash);
     if (!row.device_id || !row.challenge || row.public_key !== input.publicKey) throw failure("invalid_enrollment");
     return { deviceId: row.device_id, challenge: row.challenge, apiToken: this.env.ICLOUD_NATIVE_API_TOKEN!,
+      appleOwnerFingerprint: await digest(row.apple_owner),
       expiresAt: iso(row.expires_at), serverNow: iso(Date.now()) };
   }
 
@@ -479,9 +481,10 @@ export class CalorieHostedJournal {
     }
     if (!hostedJournalTools.has(name)) throw failure("unsupported");
     if (!this.canOperate(fence.subject) || state.state !== "active" || !state.mcpAllowed) throw failure("consent_changed");
+    const parsedArgs = parseCalorieHostedAction(name,args);
     let value: unknown;
     try {
-      value = await this.service().tool(principal, { authorization, epoch: state.epoch, consentRevision: state.consentRevision, tool: name, args });
+      value = await this.service().tool(principal, { authorization, epoch: state.epoch, consentRevision: state.consentRevision, tool: name, args:parsedArgs });
     } catch (error) {
       if (error instanceof CloudKitError) throw error;
       throw failure(write ? "indeterminate" : "unavailable");
@@ -495,6 +498,7 @@ export class CalorieHostedJournal {
     if (!result.success || (result.data.state === "read" && write) || (result.data.state === "applied" && !write)) throw failure(write ? "indeterminate" : "unavailable");
     if (result.data.state === "indeterminate") throw failure("indeterminate");
     if (!result.data.ok) throw failure(result.data.error.code);
+    checkCalorieHostedActionResult(name,parsedArgs,result.data.data);
     // The shared gateway limits the entire MCP response to 1 MB. Its
     // structured result is also serialized as escaped text, so bound the
     // product data sufficiently below that limit for both representations.

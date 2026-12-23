@@ -3,6 +3,7 @@ import { CloudKitError, type CloudKitClient, type CloudKitProduct } from "./clou
 import { browserAuthorizationURL, exchangeBrowserIdentity, verifyProductGrant, type OAuthBindings } from "./oauth.js";
 import { ICloudSessions } from "./session.js";
 import { CalorieHostedJournal, hostedJournalTools, type HostedJournalBindings } from "./calorie-hosted.js";
+import { calorieHostedActionTools } from "./calorie-hosted-actions.js";
 import { NativeICloudExecution, executionChallengeInput, executionSignedInput, executionDeviceInput, executionJobInput,
   type ExecutionBindings, type ExecutionToolSpec } from "./execution.js";
 import { NativeICloudDevices, type NativeICloudBindings, enrollStartInput, enrollFinishInput, challengeInput,
@@ -453,6 +454,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
           async call({ subject }, args) { confirmed.parse(args); return hosted.begin(subject); },
         };
         if (fence) {
+          Object.assign(availableTools,calorieHostedActionTools);
           if (hosted?.canStart(grant.subject)) hostedControlTools.begin_hosted_device_recovery = {
             description: "Issue a one-time code after explicit consent to replace this hosted journal's native device grant. The new native app must verify the same Apple Account. The current migration or hosted journal remains authoritative.",
             schema: z.toJSONSchema(confirmed), write: true, destructive: false,

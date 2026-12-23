@@ -846,6 +846,7 @@ async function hostedFixture(t: TestContext) {
     const start = await post("enroll/start", { ticket, publicKey: key.publicKey });
     assert.equal(start.status, 200);
     assert.equal(start.data.apiToken, env.ICLOUD_NATIVE_API_TOKEN);
+    assert.equal(start.data.appleOwnerFingerprint, await digest(owner));
     const deviceId = start.data.deviceId as string, challenge = start.data.challenge as string;
     const signature = await key.sign("enroll", deviceId, challenge, webToken, "fleet-icloud-hosted-v1");
     return { key, deviceId, finish: { ticket, deviceId, challenge, webToken, signature } };
@@ -1348,4 +1349,69 @@ test("Anchor native parity gateway marker adds only extra scoped readers after e
   assert.equal(readOnly.toolScopes?.anchor_queue_command, undefined);
   const noJobs = routeForActivation(route, [...base.filter(value => value !== "anchor-icloud-execution-jobs"), "anchor-icloud-native-parity"]);
   for (const name of extra) assert.equal(noJobs.toolScopes?.[name], undefined);
+});
+
+
+test("Calorie hosted-only daily context and routine check-in never use direct or relay authority", async t => {
+  const f=await hostedFixture(t);
+  const day={date:"2026-12-23",requestId:"AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",confirm:true};
+  const daily={...day,weightKilograms:null,note:" ",cycle:{enabled:false}};
+  const routine={...day,routineId:"BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB",completed:false};
+  const worker=createPrivateICloudWorker(product,calorieTools,{hostedJournal:true,execution:{specs:tools,automatic:true}});
+  const beforeList=await f.actualRpc(f.full,"tools/list",undefined,undefined,worker);
+  assert.ok(!beforeList.result?.tools?.some(tool=>["set_daily_context","set_routine_check_in"].includes(tool.name)));
+  assert.equal(Object.hasOwn(calorieExecutionTools,"set_daily_context"),false);
+  assert.equal(Object.hasOwn(calorieExecutionTools,"set_routine_check_in"),false);
+  const before=await f.rpc(f.full,"set_daily_context",daily);
+  assert.ok(before.error);
+  assert.equal(f.calls.length,0);
+  const device=await f.enrollment();
+  assert.equal((await f.post("enroll/finish",device.finish)).status,200);
+  await f.native(device,"activate",{epoch:f.state().epoch,count:3,digest:"a".repeat(64)});
+  const inputCalls:unknown[]=[];
+  let mismatch=false;
+  let returnedDate:string|undefined="2026-12-23T08:00:00Z";
+  t.mock.method(f.service,"tool",async (_principal:HostedPrincipal,input:Parameters<CalorieHostedJournalService["tool"]>[1])=>{
+    inputCalls.push(input.args);
+    if(input.tool==="set_daily_context") {
+      const args=input.args as {requestId:string;timezone:string;weightKilograms:number|null};
+      return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:args.timezone,weight:mismatch||args.weightKilograms!==null?
+      {kind:"weightEntry",id:args.requestId,version:uuid,modifiedAt:100,data:{kilograms:args.weightKilograms??4,...(returnedDate?{date:returnedDate}:{})}}:null,note:null,cycle:{kind:"cycleContext",id:"00000000-0000-0000-0000-0000000000a2",version:uuid,modifiedAt:100,
+      data:{enabled:false,latestPeriodStart:(input.args as {cycle:{latestPeriodStart?:string}}).cycle.latestPeriodStart?
+        "2026-11-01T00:00:00Z":null,typicalCycleDays:null}}}};
+    }
+    assert.equal(input.tool,"set_routine_check_in");
+    const args=input.args as {timezone:string;completed:boolean};
+    const routineId=routine.routineId.toLowerCase();
+    return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:args.timezone,routineId,completed:args.completed,checkIn:args.completed?
+      {kind:"checkIn",id:uuid,version:uuid,modifiedAt:100,data:{routineID:routineId,...(returnedDate?{date:returnedDate}:{})}}:null}};
+  });
+  assert.equal((await f.rpc(f.read,"set_daily_context",daily)).result!.structuredContent!.error!.code,"insufficient_scope");
+  assert.equal((await f.rpc(f.full,"set_daily_context",{...daily,confirm:false})).result!.structuredContent!.error!.code,"invalid_input");
+  assert.equal(inputCalls.length,0);
+  assert.equal((await f.rpc(f.full,"set_daily_context",daily)).result!.isError,false);
+  assert.deepEqual(inputCalls[0],{...daily,requestId:day.requestId.toLowerCase(),timezone:"UTC"});
+  assert.equal((await f.rpc(f.full,"set_routine_check_in",routine)).result!.isError,false);
+  assert.deepEqual(inputCalls[1],{...routine,requestId:day.requestId.toLowerCase(),routineId:routine.routineId.toLowerCase(),timezone:"UTC"});
+  const fractional={...daily,requestId:crypto.randomUUID(),cycle:{enabled:false,latestPeriodStart:"2026-11-01T05:30:00.123+05:30"}};
+  assert.equal((await f.rpc(f.full,"set_daily_context",fractional)).result!.isError,false);
+  const weight={...daily,requestId:crypto.randomUUID(),weightKilograms:4,timezone:"America/Los_Angeles"};
+  const completion={...routine,requestId:crypto.randomUUID(),completed:true,timezone:"America/Los_Angeles"};
+  assert.equal((await f.rpc(f.full,"set_daily_context",weight)).result!.isError,false);
+  assert.equal((await f.rpc(f.full,"set_routine_check_in",completion)).result!.isError,false);
+  for(const date of [undefined,"2026-12-23T07:59:59Z"]) {
+    returnedDate=date;
+    assert.equal((await f.rpc(f.full,"set_daily_context",weight)).result!.structuredContent!.error!.code,"indeterminate");
+    assert.equal((await f.rpc(f.full,"set_routine_check_in",completion)).result!.structuredContent!.error!.code,"indeterminate");
+  }
+  mismatch=true;
+  assert.equal((await f.rpc(f.full,"set_daily_context",daily)).result!.structuredContent!.error!.code,"indeterminate");
+  assert.ok(f.remoteRequests.every(path=>path.endsWith("/public/users/current")));
+  assert.equal(f.count("icloud_execution_jobs"),0);
+  const base=HOSTED_ROUTES["/calorie/mcp"]!;
+  assert.equal(routeForActivation(base,["calorie"]).toolScopes?.set_daily_context,undefined);
+  assert.equal(routeForActivation(base,["calorie","calorie-icloud-execution","calorie-icloud-execution-jobs"]).toolScopes?.set_routine_check_in,undefined);
+  const activated=routeForActivation(base,["calorie","calorie-hosted-journal"]);
+  assert.deepEqual(activated.toolScopes?.set_daily_context,["calorie.read","calorie.write"]);
+  assert.deepEqual(activated.toolScopes?.set_routine_check_in,["calorie.read","calorie.write"]);
 });
