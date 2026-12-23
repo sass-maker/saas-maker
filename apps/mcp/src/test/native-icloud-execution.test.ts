@@ -1445,10 +1445,12 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   f.sql.prepare("INSERT INTO icloud_sessions(product,subject,apple_owner) VALUES(?,?,?)").run(selected.id,subject,owner);
   const state:HostedAuthority={epoch:uuid,state:"staging",nativeRevision:1,consentRevision:1,sequence:0,nativeAllowed:true,mcpAllowed:false};
   const members=new Set<string>(), receipts=new Map<string,object>();
-  let unsafeRecord=false,duplicatePayload=false;
+  let unsafeRecord=false,duplicatePayload=false,wrongHistoryReceipt=false;
   let stageCalls=0,rawCommitCalls=0,quarterWrites=0,attributionCalls=0;
   const quarterGoal={quarter:"2027Q1",pillarID:"learning",name:null,outcome:"Synthetic outcome",commitment:"Synthetic commitment",generation:uuid};
   const quarterRecord={kind:"quarterGoal",id:"2027Q1/learning",version:uuid,modifiedAt:100,payload:JSON.stringify(quarterGoal)};
+  const historicalActual={title:"Recorded work",start:"2027-03-08T08:00:00Z",end:"2027-03-08T08:10:00Z",sourcePlanID:uuid,sourceSessionID:crypto.randomUUID(),privateDeletionProtected:false};
+  const actualRecord={kind:"actualEntry",id:uuid,version:uuid,modifiedAt:100,payload:JSON.stringify(historicalActual)};
   const week={quarter:"2027Q1",weekStart:"2027-03-08",timeZone:"UTC"};
   const review={...week,from:"2027-03-08T00:00:00Z",to:"2027-03-14T12:00:00Z",asOf:"2027-03-14T12:00:00Z",basisVersion:"a".repeat(64),sequence:0,
     totals:{recordedSeconds:40,goalSeconds:10,unrelatedSeconds:0,reviewSeconds:0,missingSeconds:20,staleSeconds:10},
@@ -1517,6 +1519,10 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
       if(input.name==="anchor_hosted_get_quarter_goal_review")return ok(review);
       if(input.name==="anchor_hosted_execute") {
         const args=input.arguments as {action:string};
+        if(args.action==="delete_schedule_occurrence")return ok({state:"applied",records:[
+          {kind:"planBlock",id:uuid,version:uuid,modifiedAt:100,payload:null},
+          {kind:"planRemoval",id:uuid,version:uuid,modifiedAt:100,payload:JSON.stringify({blockID:uuid})},
+          wrongHistoryReceipt?{...actualRecord,payload:JSON.stringify({...historicalActual,sourcePlanID:crypto.randomUUID()})}:actualRecord],sequence:state.sequence});
         assert.equal(args.action,"save_quarter_goal");quarterWrites++;
         return ok({state:"applied",records:[quarterRecord],sequence:state.sequence});
       }
@@ -1627,10 +1633,17 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const attributionStage={...stage,requestId:crypto.randomUUID(),records:[{kind:"quarterActivityAttribution",id:`actualEntry/${uuid}`,
     payload:JSON.stringify(activity),sourceModifiedAt:101}]};
   await assert.rejects(hosted.native("stage",await signed(first,"stage",attributionStage)));
+  const actualStage={...stage,requestId:crypto.randomUUID(),records:[{kind:actualRecord.kind,id:actualRecord.id,payload:actualRecord.payload,sourceModifiedAt:100}]};
+  const leakedActual=JSON.stringify({...historicalActual,privateNote:"hidden"});
+  const duplicateActual='{"sourceSessionID":"hidden",'+actualRecord.payload.slice(1);
+  for(const payload of [leakedActual,duplicateActual,JSON.stringify({...historicalActual,sourceSessionID:null})]) {
+    await assert.rejects(hosted.native("stage",await signed(first,"stage",{...actualStage,records:[{...actualStage.records[0]!,payload}]})));
+  }
   assert.equal(stageCalls,0);
+  await hosted.native("stage",await signed(first,"stage",actualStage));
   await hosted.native("stage",await signed(first,"stage",stage));
   await hosted.native("stage",await signed(first,"stage",{...attributionStage,records:[{...attributionStage.records[0]!,payload:JSON.stringify({...activity,sourceVersion:null,basisVersion:null})}]}));
-  assert.equal(stageCalls,2);
+  assert.equal(stageCalls,3);
   const activation=await signed(first,"activate",{epoch:uuid,count:1,digest:"a".repeat(64)});
   assert.equal((await hosted.native("activate",activation) as HostedAuthority).state,"active");
   await assert.rejects(hosted.native("activate",activation),err("invalid_device"));
@@ -1680,7 +1693,20 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   await hosted.native("semantic",signedAttribution);assert.equal(attributionCalls,1);
   await assert.rejects(hosted.native("semantic",signedAttribution),err("invalid_device"));assert.equal(attributionCalls,1);
   await assert.rejects(hosted.native("commit",await signed(second,"commit",{epoch:uuid,requestId:uuid,mutations:[{kind:quarterRecord.kind,id:quarterRecord.id,payload:quarterRecord.payload,expectedVersion:uuid}]})));
+  const actualCommit={epoch:uuid,requestId:crypto.randomUUID(),mutations:[{kind:actualRecord.kind,id:actualRecord.id,payload:actualRecord.payload,expectedVersion:uuid}]};
+  for(const payload of [leakedActual,duplicateActual,JSON.stringify({...historicalActual,sourceSessionID:null})]) {
+    await assert.rejects(hosted.native("commit",await signed(second,"commit",{...actualCommit,mutations:[{...actualCommit.mutations[0]!,payload}]})));
+  }
   assert.equal(rawCommitCalls,0);
+  await hosted.native("commit",await signed(second,"commit",actualCommit));
+  assert.equal(rawCommitCalls,1);
+  const deletion={action:"delete_schedule_occurrence",id:uuid,expectedVersion:uuid,day:week.weekStart,timeZone:week.timeZone,
+    expectedExclusionVersion:null,requestId:crypto.randomUUID(),confirm:true};
+  const archived=await f.rpc(bearer,"tools/call","anchor_hosted_execute",deletion,worker,selected);
+  assert.equal(archived.result?.isError,false);
+  wrongHistoryReceipt=true;
+  assert.equal((await f.rpc(bearer,"tools/call","anchor_hosted_execute",{...deletion,requestId:crypto.randomUUID()},worker,selected)).result?.isError,true);
+  wrongHistoryReceipt=false;
   assert.ok(!after.result?.tools?.some(tool=>tool.name==="connect_icloud"));
   const read=await f.rpc(readBearer,"tools/call","anchor_hosted_get_record",{kind:"savedTag",id:uuid},worker,selected);
   assert.equal(read.result?.isError,false);

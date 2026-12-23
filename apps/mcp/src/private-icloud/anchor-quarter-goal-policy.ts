@@ -255,13 +255,21 @@ export function checkQuarterMutationReceipt(args:object,records:readonly Receipt
       }
       return;
     case "delete_schedule_occurrence": {
-      if(records.length!==2||exactReceiptRow(records,"planBlock",input.id).payload!==null)throw badReceipt();
-      const marker=records.find(row=>row.kind!=="planBlock")!;
+      if((records.length!==2&&records.length!==3)||exactReceiptRow(records,"planBlock",input.id).payload!==null)throw badReceipt();
+      // The product may atomically materialize the deleted block's recorded
+      // history. The enclosing semantic schema checks the full safe payload;
+      // here require the exact live historical row and its original plan link.
+      if(records.length===3) {
+        const actual=exactReceiptRow(records,"actualEntry",input.id);
+        if(actual.payload===null||z.object({sourcePlanID:uuid}).parse(JSON.parse(actual.payload)).sourcePlanID!==input.id)throw badReceipt();
+      }
+      const marker=records.find(row=>row.kind==="planRemoval"||row.kind==="routineOccurrenceExclusion");
+      if(!marker)throw badReceipt();
       if(marker.kind==="planRemoval") {
         if(marker.id!==input.id||receiptPayload(marker,"planRemoval").blockID!==input.id)throw badReceipt();
       } else if(marker.kind==="routineOccurrenceExclusion") {
         const exclusion=receiptPayload(marker,"routineOccurrenceExclusion");
-        if(exclusion.day!==input.day||!exclusion.removedBlockIDs.includes(input.id))throw badReceipt();
+        if(exclusion.day!==input.day||marker.id!==`${exclusion.templateID}/${exclusion.day}`||!exclusion.removedBlockIDs.includes(input.id))throw badReceipt();
       } else throw badReceipt();
       return;
     }

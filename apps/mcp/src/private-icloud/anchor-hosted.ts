@@ -23,7 +23,7 @@ const record = z.strictObject(recordFields).refine(isSafeHostedAnchorRecord);
 const recordsResult = z.strictObject({ records: z.array(record).max(20), sequence });
 const changesResult = z.strictObject({ changes: z.array(z.strictObject({ sequence: revision, record })).max(20), nextCursor: sequence, hasMore: z.boolean() });
 const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.strictObject({ ...key, payload, sourceModifiedAt: hostedInteger }).refine(row=>{
-  if(!quarterKinds.some(kind=>kind===row.kind))return true;
+  if(row.kind!=="actualEntry"&&!quarterKinds.some(kind=>kind===row.kind))return true;
   if(!isSafeHostedAnchorRecord(row))return false;
   if(row.kind!=="quarterActivityAttribution"||row.payload===null)return true;
   const attribution=JSON.parse(row.payload) as {sourceVersion:unknown;basisVersion:unknown};
@@ -31,7 +31,7 @@ const stageArgs = z.strictObject({ epoch, requestId: epoch, records: z.array(z.s
 })).min(1).max(20) });
 const activateArgs = z.strictObject({ epoch, count: hostedInteger.min(1).max(20_000), digest: hostedTicket });
 const commitArgs = z.strictObject({ epoch, requestId: epoch, mutations: z.array(z.strictObject({ ...key, payload, expectedVersion: epoch.nullable() })
-  .refine(row=>!quarterKinds.some(kind=>kind===row.kind))).min(1).max(20) });
+  .refine(row=>!quarterKinds.some(kind=>kind===row.kind)&&(row.kind!=="actualEntry"||isSafeHostedAnchorRecord(row)))).min(1).max(20) });
 const changesArgs = z.strictObject({ epoch, cursor: sequence, limit: hostedInteger.min(1).max(20) });
 const eraseArgs = z.strictObject({ epoch, sequence, count: hostedInteger.min(0).max(20_000), digest: hostedTicket, confirm: z.literal(true) });
 const authorizeArgs = z.strictObject({ epoch, consentRevision: revision, confirm: z.literal(true) });

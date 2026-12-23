@@ -146,6 +146,30 @@ test("quarterly applied receipts bind exact requested identities, generation lab
   assert.throws(()=>checkQuarterMutationReceipt(deleteOccurrence,[tombstone,row("routineOccurrenceExclusion",`${other}/2027-03-08`,{templateID:other,day:"2027-03-08",removedBlockIDs:[other]})]));
 });
 
+test("scheduled deletion receipts may preserve only the same block's exact safe historical actual",()=>{
+  const data={title:"Recorded work",start:"2027-03-08T08:00:00Z",end:"2027-03-08T08:10:00Z",sourcePlanID:id,privateDeletionProtected:false};
+  const actual=row("actualEntry",id,{...data,sourceSessionID:other});
+  const safe=actual as Parameters<typeof isSafeHostedAnchorRecord>[0];
+  assert.equal(isSafeHostedAnchorRecord(safe),true);
+  assert.equal(isSafeHostedAnchorRecord(row("actualEntry",id,data) as typeof safe),true);
+  for(const invalid of [{...data,sourceSessionID:null},{...data,sourceSessionID:"external-session-key"},{...data,privateNote:"hidden"}]) {
+    assert.equal(isSafeHostedAnchorRecord(row("actualEntry",id,invalid) as typeof safe),false);
+  }
+  assert.equal(isSafeHostedAnchorRecord({...safe,id:"external-actual-key"}),false);
+  assert.equal(isSafeHostedAnchorRecord({...safe,payload:'{"sourceSessionID":"hidden value",'+safe.payload!.slice(1)}),false);
+  const tombstone=row("planBlock",id,null),marker=row("planRemoval",id,{blockID:id});
+  const recurring=row("routineOccurrenceExclusion",`${other}/2027-03-08`,{templateID:other,day:"2027-03-08",removedBlockIDs:[id]});
+  checkQuarterMutationReceipt(deleteOccurrence,[tombstone,actual,marker]);
+  checkQuarterMutationReceipt(deleteOccurrence,[actual,recurring,tombstone]);
+  checkQuarterMutationReceipt({...deleteOccurrence,preservePrivate:true},[tombstone,marker,actual]);
+  for(const invalid of [{...actual,id:other},{...actual,payload:null},row("actualEntry",id,{...data,sourcePlanID:null}),row("actualEntry",id,{...data,sourcePlanID:other})]) {
+    assert.throws(()=>checkQuarterMutationReceipt(deleteOccurrence,[tombstone,marker,invalid]));
+  }
+  assert.throws(()=>checkQuarterMutationReceipt(deleteOccurrence,[tombstone,actual]));
+  assert.throws(()=>checkQuarterMutationReceipt(deleteOccurrence,[tombstone,marker,actual,recurring]));
+  assert.throws(()=>checkQuarterMutationReceipt({...deleteOccurrence,action:"delete_plan_block"},[tombstone,marker,actual]));
+});
+
 test("new review tools require the selected hosted Anchor marker and only its existing read scope",()=>{
   const base=HOSTED_ROUTES["/anchor/mcp"]!;
   for(const name of ["anchor_hosted_get_quarter_goal_review","anchor_hosted_list_quarter_review_items","anchor_hosted_get_category_drift"]) {

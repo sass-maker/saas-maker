@@ -57,7 +57,7 @@ const schemas = {
   checklistItem: z.strictObject({ title, kind: z.enum(['checkbox','number']), rank: nonnegativeInt, archived: z.boolean() }),
   checklistCheck: z.strictObject({ itemID: uuid, day, checked: z.boolean() }),
   checklistNumber: z.strictObject({ itemID: uuid, day, value: z.number().finite() }),
-  actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), privateDeletionProtected: z.boolean().optional() }),
+  actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), sourceSessionID: uuid.optional(), privateDeletionProtected: z.boolean().optional() }),
   plannerCheckIn: z.strictObject({ title, plannedStart: date, outcome: z.enum(['Successful','Unsuccessful','Blocked']) }),
   timerState: z.strictObject({ activeSessionID: uuid.nullable(), planBlockID: uuid.nullable(), capturePending: z.boolean() }),
   ...quarterRecordSchemas,
@@ -67,9 +67,9 @@ type WireRecord={kind:z.infer<typeof anchorHostedKind>;id:string;payload:string|
 export function isSafeHostedAnchorRecord(record:WireRecord) {
   try {
     const kind=quarterKinds.find(value=>value===record.kind);
-    if(kind&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
+    if((kind||record.kind==="actualEntry")&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
     const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
-    return kind?quarterRecordIdentity(kind,record.id,parsed):true;
+    return kind?quarterRecordIdentity(kind,record.id,parsed):record.kind!=="actualEntry"||uuid.safeParse(record.id).success;
   } catch { return false; }
 }
 export function projectMcpRecord<T extends WireRecord>(record:T):T {
