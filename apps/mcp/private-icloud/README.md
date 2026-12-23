@@ -484,8 +484,18 @@ atomically when it commits. Adding a device and replacing a selected device
 are separate explicit consent flows. Revoking one replica leaves the hosted
 journal and other grants intact.
 
+Anchor's gateway always targets the private companion, with read-only
+private iCloud tools when qualification markers are absent. The old
+personal-platform sharing endpoint is no longer a gateway fallback.
+
 The hosted companion is dormant until the named isolated product service,
-the native builds, and the exact owner qualification are verified. The
+the private `ANCHOR_LEGACY_FENCE` endpoint, the native builds, and the exact
+owner qualification are verified. The existing original scoped bearer
+reserves an opaque legacy tenant intent without exposing its old account ID.
+Fresh native Apple proof then fences the old iCloud session; the exact
+legacy tenant must also be durably fenced before product preparation.
+Authoritatively cancelled staging releases that exact legacy intent.
+Active or frozen hosted authorities keep the fences. The
 separate `anchor-hosted-journal` gateway marker is absent. The companion
 `ANCHOR_HOSTED_JOURNAL_ENABLED=0` setting prevents enrollment. Additive
 migrations 0009 and 0010 are required before deploying the new companion.

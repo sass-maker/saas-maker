@@ -455,7 +455,10 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         if (hosted?.canStart(grant.subject) && !fence) hostedControlTools.begin_hosted_journal_migration = {
           description: `Issue a one-time setup code after the user explicitly chooses to move their ${product.displayName} journal to hosted journal authority. The signed native app must verify its Apple Account and complete migration before hosted writes are available.`,
           schema: z.toJSONSchema(confirmed), write: true, destructive: false,
-          async call({ subject }, args) { confirmed.parse(args); return hosted.begin(subject); },
+          async call({ subject }, args) {
+            confirmed.parse(args);
+            return hosted instanceof AnchorHostedJournal ? hosted.begin(subject,"migration",undefined,request.headers.get("Authorization")!) : hosted.begin(subject);
+          },
         };
         if (fence) {
           if (hosted instanceof CalorieHostedJournal) Object.assign(availableTools,calorieHostedActionTools);
@@ -471,7 +474,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
             ]);
             const revoke = z.strictObject({ deviceId:z.string().regex(/^[a-f0-9]{64}$/u),confirm:z.literal(true) });
             if (hosted.canStart(grant.subject)) hostedControlTools.begin_hosted_device_enrollment = {
-              description:"Issue a one-time code to add a native Anchor replica or explicitly replace one selected replica after fresh Apple Account proof.",
+              description:"Issue a one-time code to add a native Anchor replica, recover a staging migration with no remaining replica grant, or explicitly replace one selected replica after fresh Apple Account proof.",
               schema:z.toJSONSchema(enrollment),write:true,destructive:false,
               async call({subject},args) {
                 const input=enrollment.parse(args);

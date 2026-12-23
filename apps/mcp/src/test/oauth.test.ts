@@ -187,7 +187,7 @@ test("Fleet owner grant requires the exact owner, resource and delegated read co
   await assert.rejects(verifyAuth0AccessToken(await forged.token(valid), request, route, env, fixture.getKey));
 });
 
-test("Anchor grants preserve verified read/write permissions without widening read-only tokens", async () => {
+test("Anchor dormant default route restricts verified delegated grants to read", async () => {
   const fixture = await signingFixture();
   const anchor = hostedRoute("/anchor/mcp")!;
   const audience = "https://mcp.significanthobbies.com/anchor/mcp";
@@ -196,7 +196,7 @@ test("Anchor grants preserve verified read/write permissions without widening re
     const grant = await verifyAuth0AccessToken(
       await fixture.token({ audience, permissions, scope: permissions.join(" ") }), request, anchor, env, fixture.getKey,
     );
-    assert.deepEqual(grant.scopes, permissions.filter((scope) => scope.startsWith("anchor.")));
+    assert.deepEqual(grant.scopes, ["anchor.read"]);
   }
   await assert.rejects(verifyAuth0AccessToken(
     await fixture.token({ audience, permissions: ["anchor.write"], scope: "anchor.write" }), request, anchor, env, fixture.getKey,
@@ -1041,12 +1041,12 @@ test("runtime activation preserves Anchor's unauthenticated OAuth challenge", as
   });
   const disabled = await worker.fetch(request(), env as HostedWorkerEnv);
   assert.equal(disabled.status, 401);
-  assert.match(disabled.headers.get("www-authenticate") ?? "", /anchor.read anchor.write/u);
+  assert.match(disabled.headers.get("www-authenticate") ?? "", /scope="anchor.read"/u);
   assert.match(disabled.headers.get("www-authenticate") ?? "", /resource_metadata="https:\/\/mcp.example\/\.well-known\/oauth-protected-resource\/anchor\/mcp"/u);
   assert.equal(disabled.headers.get("cache-control"), "no-store");
   const enabled = await worker.fetch(request(), { ...env, MCP_ENABLED_WRITE_PRODUCTS: "anchor,anime-list,swe-interview-prep" } as HostedWorkerEnv);
   assert.equal(enabled.status, 401);
-  assert.match(enabled.headers.get("www-authenticate") ?? "", /anchor.read anchor.write/u);
+  assert.match(enabled.headers.get("www-authenticate") ?? "", /scope="anchor.read"/u);
 });
 
 test("worker authorizes the active Anchor iCloud route using its independent delegated consent", async t => {
@@ -1144,7 +1144,7 @@ test("canonical Anchor discovery binds metadata to the client resource URL", asy
   }), env as HostedWorkerEnv);
   assert.equal(initialize.status, 401);
   const challenge = initialize.headers.get("www-authenticate") ?? "";
-  assert.match(challenge, /scope="anchor.read anchor.write"/u);
+  assert.match(challenge, /scope="anchor.read"/u);
   const metadataURL = challenge.match(/resource_metadata="([^"]+)"/u)?.[1];
   assert.equal(metadataURL, "https://mcp.significanthobbies.com/.well-known/oauth-protected-resource/anchor/mcp");
   const response = await worker.fetch(new Request(metadataURL!), env as HostedWorkerEnv);
@@ -1153,7 +1153,7 @@ test("canonical Anchor discovery binds metadata to the client resource URL", asy
   assert.equal(metadata.resource, endpoint);
   assert.equal(new URL(String(metadata.resource)).origin, new URL(endpoint).origin);
   assert.deepEqual(metadata.authorization_servers, [issuer]);
-  assert.deepEqual(metadata.scopes_supported, ["anchor.read", "anchor.write"]);
+  assert.deepEqual(metadata.scopes_supported, ["anchor.read"]);
   const foreignMetadata = await worker.fetch(new Request(
     "https://mcp.significanthobbies.com/.well-known/oauth-protected-resource/calorie/mcp",
   ), env as HostedWorkerEnv);
@@ -1173,7 +1173,7 @@ test("Anchor delegated consent cannot be expanded by account permissions", async
     await assert.rejects(verifyAuth0AccessToken(await fixture.token({ audience, permissions, scope }), request, anchor, env, fixture.getKey));
   }
   const full = await verifyAuth0AccessToken(await fixture.token({ audience, scope: "anchor.read anchor.write" }), request, anchor, env, fixture.getKey);
-  assert.deepEqual(full.scopes, permissions);
+  assert.deepEqual(full.scopes, ["anchor.read"]);
 });
 
 

@@ -170,21 +170,17 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     authMode: "federated",
     oauthAudience: "https://mcp.significanthobbies.com/anchor/mcp",
     scope: "anchor.read",
-    writeScope: "anchor.write",
     requiresDelegatedRead: true,
-    productionStatus: "prepared",
     serverName: "anchor-by-significant-hobbies",
-    upstreamUrl: "https://personal-platform.sarthakagrawal927.workers.dev/anchor/mcp",
+    upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
+    upstreamTimeoutMs: 45_000,
     toolScopes: {
-      anchor_get_account: ["anchor.read"],
+      connect_icloud: ["anchor.read"],
+      get_icloud_connection: ["anchor.read"],
+      request_icloud_disconnect: ["anchor.read"],
       anchor_get_capabilities: ["anchor.read"],
       anchor_list_records: ["anchor.read"],
       anchor_get_record: ["anchor.read"],
-      anchor_create_record: ["anchor.read", "anchor.write"],
-      anchor_update_record: ["anchor.read", "anchor.write"],
-      anchor_delete_record: ["anchor.read", "anchor.write"],
-      anchor_queue_focus_command: ["anchor.read", "anchor.write"],
-      anchor_queue_planner_command: ["anchor.read", "anchor.write"],
     },
   },
   "/calorie/mcp": {
@@ -469,7 +465,6 @@ export function oauthResource(route: HostedRouteDefinition, fallback: string): s
 
 export function routeForActivation(route: HostedRouteDefinition, writeProducts: readonly string[]): HostedRouteDefinition {
   if (route.kind === "native" && route.id === "anchor" && writeProducts.includes("anchor-icloud-read")) {
-    const { writeScope: _legacyWriteScope, ...rest } = route;
     const anchorWrites = writeProducts.includes("anchor-icloud") && writeProducts.includes("anchor");
     const metadataQualification = anchorWrites && writeProducts.includes("anchor-icloud-metadata");
     const commandQualification = writeProducts.includes("anchor-icloud-commands");
@@ -478,9 +473,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
     const executionJobs = execution && commandQualification && writeProducts.includes("anchor-icloud-execution-jobs");
     const nativeParity = executionJobs && writeProducts.includes("anchor-icloud-native-parity");
     return {
-      ...rest,
-      upstreamUrl: "https://anchor-icloud-mcp.sarthakagrawal927.workers.dev/mcp",
-      upstreamTimeoutMs: 45_000,
+      ...route,
       ...(anchorWrites ? { writeScope: "anchor.icloud.write", preserveLegacyReads: true } : {}),
       toolScopes: {
         connect_icloud: ["anchor.read"],
@@ -534,6 +527,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
           anchor_hosted_get_record: ["anchor.read"],
           anchor_hosted_list_records: ["anchor.read"],
           anchor_hosted_get_planner_day: ["anchor.read"],
+          anchor_hosted_get_analytics: ["anchor.read"],
           anchor_hosted_timer_status: ["anchor.read"],
           ...(anchorWrites ? {
             begin_hosted_journal_migration: ["anchor.read","anchor.icloud.write"],
