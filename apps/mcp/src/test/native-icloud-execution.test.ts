@@ -1737,10 +1737,13 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     watchTimerReply={...runningWatchTimer,session:{...runningWatchTimer.session,payload:JSON.stringify(wrongSession)}};
     await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
   }
-  watchTimerReply={...runningWatchTimer,deadline:runningWatchTimer.deadline+1000};
-  await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
-  watchTimerReply={...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:null,planBlockID:null,capturePending:true})}};
-  await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  for(const invalidTimer of [{...runningWatchTimer,deadline:runningWatchTimer.deadline+1000},
+    {...runningWatchTimer,elapsedSeconds:29},{...pausedWatchTimer,elapsedSeconds:31},
+    {...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:null,planBlockID:null,capturePending:true})}},
+    {...idleWatchTimer,timer:{...idleWatchTimer.timer,payload:JSON.stringify({activeSessionID:null,planBlockID:uuid,capturePending:false})}}]) {
+    watchTimerReply=invalidTimer;
+    await assert.rejects(hosted.native("semantic",await signed(second,"semantic",watchTimerQuery)),err("unavailable"));
+  }
   watchTimerReply=idleWatchTimer;
   for(const arguments_ of [{kind:"planBlock"},{kind:"quarterGoal"},{kind:"goal",limit:21},{kind:"goal",afterID:"private-provider-key"}]) {
     await assert.rejects(hosted.native("semantic",await signed(second,"semantic",{...watchGoalQuery,arguments:arguments_})));
