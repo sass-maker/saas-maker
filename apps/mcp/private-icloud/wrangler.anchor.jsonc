@@ -14,8 +14,21 @@
     "ICLOUD_DEVICE_RENEWAL_ENABLED": "qualification",
     "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification",
     "ICLOUD_EXECUTION_IDENTITY_ENDPOINT": "current",
-    "ICLOUD_EXECUTION_JOBS_ENABLED": "qualification"
+    "ICLOUD_EXECUTION_JOBS_ENABLED": "qualification",
+    "ANCHOR_HOSTED_JOURNAL_ENABLED": "0"
   },
+  "services": [
+    {
+      "binding": "ANCHOR_HOSTED_JOURNAL",
+      "service": "anchor-hosted-journal",
+      "entrypoint": "AnchorHostedJournalEntrypoint"
+    },
+    {
+      "binding": "ANCHOR_LEGACY_FENCE",
+      "service": "personal-platform",
+      "entrypoint": "AnchorLegacyFenceEntrypoint"
+    }
+  ],
   "d1_databases": [{
     "binding": "ICLOUD_DB",
     "database_name": "anchor-private-icloud",

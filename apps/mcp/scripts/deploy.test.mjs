@@ -194,6 +194,16 @@ test('deploy can release the Anchor private iCloud Worker without changing the g
     ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.anchor.jsonc'],
   ]);
   assert.equal(commands[0].config.name, 'anchor-icloud-mcp');
+  assert.equal(commands[0].config.vars.ANCHOR_HOSTED_JOURNAL_ENABLED, '0');
+  assert.deepEqual(commands[0].config.services, [{
+    binding: 'ANCHOR_HOSTED_JOURNAL',
+    service: 'anchor-hosted-journal',
+    entrypoint: 'AnchorHostedJournalEntrypoint',
+  }, {
+    binding: 'ANCHOR_LEGACY_FENCE',
+    service: 'personal-platform',
+    entrypoint: 'AnchorLegacyFenceEntrypoint',
+  }]);
   assert.equal(commands[0].config.vars.ICLOUD_DEVICE_RENEWAL_ENABLED, 'qualification');
   assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_JOBS_ENABLED, 'qualification');
   assert.equal(commands[0].config.vars.ICLOUD_EXECUTION_IDENTITY_ENDPOINT, 'current');

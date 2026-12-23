@@ -949,14 +949,6 @@ async function handleNative(
         tool && typeof tool === "object" && !Array.isArray(tool) &&
         allowlist.has(String((tool as Record<string, unknown>).name ?? ""))
       );
-      if (route.id === "anchor" && route.upstreamUrl === "https://personal-platform.sarthakagrawal927.workers.dev/anchor/mcp") {
-        for (const tool of visibleTools) {
-          if (tool.name === "anchor_list_records" || tool.name === "anchor_get_record") {
-            const description = typeof tool.description === "string" ? tool.description : "";
-            tool.description = `${description} For record details, pass the nested record.id UUID from anchor_list_records to anchor_get_record. The outer id is the sync record name.`.trim();
-          }
-        }
-      }
       result.tools = visibleTools;
     }
     bounded = rewriteNativeJson(payload, bounded, route);

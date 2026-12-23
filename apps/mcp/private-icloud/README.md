@@ -471,3 +471,37 @@ and protect deletes that could discard private local notes. Product service
 binding, hosted authority migration, multi-replica protocol and real
 qualification are separate release dependencies; this native parity change
 does not register or activate an Anchor hosted store.
+
+
+### Anchor hosted authority (staged, disabled)
+
+Anchor uses one product authority with separate verified Mac/iPhone replica
+grants. The generic hosted signature domain includes product and container.
+Each native request obtains a short-lived challenge, signs the exact UTF-8
+payload, and consumes its replay digest only after verification. The product
+service verifies the current per-device membership and owner-wide revision
+atomically when it commits. Adding a device and replacing a selected device
+are separate explicit consent flows. Revoking one replica leaves the hosted
+journal and other grants intact.
+
+Anchor's gateway always targets the private companion, with read-only
+private iCloud tools when qualification markers are absent. The old
+personal-platform sharing endpoint is no longer a gateway fallback.
+
+The hosted companion is dormant until the named isolated product service,
+the private `ANCHOR_LEGACY_FENCE` endpoint, the native builds, and the exact
+owner qualification are verified. The existing original scoped bearer
+reserves an opaque legacy tenant intent without exposing its old account ID.
+Fresh native Apple proof then fences the old iCloud session; the exact
+legacy tenant must also be durably fenced before product preparation.
+Authoritatively cancelled staging releases that exact legacy intent.
+Expired and superseded setup tickets discard only unselected reservations
+through a durable retry outbox; a discard cannot release a selected fence.
+Active or frozen hosted authorities keep the fences. The
+separate `anchor-hosted-journal` gateway marker is absent. The companion
+`ANCHOR_HOSTED_JOURNAL_ENABLED=0` setting prevents enrollment. Additive
+migrations 0009 and 0010 are required before deploying the new companion.
+A successful native fresh Apple proof durably fences old iCloud leases and
+queued execution before staging. Hosted planner/history and logical timer
+actions use the selected product authority. Physical device effects, private
+notes, and private integration identifiers are outside this hosted protocol.

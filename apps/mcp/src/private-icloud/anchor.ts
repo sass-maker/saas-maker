@@ -300,4 +300,4 @@ export const anchorTools = {
   ...anchorCommandTools,
 };
 
-export default createPrivateICloudWorker(anchorProduct, anchorTools, { execution: { specs: anchorExecutionTools } });
+export default createPrivateICloudWorker(anchorProduct, anchorTools, { hostedJournal:"anchor", execution: { specs: anchorExecutionTools } });

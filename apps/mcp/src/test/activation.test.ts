@@ -252,7 +252,7 @@ test("activation CLI accepts pnpm's conventional argument separator", () => {
 });
 
 
-test("Anchor activation rejects metadata that omits its write permission", async () => {
+test("Anchor qualification rejects metadata that omits its iCloud write permission", async () => {
   const base = successfulFetch();
   const fetchImpl: typeof fetch = async (input, init) => {
     if (String(input).endsWith("/.well-known/oauth-protected-resource/anchor/mcp")) {
@@ -264,10 +264,11 @@ test("Anchor activation rejects metadata that omits its write permission", async
     }
     return base(input, init);
   };
-  await rejectsWithCode(verifyActivation({ issuer, gatewayOrigin: gateway, fetchImpl }), "resource_anchor_metadata_incompatible");
+  assert.equal((await verifyActivation({issuer,gatewayOrigin:gateway,fetchImpl})).ok,true);
+  await rejectsWithCode(verifyActivation({ issuer,gatewayOrigin:gateway,fetchImpl,writeProducts:["anchor","anchor-icloud-read","anchor-icloud","anime-list","swe-interview-prep","calorie"] }), "resource_anchor_metadata_incompatible");
 });
 
-test("activation verifier distinguishes direct Anchor iCloud read from the legacy and new write grants", async () => {
+test("activation verifier distinguishes Anchor iCloud read and its qualified write grant", async () => {
   const fallback = successfulFetch();
   const readStage: typeof fetch = async (input, init) => {
     if (String(input).endsWith("/.well-known/oauth-protected-resource/anchor/mcp")) {

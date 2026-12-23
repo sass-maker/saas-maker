@@ -624,7 +624,7 @@ test("monitor accepts staged Calorie reads only when the configured write activa
 
 const directOAuthFixtures = [
   { url: "https://mcp.significanthobbies.com/anchor/mcp", issuer: PRODUCTION_AUTH0_ISSUER,
-    scopes: ["anchor.read", "anchor.write"], challengeScopes: ["anchor.read", "anchor.write"] },
+    scopes: ["anchor.read"], challengeScopes: ["anchor.read"] },
   { url: "https://mcp.sassmaker.com/fleet-owner/mcp", issuer: PRODUCTION_AUTH0_ISSUER,
     scopes: ["fleet-owner.read"], challengeScopes: ["fleet-owner.read"] },
   { url: "https://mail.significanthobbies.com/mcp", issuer: "https://mail.significanthobbies.com",
