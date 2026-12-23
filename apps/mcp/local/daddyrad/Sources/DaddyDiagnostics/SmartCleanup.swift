@@ -47,7 +47,7 @@ enum SmartCleanup {
               (0...100).contains(snapshot.targetPercent),
               snapshot.history.allSatisfy({ validDate($0.date) && $0.items >= 0 }),
               snapshot.categories.allSatisfy({
-                  titles[$0.id] == $0.title && ["ready", "review", "protected"].contains($0.status)
+                  (titles[$0.id] == $0.title || legacyTitles[$0.id] == $0.title) && ["ready", "review", "protected"].contains($0.status)
                       && $0.count >= 0 && $0.readyBytes >= 0 && $0.bytes >= $0.readyBytes
               }) else { throw failure }
         // Re-encode the typed projection so new app fields cannot leak into MCP.
@@ -60,9 +60,10 @@ enum SmartCleanup {
                 || (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(date)) != nil)
     }
 
+    private static let legacyTitles = ["fleet": "Fleet workspaces", "evidence": "Fleet evidence"]
     private static let titles = [
         "packages": "Package caches", "builds": "Build artifacts", "dependencies": "Installed dependencies",
-        "fleet": "Fleet workspaces", "evidence": "Fleet evidence", "images": "VM images", "other": "Large files"
+        "fleet": "Workspaces", "evidence": "AI files", "images": "VM images", "other": "Large files"
     ]
 
     @MainActor
