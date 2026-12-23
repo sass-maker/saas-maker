@@ -13,14 +13,16 @@ const operation=z.discriminatedUnion("action",[
   z.strictObject({action:z.literal("remove"),id,expectedVersion:uuid}),
   z.strictObject({action:z.literal("detach"),id,expectedVersion:uuid}),
 ]);
+const applySchema=z.strictObject({...identity,...mapped,publisherRevision:uuid,operations:z.array(operation).min(1).max(10)}).refine(value=>new Set(value.operations.map(op=>op.id)).size===value.operations.length);
 const schemas={
   anchor_hosted_calendar_status:z.strictObject({}),
   anchor_hosted_calendar_claim:z.strictObject({...identity,...mapped,expectedPublisherRevision:uuid.nullable()}),
-  anchor_hosted_calendar_apply:z.strictObject({...identity,...mapped,publisherRevision:uuid,operations:z.array(operation).min(1).max(10)}).refine(value=>new Set(value.operations.map(op=>op.id)).size===value.operations.length),
+  anchor_hosted_calendar_apply:applySchema,
+  anchor_hosted_calendar_resolve:applySchema,
   anchor_hosted_calendar_remove:z.strictObject({...identity,id,expectedVersion:uuid}),
   anchor_hosted_calendar_release:z.strictObject({...identity,publisherRevision:uuid,mappingFingerprint:hash}),
 };
-export const anchorHostedCalendarNames=["anchor_hosted_calendar_status","anchor_hosted_calendar_claim","anchor_hosted_calendar_apply","anchor_hosted_calendar_remove","anchor_hosted_calendar_release"] as const;
+export const anchorHostedCalendarNames=["anchor_hosted_calendar_status","anchor_hosted_calendar_claim","anchor_hosted_calendar_apply","anchor_hosted_calendar_remove","anchor_hosted_calendar_release","anchor_hosted_calendar_resolve"] as const;
 export function isAnchorHostedCalendarName(name:string):name is keyof typeof schemas { return Object.hasOwn(schemas,name); }
 export function parseAnchorHostedCalendar(name:keyof typeof schemas,args:unknown) { return schemas[name].parse(args); }
 const statusSchema=z.strictObject({isPublisher:z.boolean(),publisherRevision:uuid.nullable(),mappingFingerprint:hash.nullable(),
@@ -44,7 +46,7 @@ type Row={kind:string;id:string;version:string;payload:string|null};
 /** Only exact approved PlanBlock and removal-marker receipts are accepted.
  * The shared record validator has already rejected all private keys. */
 export function checkCalendarMutation(name:string,args:unknown,rows:Row[]) {
-  const operations=name==="anchor_hosted_calendar_apply"?schemas.anchor_hosted_calendar_apply.parse(args).operations:
+  const operations=name==="anchor_hosted_calendar_apply"||name==="anchor_hosted_calendar_resolve"?schemas.anchor_hosted_calendar_apply.parse(args).operations:
     [{...schemas.anchor_hosted_calendar_remove.parse(args),action:"remove" as const}];
   if(rows.some(row=>row.payload!==null&&hasDuplicateJsonKeys(row.payload)))return fail();
   const expected=operations.flatMap(op=>op.action==="remove"?[`planBlock/${op.id}`,`planRemoval/${op.id}`]:[`planBlock/${op.id}`]);

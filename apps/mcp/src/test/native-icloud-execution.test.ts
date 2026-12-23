@@ -1758,6 +1758,33 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     calendarReply={...appliedCalendar,records:[row]};
     await assert.rejects(hosted.native("semantic",await signed(first,"semantic",calendarApply)),err("unavailable"));
   }
+  const updateCalendar={...calendarApply,arguments:{...calendarApply.arguments,requestId:crypto.randomUUID(),operations:[{action:"update",id:calendarID,
+    expectedVersion:calendarVersion,title:"Moved synthetic calendar",plannedStart:calendarStart,plannedSeconds:1200}]}};
+  const movedPayload={...calendarPayload,title:"Moved synthetic calendar",plannedSeconds:1200};
+  const updatedCalendarRecord={...calendarRecord,version:crypto.randomUUID(),payload:JSON.stringify(movedPayload)};
+  const updatedCalendar={...appliedCalendar,records:[updatedCalendarRecord]};
+  calendarReply=updatedCalendar;
+  assert.deepEqual(await hosted.native("semantic",await signed(first,"semantic",updateCalendar)),updatedCalendar);
+  for(const unsafe of [{...movedPayload,isTemplateOverride:true},{...movedPayload,sessionID:crypto.randomUUID()},
+    {...movedPayload,stateRaw:"completed"},{...movedPayload,integrationProtection:"none"}]) {
+    calendarReply={...updatedCalendar,records:[{...updatedCalendarRecord,payload:JSON.stringify(unsafe)}]};
+    await assert.rejects(hosted.native("semantic",await signed(first,"semantic",updateCalendar)),err("unavailable"));
+  }
+  const removeCalendar={epoch:uuid,name:"anchor_hosted_calendar_remove",arguments:{requestId:crypto.randomUUID(),confirm:true,id:calendarID,expectedVersion:calendarVersion}};
+  const removedCalendar={...appliedCalendar,records:[{...calendarRecord,version:crypto.randomUUID(),payload:null},
+    {kind:"planRemoval",id:calendarID,version:crypto.randomUUID(),modifiedAt:100,payload:JSON.stringify({blockID:calendarID})}]};
+  calendarReply=removedCalendar;
+  assert.deepEqual(await hosted.native("semantic",await signed(first,"semantic",removeCalendar)),removedCalendar);
+  calendarReply={...removedCalendar,records:[removedCalendar.records[0]]};
+  await assert.rejects(hosted.native("semantic",await signed(first,"semantic",removeCalendar)),err("unavailable"));
+  const calendarResolution={...calendarApply,name:"anchor_hosted_calendar_resolve"};
+  calendarReply={state:"cancelled",records:[],sequence:state.sequence};
+  assert.deepEqual(await hosted.native("semantic",await signed(first,"semantic",calendarResolution)),calendarReply);
+  assert.deepEqual(await hosted.native("semantic",await signed(first,"semantic",calendarApply)),calendarReply);
+  calendarReply={state:"cancelled",records:[calendarRecord],sequence:state.sequence};
+  await assert.rejects(hosted.native("semantic",await signed(first,"semantic",calendarResolution)),err("unavailable"));
+  calendarReply=appliedCalendar;
+  assert.deepEqual(await hosted.native("semantic",await signed(first,"semantic",calendarResolution)),appliedCalendar);
   const duplicateCalendar=await signed(first,"semantic",calendarClaim);
   duplicateCalendar.payload=duplicateCalendar.payload.replace('"confirm":true','"confirm":false,"confirm":true');
   duplicateCalendar.signature=await first.signerKey.sign("semantic",duplicateCalendar.deviceId,duplicateCalendar.challenge,duplicateCalendar.payload,"fleet-icloud-hosted-v1","anchor");

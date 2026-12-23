@@ -133,6 +133,11 @@ function checked<T>(schema: z.ZodType<T>, value: unknown): T {
 }
 function isLive(state: HostedAuthority) { return state.state === "staging" || state.state === "active"; }
 function checkedSemantic(name:string,value:unknown,args:object) {
+  if(name==="anchor_hosted_calendar_apply"||name==="anchor_hosted_calendar_resolve") {
+    const data=unwrap(value);
+    const cancelled=z.strictObject({state:z.literal("cancelled"),records:z.tuple([]),sequence}).safeParse(data);
+    if(cancelled.success)return cancelled.data;
+  }
   const result=checked(semanticResult,value);
   if(name==="anchor_hosted_timer_command"&&(result.logicalTimer!==true||result.deviceEffectsConfirmed!==false)) throw failure("unavailable");
   const materialize=name==="anchor_hosted_execute"&&z.object({action:z.string()}).parse(args).action==="materialize_day";
@@ -615,7 +620,7 @@ export class AnchorHostedJournal {
         const parsed = semanticArgs.parse(args);
         if (Object.hasOwn(parsed.arguments,"epoch")||isAnchorHostedCalendarName(parsed.name)&&hasDuplicateJsonKeys(input.payload)) throw failure("invalid_input");
         const response = await service.nativeSemantic(principal,bind({...parsed,arguments:parseAnchorHostedTool(parsed.name,parsed.arguments,true) as typeof parsed.arguments}));
-        if (isAnchorHostedCalendarName(parsed.name)&&parsed.name!=="anchor_hosted_calendar_apply"&&parsed.name!=="anchor_hosted_calendar_remove")
+        if (isAnchorHostedCalendarName(parsed.name)&&parsed.name!=="anchor_hosted_calendar_apply"&&parsed.name!=="anchor_hosted_calendar_remove"&&parsed.name!=="anchor_hosted_calendar_resolve")
           return checkCalendarStatus(parsed.name,parsed.arguments,unwrap(response));
         if (parsed.name === "anchor_hosted_timer_status") return checkedNativeTimerStatus(response);
         if (parsed.name === "anchor_hosted_list_records") return checkedNativeGoalPage(response,parsed.arguments);
