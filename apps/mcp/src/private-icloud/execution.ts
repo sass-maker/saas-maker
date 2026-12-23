@@ -348,7 +348,9 @@ export class NativeICloudExecution {
         operation_key=CASE WHEN state='queued' THEN NULL ELSE operation_key END WHERE product=? AND subject=? AND device_id=?`)
         .bind(Date.now(), this.product.id, subject, deviceId),
     ]);
-    return { revoked: removed?.meta.changes === 1 };
+    // The exact device deletion cascades signed replay rows. D1 includes
+    // those rows in its change count, so any positive count confirms removal.
+    return { revoked: Boolean(removed?.meta.changes) };
   }
 
   private async challengeKey() {

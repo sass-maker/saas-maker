@@ -38,7 +38,12 @@ function database() {
           return {
             async first() { return statement.get(...args) ?? null; },
             async all() { return { results: statement.all(...args) }; },
-            async run() { return { meta: { changes: Number(statement.run(...args).changes) } }; },
+            async run() {
+              // Cloudflare D1 meta.changes includes trigger and FK effects.
+              const before=Number(sql.prepare("SELECT total_changes() AS n").get()!.n);
+              statement.run(...args);
+              return {meta:{changes:Number(sql.prepare("SELECT total_changes() AS n").get()!.n)-before}};
+            },
           };
         },
       };
@@ -927,6 +932,20 @@ test("hosted authority verifies the native Apple owner, atomically fences direct
   assert.equal((await f.rpc(f.full, "get_journal_record", getArgs)).result!.structuredContent!.error!.code, "unavailable");
   assert.ok(f.remoteRequests.every(path => path.endsWith("/public/users/current")));
   assert.equal((await f.rpc(f.other, "get_icloud_connection")).result!.structuredContent!.item!.connected, false);
+});
+
+test("hosted freeze rolls back an unexpectedly ignored old session deletion", async t => {
+  const f=await hostedFixture(t),device=await f.enrollment();
+  f.sql.exec("CREATE TRIGGER fixture_ignore_old_session_delete BEFORE DELETE ON icloud_sessions WHEN OLD.subject='google-oauth2|fixture-owner' BEGIN SELECT RAISE(IGNORE); END");
+  const denied=await f.post("enroll/finish",device.finish);
+  assert.equal(denied.status,503);
+  assert.equal(f.sql.prepare("SELECT COUNT(*) AS count FROM icloud_hosted_authorities").get()!.count,0);
+  assert.equal(f.sql.prepare("SELECT count(*) AS count FROM icloud_sessions WHERE subject=?").get(subject)!.count,1);
+  assert.equal(f.prepareCalls(),0);
+  f.sql.exec("DROP TRIGGER fixture_ignore_old_session_delete");
+  const retry=await f.enrollment();
+  assert.equal((await f.post("enroll/finish",retry.finish)).status,200);
+  assert.equal(f.prepareCalls(),1);
 });
 
 test("hosted freeze refuses live direct lease and unresolved claimed device job", async t => {
