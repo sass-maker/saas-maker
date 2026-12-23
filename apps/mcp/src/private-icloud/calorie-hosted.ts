@@ -265,8 +265,17 @@ export class CalorieHostedJournal {
         db.prepare(`DELETE FROM icloud_pairings WHERE product=? AND subject=? AND EXISTS
           (SELECT 1 FROM icloud_hosted_authorities h WHERE h.product=icloud_pairings.product AND h.subject=icloud_pairings.subject
             AND h.device_id=? AND h.state='preparing')`).bind(this.product.id, row.subject, input.deviceId),
+        // The final NOT NULL constraint is a transactional assertion: an
+        // admitted fence cannot survive an unexpectedly ignored session deletion.
+        db.prepare(`UPDATE icloud_hosted_authorities SET state=CASE WHEN NOT EXISTS(
+          SELECT 1 FROM icloud_sessions s WHERE s.product=icloud_hosted_authorities.product AND
+          (s.subject=icloud_hosted_authorities.subject OR s.apple_owner=icloud_hosted_authorities.apple_owner))
+          THEN state ELSE NULL END WHERE product=? AND subject=? AND device_id=? AND state='preparing'`)
+          .bind(this.product.id,row.subject,input.deviceId),
       ]);
-      if (admitted?.meta.changes !== 1 || removed?.meta.changes !== 1) throw failure("busy");
+      // D1 reports the cascaded ticket/device/job deletes in meta.changes as
+      // well as the exact one session row. The SQL assertion verifies absence.
+      if (!admitted?.meta.changes || !removed?.meta.changes) throw failure("busy");
       const fence = await this.forDevice(input.deviceId);
       return { deviceId: input.deviceId, authority: await this.status(fence) };
     } finally {
@@ -351,6 +360,8 @@ export class CalorieHostedJournal {
    * A fence with no product epoch is already closed to iCloud. */
   async status(fence: Fence): Promise<HostedAuthority> {
     if (fence.epoch === null && !this.canOperate(fence.subject)) throw failure("unavailable");
+    if (fence.epoch === null && await this.env.ICLOUD_DB.prepare(`SELECT 1 FROM icloud_sessions WHERE product=? AND (subject=? OR apple_owner=?)`)
+      .bind(this.product.id,fence.subject,fence.apple_owner).first()) throw failure("busy");
     const principal = await this.principal(fence);
     const service = this.service();
     const state = checked(authoritySchema, fence.epoch === null
