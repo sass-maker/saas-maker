@@ -225,7 +225,7 @@ export function checkQuarterMutationReceipt(args:object,records:readonly Receipt
     if(records.length>2)throw badReceipt();
     const priority=exactReceiptRow(records,"threeThing",`${input.day}/${input.slot}`);
     if(input.title) {
-      if(priority.payload===null)throw badReceipt();
+      if(priority.payload===null||hasDuplicateJsonKeys(priority.payload))throw badReceipt();
       const saved=z.strictObject({day,slot:z.number().int().min(0).max(2),thingID:uuid,title:z.string(),isDone:z.literal(false)}).parse(JSON.parse(priority.payload));
       if(saved.day!==input.day||saved.slot!==input.slot||saved.thingID!==input.requestId||saved.title!==input.title)throw badReceipt();
     } else if(priority.payload!==null)throw badReceipt();

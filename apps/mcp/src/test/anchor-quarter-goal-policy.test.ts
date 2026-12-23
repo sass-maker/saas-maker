@@ -190,6 +190,9 @@ test("priority replacement and clearing receipts may retire exactly one prior sa
   assert.throws(()=>checkQuarterMutationReceipt(input,[retired]));
   assert.throws(()=>checkQuarterMutationReceipt(input,[{...priority,id:`${input.day}/1`},retired]));
   assert.throws(()=>checkQuarterMutationReceipt(input,[{...priority,payload:null},retired]));
+  const duplicate={...priority,payload:'{"isDone":true,'+priority.payload!.slice(1)};
+  assert.throws(()=>checkQuarterMutationReceipt(input,[duplicate,retired]));
+  assert.equal(isSafeHostedAnchorRecord(duplicate as Parameters<typeof isSafeHostedAnchorRecord>[0]),false);
   assert.throws(()=>checkQuarterMutationReceipt(input,[row("threeThing",priority.id,{day:input.day,slot:input.slot,thingID:other,title:input.title,isDone:false}),retired]));
   assert.throws(()=>checkQuarterMutationReceipt({...input,title:""},[priority,retired]));
 });

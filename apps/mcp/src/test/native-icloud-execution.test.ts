@@ -1641,6 +1641,10 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     JSON.stringify({...historicalActual,sourcePlanID:crypto.randomUUID()})]) {
     await assert.rejects(hosted.native("stage",await signed(first,"stage",{...actualStage,records:[{...actualStage.records[0]!,payload}]})));
   }
+  const priorityPayload={day:week.weekStart,slot:0,thingID:uuid,title:"Synthetic priority",isDone:false};
+  const duplicatePriority='{"isDone":true,'+JSON.stringify(priorityPayload).slice(1);
+  const priorityKey={kind:"threeThing",id:`${week.weekStart}/0`};
+  await assert.rejects(hosted.native("stage",await signed(first,"stage",{...actualStage,records:[{...priorityKey,payload:duplicatePriority,sourceModifiedAt:100}]})));
   assert.equal(stageCalls,0);
   await hosted.native("stage",await signed(first,"stage",actualStage));
   await hosted.native("stage",await signed(first,"stage",stage));
@@ -1701,6 +1705,7 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
     JSON.stringify({...historicalActual,sourcePlanID:crypto.randomUUID()})]) {
     await assert.rejects(hosted.native("commit",await signed(second,"commit",{...actualCommit,mutations:[{...actualCommit.mutations[0]!,payload}]})));
   }
+  await assert.rejects(hosted.native("commit",await signed(second,"commit",{...actualCommit,mutations:[{...priorityKey,payload:duplicatePriority,expectedVersion:uuid}]})));
   assert.equal(rawCommitCalls,0);
   await hosted.native("commit",await signed(second,"commit",actualCommit));
   assert.equal(rawCommitCalls,1);

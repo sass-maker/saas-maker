@@ -68,7 +68,7 @@ type WireRecord={kind:z.infer<typeof anchorHostedKind>;id:string;payload:string|
 export function isSafeHostedAnchorRecord(record:WireRecord) {
   try {
     const kind=quarterKinds.find(value=>value===record.kind);
-    if((kind||record.kind==="actualEntry")&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
+    if((kind||record.kind==="actualEntry"||record.kind==="threeThing")&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
     const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
     if(kind)return quarterRecordIdentity(kind,record.id,parsed);
     if(record.kind!=="actualEntry")return true;
