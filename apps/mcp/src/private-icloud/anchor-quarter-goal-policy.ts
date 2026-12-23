@@ -44,6 +44,24 @@ export const quarterRecordSchemas={
   planRemoval:z.strictObject({blockID:uuid}),
 };
 type QuarterKind=typeof quarterKinds[number];
+/** JSON.parse keeps the last duplicate property. Native migration signs raw
+ * bytes, so reject duplicates without reserializing those bytes. Tokenize
+ * all complete JSON strings to also catch escaped-equivalent property names. */
+export function hasDuplicateJsonKeys(payload:string) {
+  const tokens=payload.match(/"(?:[^"\\]|\\[\s\S])*"|[{}\[\]:,]/gu)??[];
+  const objects:Set<string>[]=[];
+  for(let index=0;index<tokens.length;index++) {
+    const token=tokens[index]!;
+    if(token==="{")objects.push(new Set());
+    else if(token==="}")objects.pop();
+    else if(token.startsWith('"')&&tokens[index+1]===":") {
+      const name=JSON.parse(token) as string,keys=objects.at(-1);
+      if(!keys||keys.has(name))return true;
+      keys.add(name);
+    }
+  }
+  return false;
+}
 export function quarterRecordIdentity(kind:QuarterKind,id:string,payload:unknown) {
   // Canonical keys are checked even for tombstones; they must not encode a
   // provider identifier or remembered title rule.
@@ -216,7 +234,8 @@ export function checkQuarterMutationReceipt(args:object,records:readonly Receipt
       return;
     case "set_quarter_goal_assignment": {
       if(input.link==="automatic") {
-        if(records.length!==0&&(records.length!==1||exactReceiptRow(records,"quarterGoalAssignment",input.itemID).payload!==null))throw badReceipt();
+        if(records.length===0) {if(input.expectedVersion!==null)throw badReceipt();return;}
+        if(records.length!==1||exactReceiptRow(records,"quarterGoalAssignment",input.itemID).payload!==null)throw badReceipt();
         return;
       }
       if(records.length!==1)throw badReceipt();

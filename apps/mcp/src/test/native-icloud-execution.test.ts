@@ -1622,6 +1622,8 @@ test("Anchor hosted replicas share one fenced journal and semantic actions use t
   const stage={epoch:uuid,requestId:uuid,records:[{kind:quarterRecord.kind,id:quarterRecord.id,payload:quarterRecord.payload,sourceModifiedAt:100}]};
   const invalidStage={...stage,records:[{...stage.records[0]!,payload:JSON.stringify({...quarterGoal,privateRule:"hidden"})}]};
   await assert.rejects(hosted.native("stage",await signed(first,"stage",invalidStage)));
+  const duplicateStage={...stage,records:[{...stage.records[0]!,payload:'{"outcome":"hidden duplicate",'+quarterRecord.payload.slice(1)}]};
+  await assert.rejects(hosted.native("stage",await signed(first,"stage",duplicateStage)));
   const attributionStage={...stage,requestId:crypto.randomUUID(),records:[{kind:"quarterActivityAttribution",id:`actualEntry/${uuid}`,
     payload:JSON.stringify(activity),sourceModifiedAt:101}]};
   await assert.rejects(hosted.native("stage",await signed(first,"stage",attributionStage)));

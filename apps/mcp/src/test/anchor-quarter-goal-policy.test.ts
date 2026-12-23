@@ -61,8 +61,14 @@ test("hosted quarterly record identities and exclusion projections admit no priv
     row("routineOccurrenceExclusion",`${other}/2027-03-08`,{templateID:other,day:"2027-03-08",removedBlockIDs:[id],eventKey:"private"})];
   for(const record of leaks)assert.equal(isSafeHostedAnchorRecord(record as Parameters<typeof isSafeHostedAnchorRecord>[0]),false);
   const duplicate={...goalRecord,payload:'{"outcome":"hidden duplicate",'+goalRecord.payload!.slice(1)} as Parameters<typeof projectMcpRecord>[0];
-  assert.equal(isSafeHostedAnchorRecord(duplicate),true);
-  assert.ok(!projectMcpRecord(duplicate).payload!.includes("hidden duplicate"));
+  assert.equal(isSafeHostedAnchorRecord(duplicate),false);
+  const escaped={...goalRecord,payload:'{"\\u006futcome":"hidden duplicate",'+goalRecord.payload!.slice(1)} as Parameters<typeof projectMcpRecord>[0];
+  assert.equal(isSafeHostedAnchorRecord(escaped),false);
+  const quoted=row("quarterGoal","2027Q1/learning",{...goal,outcome:'A valid quoted "name": example'});
+  assert.equal(isSafeHostedAnchorRecord(quoted as Parameters<typeof isSafeHostedAnchorRecord>[0]),true);
+  assert.throws(()=>parseAnchorHostedTool("anchor_hosted_get_record",{kind:"quarterGoal",id:"private-provider-key"}));
+  assert.throws(()=>parseAnchorHostedTool("anchor_hosted_list_records",{kind:"routineOccurrenceExclusion",afterID:"private-provider-key"}));
+  assert.deepEqual(parseAnchorHostedTool("anchor_hosted_get_record",{kind:"quarterGoal",id:"2027Q1/learning"}),{kind:"quarterGoal",id:"2027Q1/learning"});
 });
 
 const week={quarter:"2027Q1",weekStart:"2027-03-08",timeZone:"America/Los_Angeles"};
@@ -119,7 +125,10 @@ test("quarterly applied receipts bind exact requested identities, generation lab
   const set={...identity,action:"set_quarter_goal_assignment",...assignment,expectedVersion:null,expectedItemVersion:other};
   checkQuarterMutationReceipt(set,[row("quarterGoalAssignment",id,assignment)]);
   assert.throws(()=>checkQuarterMutationReceipt(set,[row("quarterGoalAssignment",id,{...assignment,goalGeneration:other})]));
-  checkQuarterMutationReceipt({...set,link:"automatic",pillarID:null,goalGeneration:null},[]);
+  const automatic={...set,link:"automatic",pillarID:null,goalGeneration:null};
+  checkQuarterMutationReceipt(automatic,[]);
+  assert.throws(()=>checkQuarterMutationReceipt({...automatic,expectedVersion:other},[]));
+  checkQuarterMutationReceipt({...automatic,expectedVersion:other},[row("quarterGoalAssignment",id,null)]);
   checkQuarterMutationReceipt(attributionAction,[row("quarterActivityAttribution",`actualEntry/${id}`,attributed)]);
   assert.throws(()=>checkQuarterMutationReceipt(attributionAction,[row("quarterActivityAttribution",`actualEntry/${id}`,{...attributed,basisVersion:"b".repeat(64)})]));
   const tombstone=row("planBlock",id,null),marker=row("routineOccurrenceExclusion",`${other}/2027-03-08`,{templateID:other,day:"2027-03-08",removedBlockIDs:[id]});

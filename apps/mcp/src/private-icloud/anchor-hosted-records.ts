@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { anchorHostedKind } from "./anchor-hosted-policy.js";
-import { quarterKinds,quarterRecordSchemas,quarterRecordIdentity } from "./anchor-quarter-goal-policy.js";
+import { quarterKinds,quarterRecordSchemas,quarterRecordIdentity,hasDuplicateJsonKeys } from "./anchor-quarter-goal-policy.js";
 
 // Match the product's strict approved projection contract at the MCP wire boundary.
 // The product independently enforces identities, relationships and mutation policy.
@@ -66,8 +66,9 @@ const schemas = {
 type WireRecord={kind:z.infer<typeof anchorHostedKind>;id:string;payload:string|null};
 export function isSafeHostedAnchorRecord(record:WireRecord) {
   try {
-    const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
     const kind=quarterKinds.find(value=>value===record.kind);
+    if(kind&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
+    const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
     return kind?quarterRecordIdentity(kind,record.id,parsed):true;
   } catch { return false; }
 }

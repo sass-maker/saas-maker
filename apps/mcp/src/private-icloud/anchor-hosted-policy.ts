@@ -3,7 +3,7 @@ import { CloudKitError } from "./cloudkit.js";
 import { hostedEpoch as uuid } from "./hosted-proof.js";
 import type { ProductTool } from "./worker.js";
 import { anchorParityTools } from "./anchor-native-policy.js";
-import { quarterKinds, quarterActions, deleteScheduleOccurrence, nativeActivityAttribution, quarterReviewInput, quarterReviewItemsInput, categoryDriftInput } from "./anchor-quarter-goal-policy.js";
+import { quarterKinds, quarterRecordIdentity, quarterActions, deleteScheduleOccurrence, nativeActivityAttribution, quarterReviewInput, quarterReviewItemsInput, categoryDriftInput } from "./anchor-quarter-goal-policy.js";
 
 export const anchorHostedKind = z.enum(["savedTag","project","goal","planBlock","scheduleTemplate","focusSession","distraction",
   "habitCompletion","dayPlanConfirmation","preferences","plannerPreference","machineActivityDay","divergenceEvent",
@@ -94,9 +94,15 @@ const timerCommand = z.discriminatedUnion("action",[
 ]);
 export const anchorHostedPlannerDayInput=z.strictObject({...day,habitID:uuid.optional()});
 export const anchorHostedAnalyticsSpec=anchorParityTools.anchor_get_native_analytics!;
+function canonicalHostedReadKey(kind:z.infer<typeof anchorHostedKind>,id:string) {
+  const exact=quarterKinds.find(value=>value===kind);
+  return !exact||quarterRecordIdentity(exact,id,null);
+}
 const schemas = {
-  anchor_hosted_get_record: z.strictObject({kind:anchorHostedKind,id:z.string().min(1).max(128)}),
-  anchor_hosted_list_records: z.strictObject({kind:anchorHostedKind,afterID:z.string().max(128).optional(),limit:z.number().int().min(1).max(20).optional()}),
+  anchor_hosted_get_record: z.strictObject({kind:anchorHostedKind,id:z.string().min(1).max(128)})
+    .refine(args=>canonicalHostedReadKey(args.kind,args.id)),
+  anchor_hosted_list_records: z.strictObject({kind:anchorHostedKind,afterID:z.string().max(128).optional(),limit:z.number().int().min(1).max(20).optional()})
+    .refine(args=>!args.afterID||canonicalHostedReadKey(args.kind,args.afterID)),
   anchor_hosted_execute:execute,
   anchor_hosted_get_planner_day:anchorHostedPlannerDayInput,
   anchor_hosted_get_analytics:anchorHostedAnalyticsSpec.schema,
