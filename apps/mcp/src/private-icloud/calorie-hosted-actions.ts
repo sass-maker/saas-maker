@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { CloudKitError } from "./cloudkit.js";
 import { dailyInput } from "./calorie-nutrition.js";
+import { dateKey } from "./calorie-nutrition-time.js";
+import { describeJournalSchema } from "./calorie-records.js";
 import type { ProductTool } from "./worker.js";
 
 const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu).transform(value=>value.toLowerCase());
@@ -24,14 +26,20 @@ export function parseCalorieHostedAction(name:string,args:unknown):unknown {
   const schema=Object.hasOwn(schemas,name)?schemas[name as keyof typeof schemas]:undefined;
   return schema?schema.parse(args):args;
 }
+function belongsToDay(timestamp:unknown,day:z.infer<typeof dailyInput>) {
+  const date=z.iso.datetime({offset:true}).safeParse(timestamp);
+  if (!date.success) return false;
+  try { return dateKey(Date.parse(date.data),day.timezone)===day.date; } catch { return false; }
+}
 export function checkCalorieHostedActionResult(name:string,args:unknown,data:unknown) {
   if (name==="set_daily_context") {
     const input=dailyContext.parse(args), result=contextResult.safeParse(data);
     if(!result.success||result.data.date!==input.date||result.data.timezone!==input.timezone||
       (input.weightKilograms===null)!==(result.data.weight===null)||
       (input.note.trim()==="")!==(result.data.note===null)||
-      (result.data.weight!==null&&(result.data.weight.id!==input.requestId||result.data.weight.data.kilograms!==input.weightKilograms))||
+      (result.data.weight!==null&&(result.data.weight.id!==input.requestId||result.data.weight.data.kilograms!==input.weightKilograms||!belongsToDay(result.data.weight.data.date,input)))||
       (result.data.note!==null&&(result.data.note.id!==input.date||result.data.note.data.text!==input.note.trim()))||
+      result.data.cycle.id!==describeJournalSchema("cycleContext").id||
       result.data.cycle.data.enabled!==input.cycle.enabled||
       result.data.cycle.data.typicalCycleDays!==(input.cycle.typicalCycleDays??null)||
       result.data.cycle.data.latestPeriodStart!==(input.cycle.latestPeriodStart==null?null:
@@ -42,7 +50,7 @@ export function checkCalorieHostedActionResult(name:string,args:unknown,data:unk
     if(!result.success||result.data.routineId!==input.routineId||result.data.date!==input.date||
       result.data.timezone!==input.timezone||result.data.completed!==input.completed||
       input.completed!==(result.data.checkIn!==null)||
-      (result.data.checkIn!==null&&(typeof result.data.checkIn.data.routineID!=="string"||result.data.checkIn.data.routineID.toLowerCase()!==input.routineId))) throw new CloudKitError("indeterminate","The hosted routine check-in result could not be confirmed.");
+      (result.data.checkIn!==null&&(typeof result.data.checkIn.data.routineID!=="string"||result.data.checkIn.data.routineID.toLowerCase()!==input.routineId||!belongsToDay(result.data.checkIn.data.date,input)))) throw new CloudKitError("indeterminate","The hosted routine check-in result could not be confirmed.");
   }
 }
 function tool(description:string,schema:z.ZodType):ProductTool {

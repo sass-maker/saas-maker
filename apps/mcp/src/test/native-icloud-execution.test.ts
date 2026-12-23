@@ -1370,14 +1370,21 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
   await f.native(device,"activate",{epoch:f.state().epoch,count:3,digest:"a".repeat(64)});
   const inputCalls:unknown[]=[];
   let mismatch=false;
+  let returnedDate:string|undefined="2026-12-23T08:00:00Z";
   t.mock.method(f.service,"tool",async (_principal:HostedPrincipal,input:Parameters<CalorieHostedJournalService["tool"]>[1])=>{
     inputCalls.push(input.args);
-    if(input.tool==="set_daily_context")return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:"UTC",weight:mismatch?
-      {kind:"weightEntry",id:uuid,version:uuid,modifiedAt:100,data:{kilograms:4}}:null,note:null,cycle:{kind:"cycleContext",id:"singleton",version:uuid,modifiedAt:100,
+    if(input.tool==="set_daily_context") {
+      const args=input.args as {requestId:string;timezone:string;weightKilograms:number|null};
+      return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:args.timezone,weight:mismatch||args.weightKilograms!==null?
+      {kind:"weightEntry",id:args.requestId,version:uuid,modifiedAt:100,data:{kilograms:args.weightKilograms??4,...(returnedDate?{date:returnedDate}:{})}}:null,note:null,cycle:{kind:"cycleContext",id:"00000000-0000-0000-0000-0000000000a2",version:uuid,modifiedAt:100,
       data:{enabled:false,latestPeriodStart:(input.args as {cycle:{latestPeriodStart?:string}}).cycle.latestPeriodStart?
         "2026-11-01T00:00:00Z":null,typicalCycleDays:null}}}};
+    }
     assert.equal(input.tool,"set_routine_check_in");
-    return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:"UTC",routineId:routine.routineId.toLowerCase(),completed:false,checkIn:null}};
+    const args=input.args as {timezone:string;completed:boolean};
+    const routineId=routine.routineId.toLowerCase();
+    return {ok:true,state:"applied",data:{date:"2026-12-23",timezone:args.timezone,routineId,completed:args.completed,checkIn:args.completed?
+      {kind:"checkIn",id:uuid,version:uuid,modifiedAt:100,data:{routineID:routineId,...(returnedDate?{date:returnedDate}:{})}}:null}};
   });
   assert.equal((await f.rpc(f.read,"set_daily_context",daily)).result!.structuredContent!.error!.code,"insufficient_scope");
   assert.equal((await f.rpc(f.full,"set_daily_context",{...daily,confirm:false})).result!.structuredContent!.error!.code,"invalid_input");
@@ -1388,6 +1395,15 @@ test("Calorie hosted-only daily context and routine check-in never use direct or
   assert.deepEqual(inputCalls[1],{...routine,requestId:day.requestId.toLowerCase(),routineId:routine.routineId.toLowerCase(),timezone:"UTC"});
   const fractional={...daily,requestId:crypto.randomUUID(),cycle:{enabled:false,latestPeriodStart:"2026-11-01T05:30:00.123+05:30"}};
   assert.equal((await f.rpc(f.full,"set_daily_context",fractional)).result!.isError,false);
+  const weight={...daily,requestId:crypto.randomUUID(),weightKilograms:4,timezone:"America/Los_Angeles"};
+  const completion={...routine,requestId:crypto.randomUUID(),completed:true,timezone:"America/Los_Angeles"};
+  assert.equal((await f.rpc(f.full,"set_daily_context",weight)).result!.isError,false);
+  assert.equal((await f.rpc(f.full,"set_routine_check_in",completion)).result!.isError,false);
+  for(const date of [undefined,"2026-12-23T07:59:59Z"]) {
+    returnedDate=date;
+    assert.equal((await f.rpc(f.full,"set_daily_context",weight)).result!.structuredContent!.error!.code,"indeterminate");
+    assert.equal((await f.rpc(f.full,"set_routine_check_in",completion)).result!.structuredContent!.error!.code,"indeterminate");
+  }
   mismatch=true;
   assert.equal((await f.rpc(f.full,"set_daily_context",daily)).result!.structuredContent!.error!.code,"indeterminate");
   assert.ok(f.remoteRequests.every(path=>path.endsWith("/public/users/current")));
