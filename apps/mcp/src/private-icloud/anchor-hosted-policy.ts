@@ -3,10 +3,11 @@ import { CloudKitError } from "./cloudkit.js";
 import { hostedEpoch as uuid } from "./hosted-proof.js";
 import type { ProductTool } from "./worker.js";
 import { anchorParityTools } from "./anchor-native-policy.js";
+import { quarterKinds, quarterRecordIdentity, quarterActions, deleteScheduleOccurrence, nativeActivityAttribution, quarterReviewInput, quarterReviewItemsInput, categoryDriftInput } from "./anchor-quarter-goal-policy.js";
 
 export const anchorHostedKind = z.enum(["savedTag","project","goal","planBlock","scheduleTemplate","focusSession","distraction",
   "habitCompletion","dayPlanConfirmation","preferences","plannerPreference","machineActivityDay","divergenceEvent",
-  "threeThing","checklistItem","checklistCheck","checklistNumber","actualEntry","plannerCheckIn","timerState"]);
+  "threeThing","checklistItem","checklistCheck","checklistNumber","actualEntry","plannerCheckIn","timerState",...quarterKinds]);
 const title = z.string().trim().min(1).max(240);
 const actionIdentity = { requestId:uuid,confirm:z.literal(true) };
 const base = {...actionIdentity,expectedVersion:uuid.nullable() };
@@ -32,6 +33,7 @@ const nativeRetentionSchemas:Record<string,z.ZodType<object>>={
   delete_actual_entry:deleteActual.extend({preservePrivate:z.literal(true)}),
   delete_time_log:deleteTimeLog.extend({preservePrivate:z.literal(true)}),
   delete_plan_block:deletePlanBlock.extend({preservePrivate:z.literal(true)}),
+  delete_schedule_occurrence:deleteScheduleOccurrence.extend({preservePrivate:z.literal(true)}),
   save_schedule_template:saveTemplate.extend({preservePrivate:z.literal(true)}),
   archive_schedule_template:archiveTemplate.extend({preservePrivate:z.literal(true)}),
   reconcile_schedule_template:reconcileTemplate.extend({preservePrivate:z.literal(true)}),
@@ -75,8 +77,7 @@ const execute = z.discriminatedUnion("action",[
     .refine(args=>args.timetableStartHour<args.timetableEndHour),
   z.strictObject({...base,action:z.literal("set_planner_preference"),id:z.enum(["timetableHourHeight","timetableGridMinutes","plannerReminderLeadMinutes"]),value:z.number().describe("timetableHourHeight: 44, 56, 84; timetableGridMinutes: 5, 10, 15, 30; plannerReminderLeadMinutes: -1, 0, 1, 5, 10, 15, 30.")})
     .refine(args=>({timetableHourHeight:[44,56,84],timetableGridMinutes:[5,10,15,30],plannerReminderLeadMinutes:[-1,0,1,5,10,15,30]})[args.id].includes(args.value)),
-
-
+  ...quarterActions,
 ]);
 const expected = z.string().min(1).max(256);
 const timerBase = {requestId:uuid,confirm:z.literal(true),expectedTimerVersion:expected};
@@ -93,18 +94,30 @@ const timerCommand = z.discriminatedUnion("action",[
 ]);
 export const anchorHostedPlannerDayInput=z.strictObject({...day,habitID:uuid.optional()});
 export const anchorHostedAnalyticsSpec=anchorParityTools.anchor_get_native_analytics!;
+function canonicalHostedReadKey(kind:z.infer<typeof anchorHostedKind>,id:string) {
+  const exact=quarterKinds.find(value=>value===kind);
+  return !exact||quarterRecordIdentity(exact,id,null);
+}
 const schemas = {
-  anchor_hosted_get_record: z.strictObject({kind:anchorHostedKind,id:z.string().min(1).max(128)}),
-  anchor_hosted_list_records: z.strictObject({kind:anchorHostedKind,afterID:z.string().max(128).optional(),limit:z.number().int().min(1).max(20).optional()}),
+  anchor_hosted_get_record: z.strictObject({kind:anchorHostedKind,id:z.string().min(1).max(128)})
+    .refine(args=>canonicalHostedReadKey(args.kind,args.id)),
+  anchor_hosted_list_records: z.strictObject({kind:anchorHostedKind,afterID:z.string().max(128).optional(),limit:z.number().int().min(1).max(20).optional()})
+    .refine(args=>args.afterID===undefined||canonicalHostedReadKey(args.kind,args.afterID)),
   anchor_hosted_execute:execute,
   anchor_hosted_get_planner_day:anchorHostedPlannerDayInput,
   anchor_hosted_get_analytics:anchorHostedAnalyticsSpec.schema,
+  anchor_hosted_get_quarter_goal_review:quarterReviewInput,
+  anchor_hosted_list_quarter_review_items:quarterReviewItemsInput,
+  anchor_hosted_get_category_drift:categoryDriftInput,
   anchor_hosted_timer_status:z.strictObject({}),
   anchor_hosted_timer_command:timerCommand,
 };
 export const anchorHostedJournalTools = new Set(Object.keys(schemas));
 
 export function parseAnchorHostedTool(name:string,args:unknown,native=false):object {
+  if(native&&name==="anchor_hosted_execute"&&args&&typeof args==="object"&&(args as {action?:unknown}).action==="set_quarter_activity_attributions") {
+    return nativeActivityAttribution.parse(args);
+  }
   if(native&&name==="anchor_hosted_execute"&&args&&typeof args==="object"&&Object.hasOwn(args,"preservePrivate")) {
     const action=(args as {action?:unknown}).action;
     if(typeof action==="string"&&Object.hasOwn(nativeRetentionSchemas,action))return nativeRetentionSchemas[action]!.parse(args);
@@ -120,11 +133,14 @@ function tool(description:string,schema:z.ZodType,write:boolean,destructive=fals
   }};
 }
 export const anchorHostedTools:Record<string,ProductTool> = {
-  anchor_hosted_get_record:tool("Read the exact approved structured hosted Anchor record and version; no notes or private integration identifiers.",schemas.anchor_hosted_get_record,false),
+  anchor_hosted_get_record:tool("Read the exact approved structured hosted Anchor record and version; no notes, remembered title rules or private integration identifiers. Use weekly review tools for freshness of derived attributions.",schemas.anchor_hosted_get_record,false),
   anchor_hosted_list_records:tool("Page approved structured hosted Anchor records by kind and exact cursor.",schemas.anchor_hosted_list_records,false),
-  anchor_hosted_execute:tool("Apply a confirmed versioned structured planner/history action. Preserve the request ID for exact retries. Materialize one selected local day in batches of at most 20 occurrences; use a new request ID for continuation only when the applied receipt has hasMore=true. Copy selected source-day blocks in atomic batches. Synced preferences update stored settings; physical notification delivery remains device-specific.",execute,true,true),
+  anchor_hosted_execute:tool("Apply a confirmed versioned structured planner/history or quarterly Goals action. Preserve the request ID for exact retries. Delete a routine occurrence using its original local day and exact exclusion version; this suppresses rematerialization. Quarterly goal links apply to a selected safe item only; remembered title rules remain native. Materialize one selected local day in batches of at most 20 occurrences; use a new request ID for continuation only when the applied receipt has hasMore=true. Copy selected source-day blocks in atomic batches. Synced preferences update stored settings; physical notification delivery remains device-specific.",execute,true,true),
   anchor_hosted_get_planner_day:tool("Read the exact hosted local planner day, optional habit/completion/placed block or confirmation, and current version for an authorized structured change.",schemas.anchor_hosted_get_planner_day,false),
   anchor_hosted_get_analytics:tool("Read bounded hosted focus and distraction analytics over a half-open range of at most 366 days. Choose a metric and follow nextOffset. Private notes and recurring keywords are excluded.",schemas.anchor_hosted_get_analytics,false),
+  anchor_hosted_get_quarter_goal_review:tool("Read the selected Monday-start week of structured quarterly goal progress and recorded time. The result distinguishes current native-derived attribution, review, missing and stale labels; time shared by overlapping distinct attributions is counted once. Read goal records for outcomes and commitments. Follow nextOffset.",quarterReviewInput,false),
+  anchor_hosted_list_quarter_review_items:tool("Page approved weekly planner, recorded activity, Three Things and structured checklist review items with exact versions. Item-level links and current derived labels are distinct. Private text checklist items, remembered title rules, notes and provider identities are excluded. Use onlyNeedsReview to filter unresolved items.",quarterReviewItemsInput,false),
+  anchor_hosted_get_category_drift:tool("Read deterministic category-based planned versus recorded time, missing records, timing shifts, added and recovered time over a bounded half-open range of at most 366 days. Missing records remain unknown. Private notes and external provider identities are excluded.",categoryDriftInput,false),
   anchor_hosted_timer_status:tool("Read the hosted logical timer and any due transition. Physical device state is separate.",schemas.anchor_hosted_timer_status,false),
   anchor_hosted_timer_command:tool("Apply a confirmed logical timer action against exact versions. The receipt does not confirm physical capture, Focus mode or integration effects.",timerCommand,true,true),
 };

@@ -1,5 +1,7 @@
 import { z } from "zod";
 import type { anchorHostedKind } from "./anchor-hosted-policy.js";
+import { hostedEpoch } from "./hosted-proof.js";
+import { quarterKinds,quarterRecordSchemas,quarterRecordIdentity,hasDuplicateJsonKeys } from "./anchor-quarter-goal-policy.js";
 
 // Match the product's strict approved projection contract at the MCP wire boundary.
 // The product independently enforces identities, relationships and mutation policy.
@@ -56,16 +58,23 @@ const schemas = {
   checklistItem: z.strictObject({ title, kind: z.enum(['checkbox','number']), rank: nonnegativeInt, archived: z.boolean() }),
   checklistCheck: z.strictObject({ itemID: uuid, day, checked: z.boolean() }),
   checklistNumber: z.strictObject({ itemID: uuid, day, value: z.number().finite() }),
-  actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), privateDeletionProtected: z.boolean().optional() }),
+  actualEntry: z.strictObject({ title, ...timed, sourcePlanID: uuid.nullable(), sourceSessionID: hostedEpoch.optional(), privateDeletionProtected: z.boolean().optional() }),
   plannerCheckIn: z.strictObject({ title, plannedStart: date, outcome: z.enum(['Successful','Unsuccessful','Blocked']) }),
   timerState: z.strictObject({ activeSessionID: uuid.nullable(), planBlockID: uuid.nullable(), capturePending: z.boolean() }),
+  ...quarterRecordSchemas,
 } as const;
 
-type WireRecord={kind:z.infer<typeof anchorHostedKind>;payload:string|null};
+type WireRecord={kind:z.infer<typeof anchorHostedKind>;id:string;payload:string|null};
 export function isSafeHostedAnchorRecord(record:WireRecord) {
-  if(record.payload===null)return true;
-  try { return schemas[record.kind].safeParse(JSON.parse(record.payload)).success; }
-  catch { return false; }
+  try {
+    const kind=quarterKinds.find(value=>value===record.kind);
+    if((kind||record.kind==="actualEntry"||record.kind==="threeThing")&&record.payload!==null&&hasDuplicateJsonKeys(record.payload))return false;
+    const parsed=record.payload===null?null:schemas[record.kind].parse(JSON.parse(record.payload));
+    if(kind)return quarterRecordIdentity(kind,record.id,parsed);
+    if(record.kind!=="actualEntry")return true;
+    const actual=parsed as z.infer<typeof schemas.actualEntry>|null;
+    return uuid.safeParse(record.id).success&&(!actual?.sourceSessionID||actual.sourcePlanID===record.id);
+  } catch { return false; }
 }
 export function projectMcpRecord<T extends WireRecord>(record:T):T {
   return record.payload===null?record:{...record,payload:JSON.stringify(schemas[record.kind].parse(JSON.parse(record.payload)))};
