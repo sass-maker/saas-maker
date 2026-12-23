@@ -15,7 +15,7 @@
     "ICLOUD_DEVICE_EXECUTION_ENABLED": "qualification",
     "ICLOUD_EXECUTION_IDENTITY_ENDPOINT": "current",
     "ICLOUD_EXECUTION_JOBS_ENABLED": "qualification",
-    "ANCHOR_HOSTED_JOURNAL_ENABLED": "0"
+    "ANCHOR_HOSTED_JOURNAL_ENABLED": "qualification"
   },
   "services": [
     {

@@ -194,7 +194,7 @@ test('deploy can release the Anchor private iCloud Worker without changing the g
     ['exec', 'wrangler', 'deploy', '--tag', sha, '--strict', '--config', 'private-icloud/wrangler.anchor.jsonc'],
   ]);
   assert.equal(commands[0].config.name, 'anchor-icloud-mcp');
-  assert.equal(commands[0].config.vars.ANCHOR_HOSTED_JOURNAL_ENABLED, '0');
+  assert.equal(commands[0].config.vars.ANCHOR_HOSTED_JOURNAL_ENABLED, 'qualification');
   assert.deepEqual(commands[0].config.services, [{
     binding: 'ANCHOR_HOSTED_JOURNAL',
     service: 'anchor-hosted-journal',
@@ -291,6 +291,8 @@ test('deploy can verify a successful exact main MCP workflow run directly', asyn
   ]);
   const config = JSON.parse(await readFile(join(root, 'wrangler.jsonc'), 'utf8'));
   assert.ok(config.vars.MCP_ENABLED_WRITE_PRODUCTS.split(',').includes('calorie-hosted-journal'));
+  assert.ok(config.vars.MCP_ENABLED_WRITE_PRODUCTS.split(',').includes('anchor-hosted-journal'));
+  assert.ok(!config.vars.MCP_ENABLED_WRITE_PRODUCTS.split(',').includes('anchor-icloud-native-parity'));
 });
 
 test('only a clean detached linked worktree at refreshed origin/main can use the exact-main receipt', async (t) => {
