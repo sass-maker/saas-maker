@@ -62,6 +62,10 @@ test('Swift cache requires lockfile and rejects unknown checkout data', { skip: 
   assert.deepEqual(sweep(root, idle).eligible, []);
   writeFileSync(join(project, 'Package.resolved'), '');
   assert.deepEqual(sweep(root, idle).eligible, [path]);
+  for (const name of ['.buildSystem_debug', '.buildSystem_release', 'manifest.pif', '.lock', 'debug.yaml'])
+    writeFileSync(join(path, name), '');
+  for (const name of ['out', 'prebuilts', 'arm64-apple-macosx']) mkdirSync(join(path, name));
+  assert.deepEqual(sweep(root, idle).eligible, [path]);
   writeFileSync(join(path, 'notes'), 'keep');
   assert.deepEqual(sweep(root, idle).eligible, []);
   renameSync(join(path, 'notes'), join(root, 'notes'));

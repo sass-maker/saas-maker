@@ -58,6 +58,8 @@ export function sharedHistory(git, tree, admin, dependency = false) {
   if (!ids.size || ids.size > 1000) return false;
   if (stat(join(admin, 'ORIG_HEAD'))) ids.add('ORIG_HEAD');
   if (git(tree, 'for-each-ref', 'refs/worktree', 'refs/bisect', 'refs/rewritten')) return false;
+  // The cache's mirror moves to Trash too. Only remote-tracking branches
+  // establish independent reachability for an off-branch tag.
   if (dependency) return !git(tree, 'rev-list', '-1', ...ids, '--branches', '--tags', '--not', '--remotes').trim();
   return !git(tree, 'rev-list', '-1', ...ids, '--not', '--branches', '--tags', '--remotes');
 }
@@ -86,6 +88,7 @@ function cleanSource(path) {
   if (basename(path) === '.build') {
     const known = new Set(['artifacts', 'checkouts', 'repositories', 'workspace-state.json',
       'CACHEDIR.TAG', 'build.db', 'debug.yaml', 'release.yaml', 'debug', 'release',
+      '.buildSystem_debug', '.buildSystem_release', 'manifest.pif', 'out', '.lock', 'prebuilts',
       'arm64-apple-macosx', 'x86_64-apple-macosx', 'plugins']);
     if (readdirSync(path).some(name => !known.has(name))) return false;
     for (const name of readdirSync(join(path, 'checkouts'))) {
