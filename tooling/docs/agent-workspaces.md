@@ -185,8 +185,10 @@ fleet-workspace gc --dry-run
 fleet-workspace gc --apply
 ```
 
-`gc` checks previously retained **closed** worktrees with the same safety rules,
-without expensive disk scans. `--apply` deletes eligible trees; `--dry-run`
+`gc` checks previously retained **closed** worktrees without expensive disk scans.
+Only direct `close --id` on a retired worktree accepts a `.wrangler` tree
+containing only real directories with no files or links. Active closes,
+`gc` and `maintain` keep even empty Wrangler directories. `--apply` deletes eligible trees; `--dry-run`
 changes nothing. Active, busy, dirty, unmerged and unknown-data cases stay put.
 The default idle threshold is 30 minutes (`--idle-minutes` can override it).
 A failure for one workspace does not discard others' evidence or stop the sweep.

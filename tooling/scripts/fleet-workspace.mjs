@@ -26,7 +26,7 @@ const help = `fleet-workspace <command> [options]
                                    recently active, dirty and unlanded worktrees.
   reconcile [--dry-run]           Mark records whose folder is gone as missing.
   gc (--dry-run | --apply)         Delete eligible previously retired worktrees.
-                                  Same merge, unknown-data and busy-work checks.
+                                  Keeps even empty .wrangler directories.
   maintain (--dry-run | --apply) [--idle-minutes <n>] (default: 1440)
                                   Close eligible worktrees and prune the shared
                                   pnpm cache only when over budget.

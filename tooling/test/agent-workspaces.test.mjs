@@ -1685,3 +1685,30 @@ test('disk measurement tolerates entries vanishing mid-scan but not other du err
   assert.equal(vanishedOnly('du: /x/y: Permission denied\ndu: /x/z: No such file or directory'), false);
   assert.equal(vanishedOnly(''), false);
 });
+
+test('preserve late Wrangler data and release the deletion lease', async () => {
+  const { manager, repo, create } = fixture();
+  writeFileSync(join(repo, '.gitignore'), '.wrangler/\n');
+  git(repo, 'add', '.gitignore');
+  git(repo, 'commit', '-m', 'Ignore local state');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const row = await create('late-wrangler');
+  const { retired } = await manager.close(row.id, { retain: true });
+  const directory = join(retired, '.wrangler');
+  const original = manager.openFiles;
+  manager.openFiles = () => { mkdirSync(directory, { recursive: true }); return false; };
+  await assert.rejects(manager.close(row.id), /wrangler-paths-changed/);
+  manager.openFiles = original;
+  const locked = manager.locked.bind(manager);
+  const data = join(directory, 'local.sqlite');
+  manager.locked = async fn => {
+    const result = await locked(fn);
+    manager.locked = locked;
+    writeFileSync(data, 'keep');
+    return result;
+  };
+  await assert.rejects(manager.close(row.id), /Wrangler data changed/);
+  assert.equal(readFileSync(data, 'utf8'), 'keep');
+  assert.ok(existsSync(join(manager.root, 'receipts', row.id + '.deletion-pending.json')));
+  assert.deepEqual(readdirSync(join(manager.root, 'jobs')).filter(name => name.startsWith('delete-')), []);
+});
