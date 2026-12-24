@@ -111,7 +111,9 @@ export function inspect(repo, tree, kind, { now, busy, act }) {
       || pinned(dirname(path))) return;
     act('trash-cache', path, repo, () => valid() && owned(path)
       && stat(path).ino === original.ino && stat(path).ctimeMs === original.ctimeMs
-      && !pinned(dirname(path)) && !pinned(path) && !busy(tree));
+      && !pinned(dirname(path)) && !pinned(path) && !busy(tree)
+      && qualify() && idle(path, hours, now) && valid() && owned(path)
+      && stat(path).ino === original.ino && !pinned(dirname(path)));
   }
   if (kind === 'retired' || kind === 'temporary') {
     const modules = join(tree, 'node_modules');

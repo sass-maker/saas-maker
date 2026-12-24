@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classify, inspect, previousCaches } from '../scripts/clean-idle-worktrees.mjs';
@@ -83,4 +83,26 @@ test('retired pnpm cleanup requires install metadata and respects retention pins
   assert.deepEqual(scan('managed'), []);
   writeFileSync(join(tree, '.fleet-keep'), '');
   assert.deepEqual(scan('retired'), []);
+});
+
+test('reject a descendant changed during size measurement even when the cache inode is stable', mac, t => {
+  const { repo, tree } = fixture(t);
+  const dd = join(tree, 'build', 'release-mac.previous-20261221T060000Z', 'dd');
+  mkdirSync(join(dd, 'Build'), { recursive: true });
+  writeFileSync(join(dd, 'info.plist'), '');
+  const child = join(dd, 'Build', 'artifact');
+  writeFileSync(child, 'first');
+  let checked = false;
+  inspect(repo, tree, 'managed', {
+    now: Date.now() + 7 * 3600000,
+    busy: () => false,
+    act(_action, _path, _repo, recheck) {
+      assert.equal(recheck(), true);
+      writeFileSync(child, 'updated');
+      utimesSync(child, new Date(), new Date(Date.now() + 2 * 3600000));
+      assert.equal(recheck(), false);
+      checked = true;
+    },
+  });
+  assert.ok(checked);
 });
