@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { classify, inspect, previousCaches } from '../scripts/clean-idle-worktrees.mjs';
+
+const mac = { skip: process.platform !== 'darwin' };
+function fixture(t) {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'fleet-maintenance-test-'));
+  t.after(() => execFileSync('/usr/bin/trash', [root]));
+  const repo = join(root, 'repo');
+  const tree = join(root, 'linked');
+  mkdirSync(repo);
+  const git = (cwd, ...args) => execFileSync('/usr/bin/git', ['-C', cwd, ...args],
+    { stdio: 'pipe', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } });
+  git(repo, 'init', '-b', 'main');
+  writeFileSync(join(repo, '.gitignore'), 'build/\nnode_modules/\n');
+  git(repo, 'add', '.gitignore');
+  git(repo, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-m', 'initial');
+  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git(repo, 'worktree', 'add', '--detach', tree);
+  const scan = (kind = 'temporary', busy = () => false, now = Date.now() + 72 * 3600000) => {
+    const actions = [];
+    inspect(repo, tree, kind, { busy, now, act: (action, path) => actions.push([action, path]) });
+    return actions;
+  };
+  return { tree, repo, git, scan };
+}
+
+test('only directly scoped paths qualify', () => {
+  assert.equal(classify('/private/tmp/task', '/managed', '/temp'), 'temporary');
+  assert.equal(classify('/managed/retired/task', '/managed', '/temp'), 'retired');
+  assert.equal(classify('/private/tmp/project/task', '/managed', '/temp'), undefined);
+  assert.equal(classify('/managed/other/task', '/managed', '/temp'), undefined);
+});
+
+test('only merged idle clean temporary worktrees qualify for Git removal', mac, t => {
+  const { scan, tree, git, repo } = fixture(t);
+  assert.deepEqual(scan(), [['remove-merged', tree]]);
+  assert.deepEqual(scan('temporary', () => true), []);
+  assert.deepEqual(scan('temporary', () => false, Date.now()), []);
+  assert.deepEqual(scan('managed'), []);
+  assert.deepEqual(scan('retired'), []);
+  git(repo, 'worktree', 'lock', tree);
+  assert.deepEqual(scan(), []);
+  git(repo, 'worktree', 'unlock', tree);
+  writeFileSync(join(tree, 'new'), 'work');
+  assert.deepEqual(scan(), []);
+  git(tree, 'add', 'new');
+  git(tree, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-m', 'local');
+  assert.deepEqual(scan(), []);
+});
+
+test('select only previous DerivedData and never follow symlinks or touch archives', mac, t => {
+  const { scan, tree } = fixture(t);
+  const release = join(tree, 'build', 'release-mac.previous-20261221T060000Z');
+  const dd = join(release, 'dd');
+  mkdirSync(join(dd, 'Build'), { recursive: true });
+  writeFileSync(join(dd, 'info.plist'), '');
+  mkdirSync(join(release, 'Example.xcarchive'));
+  symlinkSync(release, join(tree, 'build', 'release-mac.previous-20261222T060000Z'));
+  symlinkSync(release, join(tree, 'build', 'release-mac'));
+  assert.deepEqual(previousCaches(tree), [dd]);
+  assert.deepEqual(scan(), [['trash-cache', dd]]);
+  assert.deepEqual(scan('temporary', () => true), []);
+  assert.ok(existsSync(join(release, 'Example.xcarchive')));
+  writeFileSync(join(dd, 'unknown'), '');
+  assert.deepEqual(scan(), []);
+});
+
+test('retired pnpm cleanup requires install metadata and respects retention pins', mac, t => {
+  const { scan, tree, git } = fixture(t);
+  for (const name of ['package.json', 'pnpm-lock.yaml']) writeFileSync(join(tree, name), '');
+  git(tree, 'add', 'package.json', 'pnpm-lock.yaml');
+  git(tree, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-m', 'manifest');
+  const modules = join(tree, 'node_modules');
+  mkdirSync(join(modules, '.pnpm'), { recursive: true });
+  assert.deepEqual(scan('retired'), []);
+  writeFileSync(join(modules, '.modules.yaml'), '');
+  assert.deepEqual(scan('retired'), [['trash-cache', modules]]);
+  assert.deepEqual(scan('managed'), []);
+  writeFileSync(join(tree, '.fleet-keep'), '');
+  assert.deepEqual(scan('retired'), []);
+});
