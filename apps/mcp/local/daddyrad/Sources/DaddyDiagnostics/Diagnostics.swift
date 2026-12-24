@@ -27,6 +27,9 @@ public actor Diagnostics {
             let payload: Value
             switch name {
             case "daddy_capabilities": payload = capabilities()
+            case "smart_cleanup_summary", "smart_cleanup_review":
+                guard config.smartCleanup else { throw DiagnosticError("Requires --smart-cleanup at startup.") }
+                payload = name == "smart_cleanup_summary" ? try SmartCleanup.summary() : try await SmartCleanup.review()
             case "browser_history", "device_usage", "activity_overview":
                 let query = try ActivityQuery(arguments, limit: integer(arguments, "limit", default: 10, range: 1...50),
                                               offset: integer(arguments, "offset", default: 0, range: 0...5000))
@@ -55,10 +58,11 @@ public actor Diagnostics {
             "storageRoots": .array(config.storageRoots.map { .string($0.path) }),
             "contextHome": config.contextHome.map { .string($0.path) } ?? .null,
             "contextProjects": .array(config.contextProjects.map { .string($0.path) }),
-            "processIdentityDisclosure": .bool(config.includeProcessIdentities), "readOnly": true,
+            "processIdentityDisclosure": .bool(config.includeProcessIdentities), "readOnly": .bool(!config.smartCleanup),
+            "smartCleanup": .bool(config.smartCleanup),
             "limits": .object(["captureSeconds": 120, "retainedCaptures": 10, "historySeconds": 300, "scanEntries": 20000, "scanSeconds": 30, "responseBytes": 131072]),
             "privacy": "Local collection does not prevent the connected agent from sending returned evidence to its model provider. No prompts, environment variables, credentials, full URLs, titles or command arguments are returned.",
-            "scope": "Core engines run in this executable. This is not a connection to the four apps' live UI, security bookmarks, cached history or provider accounts."])
+            "scope": "Core engines run in this executable. With --smart-cleanup, read the exported summary or request native review. No tool can initiate cleanup."])
     }
 
     private func token(_ identity: String) -> String {

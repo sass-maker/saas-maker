@@ -82,3 +82,77 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertTrue(String(decoding: try JSONEncoder().encode(disclosed), as: UTF8.self).contains("Private contributor"))
     }
 }
+
+extension DiagnosticsTests {
+    @MainActor
+    func testCleanupReviewWaitsForColdLaunchAndFailsClosed() async throws {
+        var polls = 0
+        try await SmartCleanup.waitForLaunch {
+            polls += 1
+            return (polls > 1, false)
+        }
+        XCTAssertEqual(polls, 2)
+        try await SmartCleanup.waitForLaunch(timeout: .zero) { (true, false) }
+        for state in [(false, false), (true, true)] {
+            do {
+                try await SmartCleanup.waitForLaunch(timeout: .zero) { state }
+                XCTFail("Review must not proceed after timeout or termination")
+            } catch is DiagnosticError {}
+        }
+    }
+
+    func testCleanupGrantAndFixedArguments() async throws {
+        let config = try Configuration.parse(["--browser-history", "--device-usage", "--smart-cleanup"])
+        XCTAssertTrue(config.smartCleanup && config.deviceUsage && config.browserHistory)
+        for name in ["smart_cleanup_summary", "smart_cleanup_review"] {
+            let denied = await Diagnostics(configuration: .init()).call(name)
+            XCTAssertEqual(denied.isError, true)
+            let override = await Diagnostics(configuration: config).call(name, arguments: ["path": "/"])
+            XCTAssertEqual(override.isError, true)
+        }
+    }
+
+    func testCleanupSummaryProjectionAndFileSafety() throws {
+        let fm = FileManager.default
+        let home = URL(fileURLWithPath: "/private/tmp").appendingPathComponent(UUID().uuidString)
+        let folder = home.appendingPathComponent("Library/Application Support/daddyrad/SmartCleanup")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: home) }
+        guard case .object(let missing) = try SmartCleanup.summary(home: home) else { return XCTFail() }
+        XCTAssertEqual(missing["available"], false)
+        let file = folder.appendingPathComponent("summary.json")
+        let fixture = """
+        {"version":1,"updatedAt":"2026-12-21T00:00:00Z","scanning":false,"freeBytes":5,"totalBytes":10,
+        "targetPercent":20,"autoEnabled":false,"path":"/private",
+        "categories":[{"id":"fleet","title":"Fleet workspaces","status":"ready","bytes":3,"readyBytes":2,"count":1,"path":"/private"}],
+        "history":[{"date":"2026-12-20T00:00:00.123Z","changeBytes":-1,"items":1}]}
+        """
+        try Data(fixture.utf8).write(to: file)
+        guard case .object(let data) = try SmartCleanup.summary(home: home) else { return XCTFail() }
+        XCTAssertEqual(data["totalBytes"], 10)
+        XCTAssertFalse(String(describing: data).contains("private"))
+        for (id, title) in [("fleet", "Workspaces"), ("evidence", "AI files"), ("evidence", "Fleet evidence")] {
+            let renamed = fixture.replacingOccurrences(of: "fleet", with: id)
+                .replacingOccurrences(of: "Fleet workspaces", with: title)
+            try Data(renamed.utf8).write(to: file)
+            XCTAssertNoThrow(try SmartCleanup.summary(home: home))
+        }
+        try Data(fixture.replacingOccurrences(of: "Fleet workspaces", with: "AI files").utf8).write(to: file)
+        XCTAssertThrowsError(try SmartCleanup.summary(home: home))
+        let firstLaunch = fixture.replacingOccurrences(of: "2026-12-21T00:00:00Z", with: "")
+        let capacityOnly = firstLaunch.replacingOccurrences(of: #""categories":\[.*\]"#, with: #""categories":[]"#, options: .regularExpression)
+        try Data(capacityOnly.utf8).write(to: file)
+        guard case .object(let capacity) = try SmartCleanup.summary(home: home) else { return XCTFail() }
+        XCTAssertEqual(capacity["updatedAt"], "")
+        XCTAssertEqual(capacity["freeBytes"], 5)
+        for invalid in [firstLaunch, "{}", fixture.replacingOccurrences(of: "ready", with: "/private"), String(repeating: "a", count: 131073)] {
+            try Data(invalid.utf8).write(to: file)
+            XCTAssertThrowsError(try SmartCleanup.summary(home: home))
+        }
+        let outside = home.appendingPathComponent("outside")
+        try fm.moveItem(at: file, to: outside)
+        try Data(fixture.utf8).write(to: outside)
+        try fm.createSymbolicLink(at: file, withDestinationURL: outside)
+        XCTAssertThrowsError(try SmartCleanup.summary(home: home))
+    }
+}

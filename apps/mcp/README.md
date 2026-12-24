@@ -26,11 +26,12 @@ approved local or cloud data boundary before adding a hosted connection.
 
 ## Local DaddyRad connection
 
-[DaddyRad](local/daddyrad/README.md) is the local, read-only Swift stdio
+[DaddyRad](local/daddyrad/README.md) is the local Swift stdio
 connection for PerformanceDaddy, ContextDaddy, StorageDaddy and BrowserDaddy.
 Its source, native tests and macOS CI live here with the other MCP connections.
-It runs locally with explicitly selected filesystem scopes; it has no hosted
-route and does not connect to the GUI apps' live state. Build and client setup
+It is read-only by default, with explicit filesystem scopes and no hosted route.
+The optional `--smart-cleanup` grant can read the exported summary and open
+DaddyRad to request a review. It cannot start cleanup. Build and client setup
 are in its README. On macOS, run `pnpm check:daddyrad` from this directory.
 
 ## Hosted routes
