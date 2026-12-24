@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { sweep } from '../scripts/clean-task-evidence.mjs';
+import { busy, sweep } from '../scripts/clean-task-evidence.mjs';
 
 function fixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), 'fleet-evidence-test-'));
@@ -70,4 +70,53 @@ test('unignored evidence is ineligible without a scan error', { skip: process.pl
   const { root, source } = fixture();
   execFileSync('/usr/bin/git', ['-C', source, 'init', '-q']);
   assert.deepEqual(sweep(root, idle), { eligible: [], moved: [], errors: 0 });
+});
+
+test('a late change to nested evidence cancels the move', { skip: process.platform !== 'darwin' }, () => {
+  const { root, path } = fixture();
+  const result = sweep(root, { ...idle, active() {
+    const future = new Date(idle.now);
+    utimesSync(join(path, '.pnpm', '.keep'), future, future);
+    return false;
+  }, move() { assert.fail('recent activity'); } });
+  assert.deepEqual(result, { eligible: [], moved: [], errors: 0 });
+});
+
+test('busy detects a non-ASCII cwd under the launch locale', { skip: process.platform !== 'darwin' }, () => {
+  const { root } = fixture();
+  const cwd = join(root, 'café');
+  mkdirSync(cwd);
+  const url = new URL('../scripts/clean-task-evidence.mjs', import.meta.url).href;
+  const script = 'import { busy } from ' + JSON.stringify(url) + '; if (!busy(process.cwd())) process.exit(1)';
+  execFileSync(process.execPath, ['--input-type=module', '-e', script, 'check'], { cwd, env: {} });
+  assert.ok(busy('unsafe\\path'));
+});
+
+test('preserve hidden edits and local refs in a Swift checkout', { skip: process.platform !== 'darwin' }, () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), 'fleet-checkout-test-'));
+  const project = join(root, 'task', 'native-proof');
+  const path = join(project, '.build');
+  const repo = join(path, 'checkouts', 'dependency');
+  mkdirSync(repo, { recursive: true });
+  for (const name of ['Package.swift', 'Package.resolved', '.build/CACHEDIR.TAG', '.build/workspace-state.json'])
+    writeFileSync(join(project, name), '');
+  const git = (...args) => execFileSync('/usr/bin/git', ['-C', repo, '-c', 'user.name=Fixture',
+    '-c', 'user.email=test@example.org', ...args], { stdio: 'pipe', env: { GIT_CONFIG_GLOBAL: '/dev/null' } });
+  git('init', '-b', 'main');
+  writeFileSync(join(repo, 'file'), 'initial');
+  git('add', 'file');
+  git('commit', '-m', 'base');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  git('switch', '--detach');
+  assert.deepEqual(sweep(root, idle).eligible, [path]);
+  git('update-index', '--assume-unchanged', 'file');
+  assert.deepEqual(sweep(root, idle).eligible, []);
+  git('update-index', '--no-assume-unchanged', 'file');
+  git('commit', '--allow-empty', '-m', 'local');
+  git('branch', 'private');
+  git('switch', '--detach', 'main');
+  assert.deepEqual(sweep(root, idle).eligible, []);
+  git('update-ref', 'refs/stash', 'private');
+  git('update-ref', 'refs/remotes/origin/private', 'private');
+  assert.deepEqual(sweep(root, idle).eligible, []);
 });

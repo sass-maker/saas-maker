@@ -10,6 +10,7 @@ const stat = path => lstatSync(path, { throwIfNoEntry: false });
 const file = path => stat(path)?.isFile();
 const dir = path => stat(path)?.isDirectory();
 const run = (bin, ...args) => execFileSync(bin, args, {
+  env: { ...process.env, LC_ALL: 'en_US.UTF-8' },
   encoding: 'utf8', timeout: 60000, maxBuffer: 32 * 1024 * 1024,
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -32,6 +33,16 @@ function git(cwd, ...args) {
     '-c', 'core.fsmonitor=false', ...args);
 }
 
+export function disposableCheckout(check, repo) {
+  return check(repo, 'rev-parse', '--show-toplevel').trimEnd() === repo
+    && !check(repo, 'status', '--porcelain', '--ignored', '--untracked-files=all')
+    && !check(repo, 'branch', '--show-current')
+    && !check(repo, 'for-each-ref', 'refs/stash')
+    && !check(repo, 'rev-list', '-1', '--branches', '--not', '--remotes')
+    && !check(repo, 'ls-files', '-v').split('\n').some(line => /^[a-zS] /.test(line))
+    && Boolean(check(repo, 'branch', '-r', '--contains', 'HEAD').trim());
+}
+
 function cleanSource(path) {
   const project = dirname(path);
   if (stat(join(project, '.git'))) {
@@ -47,15 +58,14 @@ function cleanSource(path) {
     for (const name of readdirSync(join(path, 'checkouts'))) {
       const repo = join(path, 'checkouts', name);
       if (!dir(repo) || !dir(join(repo, '.git')) ||
-          git(repo, 'status', '--porcelain', '--ignored') ||
-          git(repo, 'branch', '--show-current') ||
-          !git(repo, 'branch', '-r', '--contains', 'HEAD').trim()) return false;
+          !disposableCheckout(git, repo)) return false;
     }
   }
   return true;
 }
 
-function busy(task) {
+export function busy(task) {
+  if (/[\\\x00-\x1f\x7f]/u.test(task)) return true;
   const open = run('/usr/sbin/lsof', '-nP', '-u', String(process.getuid()), '-Fn');
   if (!open.includes('\nn/')) throw Error('No open-file visibility');
   return open.split('\n').some(line => line === 'n' + task || line.startsWith('n' + task + '/'));
@@ -86,12 +96,14 @@ export function sweep(root, { now = Date.now(), active = busy, move } = {}) {
       if (stat(join(path, '.keep')) || !stale(before) || !generated(path) || !cleanSource(path)) continue;
       // Do not follow links, including pnpm links to packages outside this tree.
       const cutoff = new Date(now - week).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
-      if (run('/usr/bin/find', '-x', path, '(', '-newermt', cutoff,
-        '-o', '-newerct', cutoff, '-o', '-name', '.fleet-keep', ')', '-print', '-quit')) continue;
+      const changed = () => run('/usr/bin/find', '-x', path, '(', '-newermt', cutoff,
+        '-o', '-newerct', cutoff, '-o', '-name', '.fleet-keep', ')', '-print', '-quit');
+      if (changed()) continue;
       if (active(task) || realpathSync(path) !== path || !stale(stat(path))
         || stat(parent).mtimeMs !== info.mtimeMs || !generated(path)
         || stat(path).ino !== before.ino || stat(join(task, '.keep'))
-        || stat(join(task, '.fleet-keep')) || stat(join(parent, '.fleet-keep'))) continue;
+        || stat(join(task, '.fleet-keep')) || stat(join(parent, '.fleet-keep'))
+        || stat(join(path, '.keep')) || !cleanSource(path) || changed()) continue;
       report.eligible.push(path);
       if (move) {
         move(path);

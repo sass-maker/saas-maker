@@ -5,6 +5,8 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { busy as inUse, disposableCheckout } from './clean-task-evidence.mjs';
+
 const hour = 3600000;
 const stat = path => lstatSync(path, { throwIfNoEntry: false });
 const file = path => stat(path)?.isFile();
@@ -27,12 +29,6 @@ function idle(path, hours, now) {
   return !command('/usr/bin/find', '-x', path, '(', '-newermt', cutoff,
     '-o', '-newerct', cutoff, '-o', '-name', '.fleet-keep', '-o', '-name', '.env',
     '-o', '-name', '.env.local', ')', '-print', '-quit');
-}
-
-function inUse(path) {
-  const output = command('/usr/sbin/lsof', '-nP', '-u', String(process.getuid()), '-Fn');
-  if (!output.includes('\nn/')) throw Error('No open-file visibility');
-  return output.split('\n').some(line => line === 'n' + path || line.startsWith('n' + path + '/'));
 }
 
 function linked(repo, tree) {
@@ -61,10 +57,7 @@ function cleanPackages(dd) {
   return owned(checkouts) && readdirSync(checkouts).every(name => {
     const source = join(checkouts, name);
     return owned(source) && dir(join(source, '.git'))
-      && check(source, 'rev-parse', '--show-toplevel') === source
-      && !check(source, 'status', '--porcelain', '--ignored', '--untracked-files=all')
-      && !check(source, 'branch', '--show-current')
-      && check(source, 'branch', '-r', '--contains', 'HEAD');
+      && disposableCheckout(check, source);
   });
 }
 
@@ -197,5 +190,5 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     } catch (error) { report.errors.push([repo, error.message.split('\n')[0]]); }
   }
   console.log(JSON.stringify(report));
-  if (report.errors.length || !report.scanned) process.exitCode = 1;
+  if (report.errors.length) process.exitCode = 1;
 }

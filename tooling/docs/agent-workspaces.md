@@ -312,3 +312,22 @@ or permission to signal unrelated processes.
 - The latest result overwrites private `storage-maintenance.json`; there is no rolling log archive. One previous schedule plist is kept for rollback.
 - Disable with `launchctl bootout gui/$(id -u)/com.sarthak.fleet-workspace-maintenance`. Never schedule a CLI inside a disposable writer checkout.
 - These are sampled managed limits, not filesystem quotas or a whole-machine cap. Browser/npm caches, native SDKs and Docker are outside the shared-store budget.
+
+### Local macOS cleanup
+
+Run `node tooling/scripts/clean-idle-worktrees.mjs` to preview the six-hour
+job. It removes clean, merged temporary worktrees after 48 idle hours.
+It sends eligible temporary and retired pnpm installs to Trash after 48
+hours and previous Xcode release caches after six hours. Retaining a
+worktree alone does not pin its dependencies. Add `.keep` or `.fleet-keep`
+at the worktree root to preserve them.
+
+Run `node tooling/scripts/clean-task-evidence.mjs` to preview the daily
+job for generated pnpm and Swift caches under `~/.fleet/task-evidence`.
+It waits seven days and respects either pin at the task root. Both scripts
+require `--apply` to make changes. Neither empties Trash. Install both
+scripts together because they share process and Git checks.
+
+To stop a job, run `launchctl bootout gui/$(id -u)/LABEL` with
+`com.sarthak.fleet-idle-worktrees` or `com.sarthak.fleet-task-evidence`.
+Use `launchctl disable gui/$(id -u)/LABEL` to keep it off after login.
