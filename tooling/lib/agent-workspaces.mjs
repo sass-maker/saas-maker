@@ -1,6 +1,6 @@
 import {
   existsSync, mkdirSync, lstatSync, readFileSync, writeFileSync, renameSync,
-  readdirSync, unlinkSync, realpathSync, statSync, statfsSync, chmodSync,
+  readdirSync, rmdirSync, unlinkSync, realpathSync, statSync, statfsSync, chmodSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
@@ -339,12 +339,33 @@ function generatedHusky(parent, repo) {
   return true;
 }
 
+// A Wrangler directory can contain local databases. Check metadata only and
+// require a bounded tree made entirely of real directories on this filesystem.
+function emptyWranglerDirectories(repo, path) {
+  try {
+    const root = join(realpathSync(repo), path);
+    if (realpathSync(root) !== root) return null;
+    const device = lstatSync(repo).dev;
+    const directories = [root];
+    for (let index = 0; index < directories.length; index++) {
+      const directory = directories[index];
+      const entry = lstatSync(directory);
+      if (!entry.isDirectory() || entry.dev !== device) return null;
+      for (const child of readdirSync(directory, { withFileTypes: true })) {
+        if (!child.isDirectory() || directories.length >= 4096) return null;
+        directories.push(join(directory, child.name));
+      }
+    }
+    return directories.reverse();
+  } catch { return null; }
+}
+
 // Git worktree remove also deletes ignored files, even without --force.
-// Only known generated directories with an owning build/package manifest are
-// disposable. Local databases, env files, evidence and other ignored data block.
-function disposableIgnored(repo) {
+// Allow known generated artifacts and metadata-verified empty Wrangler trees.
+// Local databases, env files, evidence and other ignored data block.
+function disposableIgnored(repo, { allowEmptyWrangler }) {
   const ignored = git(repo, 'ls-files', '--others', '--ignored', '--exclude-standard', '--directory', '-z').split('\0').filter(Boolean);
-  const artifacts = new Set(); const unknown = []; const husky = new Map();
+  const artifacts = new Set(); const unknown = []; const husky = new Map(); const wrangler = new Map();
   for (const path of ignored) {
     const parts = path.replace(/\/$/, '').split('/');
     let artifact;
@@ -355,6 +376,12 @@ function disposableIgnored(repo) {
       let directory;
       try { directory = lstatSync(root).isDirectory(); } catch { directory = false; }
       if (!directory) continue;
+      if (name === '.wrangler') {
+        const path = parts.slice(0, index + 1).join('/');
+        if (!wrangler.has(path)) wrangler.set(path, allowEmptyWrangler && emptyWranglerDirectories(repo, path) !== null);
+        if (wrangler.get(path)) artifact = path;
+        break;
+      }
       if (name === 'node_modules' && regularFile(join(parent, 'package.json'))
         && packageInstallRoot(parent, repo)) artifact = parts.slice(0, index + 1).join('/');
       if (name === '.husky') {
@@ -393,7 +420,8 @@ function disposableIgnored(repo) {
     if (artifact) artifacts.add(artifact);
     else unknown.push(path);
   }
-  return { ignoredArtifacts: [...artifacts].sort(), unknownIgnored: unknown };
+  return { ignoredArtifacts: [...artifacts].sort(), unknownIgnored: unknown,
+    emptyWranglerPaths: [...wrangler].filter(([, empty]) => empty).map(([path]) => path).sort() };
 }
 
 export class AgentWorkspaces {
@@ -688,6 +716,9 @@ export class AgentWorkspaces {
     this.initialize();
     const row = this.record(id);
     if (row.state !== 'active' && !(row.state === 'closed' && !retain)) throw new Error('Only active workspaces or retained closed workspaces can be closed.');
+    // A direct review of a retired checkout (including DaddyRad) can verify
+    // empty Wrangler folders. Keep scheduled maintenance on its existing rules.
+    const allowEmptyWrangler = row.state === 'closed' && idleMinutes === undefined;
     const keep = (info) => {
       if (dryRun) return { ...info, dryRun: true, action: 'keep' };
       const error = new Error('Keeping ' + id + ': ' + info.blockers.join(', '));
@@ -722,7 +753,7 @@ export class AgentWorkspaces {
         } else info.blockers.push('merge-not-verified');
       } catch (error) { info.blockers.push(`merge-unverified: ${error.message}`); }
       try {
-        Object.assign(info, disposableIgnored(row.path));
+        Object.assign(info, disposableIgnored(row.path, { allowEmptyWrangler }));
         if (info.unknownIgnored.length) info.blockers.push('unknown-ignored-data');
         // Catch locked worktrees in the preview as well as Git's final check.
         let path;
@@ -752,7 +783,11 @@ export class AgentWorkspaces {
       const fresh = await this.inspect(current, { noDisk: true });
       const blockers = fresh.blockers.filter((item) => item !== 'head-not-in-local-remote-refs' && item !== 'branch-changed');
       if (fresh.head !== info.head || fresh.branchNow !== info.branchNow) blockers.push('head-or-branch-changed');
-      if (!retain && disposableIgnored(row.path).unknownIgnored.length) blockers.push('unknown-ignored-data');
+      const ignored = retain ? null : disposableIgnored(row.path, { allowEmptyWrangler });
+      if (ignored?.unknownIgnored.length) blockers.push('unknown-ignored-data');
+      if (ignored && JSON.stringify(ignored.emptyWranglerPaths) !== JSON.stringify(info.emptyWranglerPaths)) {
+        blockers.push('wrangler-paths-changed');
+      }
       if (blockers.length) {
         const error = new Error('Keeping ' + id + ': ' + blockers.join(', '));
         error.blockers = blockers; throw error;
@@ -776,6 +811,20 @@ export class AgentWorkspaces {
     });
     if (!retain) {
       try {
+        if (info.emptyWranglerPaths.length) {
+          for (const path of info.emptyWranglerPaths) {
+            const directories = emptyWranglerDirectories(row.path, path);
+            if (!directories) throw new Error('Wrangler data changed during cleanup; keeping the workspace.');
+            for (const directory of directories) {
+              if (realpathSync(directory) !== directory) throw new Error('Wrangler path changed during cleanup; keeping the workspace.');
+              // rmdir refuses any file, link or new child that appeared since inspection.
+              rmdirSync(directory);
+            }
+          }
+          if (disposableIgnored(row.path, { allowEmptyWrangler: false }).unknownIgnored.length) {
+            throw new Error('Ignored data changed during cleanup; keeping the workspace.');
+          }
+        }
         git(row.repo, 'worktree', 'remove', row.path);
         await this.locked(() => {
           const current = this.record(id);
