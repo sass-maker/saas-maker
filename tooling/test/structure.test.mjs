@@ -17,6 +17,8 @@ const activeScripts = new Set([
   'check-ai-readable-runtime.mjs',
   'check-github-actions-policy.mjs',
   'clarity-audit.mjs',
+  'clean-idle-worktrees.mjs',
+  'clean-task-evidence.mjs',
   'credential-guard.mjs',
   'deploy-health.sh',
   'design-workflow.mjs',
