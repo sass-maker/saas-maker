@@ -1,6 +1,6 @@
 // macOS LaunchAgent. Keep source and evidence in place. Never empty Trash.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -33,12 +33,41 @@ function git(cwd, ...args) {
     '-c', 'core.fsmonitor=false', ...args);
 }
 
+export function sharedHistory(git, tree, admin, dependency = false) {
+  // Removing a worktree also deletes its private HEAD reflog and refs.
+  if (stat(join(admin, 'config.worktree'))) return false;
+  const log = join(admin, 'logs', 'HEAD');
+  if (!file(log) || stat(log).size > 1024 * 1024) return false;
+  const ids = new Set();
+  for (const line of readFileSync(log, 'utf8').trimEnd().split('\n')) {
+    const [old, next] = line.split(' ');
+    for (const id of [old, next]) {
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) return false;
+      if (!/^0+$/.test(id)) ids.add(id);
+    }
+  }
+  const fetch = join(admin, 'FETCH_HEAD');
+  if (stat(fetch)) {
+    if (!file(fetch) || stat(fetch).size > 1024 * 1024) return false;
+    for (const line of readFileSync(fetch, 'utf8').split('\n').filter(Boolean)) {
+      const id = line.split('\t')[0];
+      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) return false;
+      ids.add(id);
+    }
+  }
+  if (!ids.size || ids.size > 1000) return false;
+  if (stat(join(admin, 'ORIG_HEAD'))) ids.add('ORIG_HEAD');
+  if (git(tree, 'for-each-ref', 'refs/worktree', 'refs/bisect', 'refs/rewritten')) return false;
+  if (dependency) return !git(tree, 'rev-list', '-1', ...ids, '--branches', '--tags', '--not', '--remotes').trim();
+  return !git(tree, 'rev-list', '-1', ...ids, '--not', '--branches', '--tags', '--remotes');
+}
+
 export function disposableCheckout(check, repo) {
   return check(repo, 'rev-parse', '--show-toplevel').trimEnd() === repo
     && !check(repo, 'status', '--porcelain', '--ignored', '--untracked-files=all')
     && !check(repo, 'branch', '--show-current')
     && !check(repo, 'for-each-ref', 'refs/stash')
-    && !check(repo, 'rev-list', '-1', '--branches', '--not', '--remotes')
+    && sharedHistory(check, repo, join(repo, '.git'), true)
     && !check(repo, 'ls-files', '-v').split('\n').some(line => /^[a-zS] /.test(line))
     && Boolean(check(repo, 'branch', '-r', '--contains', 'HEAD').trim());
 }
@@ -55,6 +84,10 @@ function cleanSource(path) {
     }
   }
   if (basename(path) === '.build') {
+    const known = new Set(['artifacts', 'checkouts', 'repositories', 'workspace-state.json',
+      'CACHEDIR.TAG', 'build.db', 'debug.yaml', 'release.yaml', 'debug', 'release',
+      'arm64-apple-macosx', 'x86_64-apple-macosx', 'plugins']);
+    if (readdirSync(path).some(name => !known.has(name))) return false;
     for (const name of readdirSync(join(path, 'checkouts'))) {
       const repo = join(path, 'checkouts', name);
       if (!dir(repo) || !dir(join(repo, '.git')) ||

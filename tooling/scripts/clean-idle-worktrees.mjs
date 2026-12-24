@@ -1,11 +1,11 @@
 // macOS supplement to fleet-workspace maintain. No force, prune or branch deletion.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { busy as inUse, disposableCheckout } from './clean-task-evidence.mjs';
+import { busy as inUse, disposableCheckout, sharedHistory } from './clean-task-evidence.mjs';
 
 const hour = 3600000;
 const stat = path => lstatSync(path, { throwIfNoEntry: false });
@@ -86,24 +86,6 @@ function matches(tree, ...args) {
   }
 }
 
-function sharedHistory(tree, admin) {
-  // Removing a worktree also deletes its private HEAD reflog and refs.
-  const log = join(admin, 'logs', 'HEAD');
-  if (!file(log) || stat(log).size > 1024 * 1024) return false;
-  const ids = new Set();
-  for (const line of readFileSync(log, 'utf8').trimEnd().split('\n')) {
-    const [old, next] = line.split(' ');
-    for (const id of [old, next]) {
-      if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id)) return false;
-      if (!/^0+$/.test(id)) ids.add(id);
-    }
-  }
-  if (!ids.size || ids.size > 1000) return false;
-  if (stat(join(admin, 'ORIG_HEAD'))) ids.add('ORIG_HEAD');
-  if (git(tree, 'for-each-ref', 'refs/worktree', 'refs/bisect', 'refs/rewritten')) return false;
-  return !git(tree, 'rev-list', '-1', ...ids, '--not', '--branches', '--tags', '--remotes');
-}
-
 export function removable(tree, now) {
   // Even an ignored file blocks Git removal. Git itself discards ignored files.
   const admin = git(tree, 'rev-parse', '--absolute-git-dir');
@@ -114,7 +96,7 @@ export function removable(tree, now) {
     || git(tree, 'ls-files', '-v').split('\n').some(line => /^[a-zS] /.test(line))) return false;
   return matches(tree, 'show-ref', '--quiet', '--verify', 'refs/remotes/origin/main')
     && matches(tree, 'merge-base', '--is-ancestor', 'HEAD', 'refs/remotes/origin/main')
-    && sharedHistory(tree, admin);
+    && sharedHistory(git, tree, admin);
 }
 
 export function inspect(repo, tree, kind, { now, busy, act }) {

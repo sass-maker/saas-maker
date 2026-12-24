@@ -193,7 +193,8 @@ A failure for one workspace does not discard others' evidence or stop the sweep.
 Neither close nor gc removes the shared package store or the primary checkout.
 
 Use `close --retain` only when a full recovery environment is deliberately
-needed. That explicit mode preserves the old behavior: it accepts clean work
+needed. Pin dependencies beyond 48 idle hours with a root `.keep` or
+`.fleet-keep` (see [local cleanup](#local-macos-cleanup)). That explicit mode preserves the old behavior: it accepts clean work
 retained in remote refs, writes a restore receipt, and moves the entire checkout
 into `retired`. It reclaims no space and still counts toward the disk budget.
 Legacy retained receipts continue to work until the checkout is deleted by gc.
@@ -236,7 +237,8 @@ is 30 minutes. Only clean, merged trees with no open files or live command lease
 and an older heartbeat are deleted; failures keep that tree and do not stop the
 others. JSON lists `closed`, `kept` (with blockers/reasons), and counts. Dry-run
 reports eligible trees as `would-delete` without changing anything. Add
-`--retain` only for intentional full-environment recovery. No force is used.
+`--retain` only for intentional full-environment recovery. Use a root `.keep` or
+`.fleet-keep` to [pin dependencies](#local-macos-cleanup) beyond 48 idle hours.
 
 ```sh
 fleet-workspace inventory --path /private/tmp
@@ -331,3 +333,13 @@ scripts together because they share process and Git checks.
 To stop a job, run `launchctl bootout gui/$(id -u)/LABEL` with
 `com.sarthak.fleet-idle-worktrees` or `com.sarthak.fleet-task-evidence`.
 Use `launchctl disable gui/$(id -u)/LABEL` to keep it off after login.
+
+The owner Mac runs the jobs from `~/Library/Application Support/Fleet/`
+in `Idle Worktree Maintenance` and `Evidence Maintenance` respectively.
+Copy both scripts into the former and the evidence script into the latter.
+The per-user definitions live at `~/Library/LaunchAgents/LABEL.plist`.
+Each uses its job directory as the working directory and runs
+`/opt/homebrew/bin/node ./SCRIPT --apply` with output and errors replacing
+`latest.json` and `latest.err`. Set StartInterval to 21600 and 86400 seconds
+respectively. To reload a stopped definition, run `launchctl enable gui/$(id -u)/LABEL`
+and `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/LABEL.plist`.

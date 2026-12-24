@@ -62,6 +62,9 @@ test('Swift cache requires lockfile and rejects unknown checkout data', { skip: 
   assert.deepEqual(sweep(root, idle).eligible, []);
   writeFileSync(join(project, 'Package.resolved'), '');
   assert.deepEqual(sweep(root, idle).eligible, [path]);
+  writeFileSync(join(path, 'notes'), 'keep');
+  assert.deepEqual(sweep(root, idle).eligible, []);
+  renameSync(join(path, 'notes'), join(root, 'notes'));
   mkdirSync(join(path, 'checkouts', 'unknown'));
   assert.deepEqual(sweep(root, idle).eligible, []);
 });
@@ -113,8 +116,10 @@ test('preserve hidden edits and local refs in a Swift checkout', { skip: process
   assert.deepEqual(sweep(root, idle).eligible, []);
   git('update-index', '--no-assume-unchanged', 'file');
   git('commit', '--allow-empty', '-m', 'local');
-  git('branch', 'private');
+  const privateTip = git('rev-parse', 'HEAD').toString().trim();
   git('switch', '--detach', 'main');
+  assert.deepEqual(sweep(root, idle).eligible, []);
+  git('branch', 'private', privateTip);
   assert.deepEqual(sweep(root, idle).eligible, []);
   git('update-ref', 'refs/stash', 'private');
   git('update-ref', 'refs/remotes/origin/private', 'private');

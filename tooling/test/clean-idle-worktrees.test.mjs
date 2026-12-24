@@ -133,3 +133,37 @@ test('skip recent sources and nonignored installs without aborting the scan', ma
   writeFileSync(join(tree, '.gitignore'), '');
   assert.deepEqual(scan(), []);
 });
+
+test('private fetch and worktree config prevent removal', mac, t => {
+  const { tree, git, scan } = fixture(t);
+  const admin = git(tree, 'rev-parse', '--absolute-git-dir').toString().trim();
+  const tip = git(tree, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org',
+    'commit-tree', 'HEAD^{tree}', '-m', 'private').toString().trim();
+  writeFileSync(join(admin, 'FETCH_HEAD'), tip + '\t\tprivate\n');
+  assert.deepEqual(scan(), []);
+  git(tree, 'tag', 'saved', tip);
+  assert.deepEqual(scan(), [['remove-merged', tree]]);
+  writeFileSync(join(admin, 'config.worktree'), '');
+  assert.deepEqual(scan(), []);
+});
+
+test('rotated SwiftPM dependencies must be clean and recoverable', mac, t => {
+  const { tree, git, scan } = fixture(t);
+  const dd = join(tree, 'build', 'release-mac.previous-20261221T060000Z', 'dd');
+  const source = join(dd, 'SourcePackages');
+  const mirror = join(source, 'repositories', 'dependency');
+  const checkout = join(source, 'checkouts', 'dependency');
+  mkdirSync(join(dd, 'Build'), { recursive: true });
+  mkdirSync(mirror, { recursive: true });
+  mkdirSync(join(source, 'checkouts'));
+  writeFileSync(join(dd, 'info.plist'), '');
+  writeFileSync(join(source, 'workspace-state.json'), '{}');
+  git(mirror, 'init', '--bare');
+  git(tree, 'push', mirror, 'HEAD:refs/heads/main');
+  git(source, 'clone', '--shared', '-b', 'main', mirror, checkout);
+  git(checkout, 'switch', '--detach');
+  writeFileSync(join(checkout, '.git', 'objects', 'info', 'alternates'), '/previous/mirror/objects\n');
+  assert.deepEqual(scan(), [['trash-cache', dd]]);
+  writeFileSync(join(checkout, '.gitignore'), 'edit');
+  assert.deepEqual(scan(), []);
+});
