@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -63,4 +64,10 @@ test('Swift cache requires lockfile and rejects unknown checkout data', { skip: 
   assert.deepEqual(sweep(root, idle).eligible, [path]);
   mkdirSync(join(path, 'checkouts', 'unknown'));
   assert.deepEqual(sweep(root, idle).eligible, []);
+});
+
+test('unignored evidence is ineligible without a scan error', { skip: process.platform !== 'darwin' }, () => {
+  const { root, source } = fixture();
+  execFileSync('/usr/bin/git', ['-C', source, 'init', '-q']);
+  assert.deepEqual(sweep(root, idle), { eligible: [], moved: [], errors: 0 });
 });

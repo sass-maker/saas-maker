@@ -106,3 +106,30 @@ test('reject a descendant changed during size measurement even when the cache in
   });
   assert.ok(checked);
 });
+
+test('private detached history survives until it has a shared recovery ref', mac, t => {
+  const { tree, git, scan } = fixture(t);
+  git(tree, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '--allow-empty', '-m', 'private');
+  const tip = git(tree, 'rev-parse', 'HEAD').toString().trim();
+  git(tree, 'switch', '--detach', 'origin/main');
+  assert.deepEqual(scan(), []);
+  git(tree, 'tag', 'saved', tip);
+  assert.deepEqual(scan(), [['remove-merged', tree]]);
+  git(tree, 'update-ref', '-d', 'refs/remotes/origin/main');
+  assert.deepEqual(scan(), []);
+});
+
+test('skip recent sources and nonignored installs without aborting the scan', mac, t => {
+  const { tree, git, scan } = fixture(t);
+  for (const name of ['package.json', 'pnpm-lock.yaml']) writeFileSync(join(tree, name), '');
+  git(tree, 'add', 'package.json', 'pnpm-lock.yaml');
+  git(tree, '-c', 'user.name=Fixture', '-c', 'user.email=test@example.org', 'commit', '-m', 'manifest');
+  const modules = join(tree, 'node_modules');
+  mkdirSync(join(modules, '.pnpm'), { recursive: true });
+  writeFileSync(join(modules, '.modules.yaml'), '');
+  const recent = new Date(Date.now() + 60 * 3600000);
+  utimesSync(join(tree, 'package.json'), recent, recent);
+  assert.deepEqual(scan(), []);
+  writeFileSync(join(tree, '.gitignore'), '');
+  assert.deepEqual(scan(), []);
+});

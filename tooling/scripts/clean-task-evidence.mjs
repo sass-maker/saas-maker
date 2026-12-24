@@ -37,7 +37,11 @@ function cleanSource(path) {
   if (stat(join(project, '.git'))) {
     if (!dir(join(project, '.git')) || git(project, 'ls-files', '--', basename(path))) return false;
     if (git(project, 'status', '--porcelain', '--untracked-files=no')) return false;
-    git(project, 'check-ignore', '-q', '--', basename(path));
+    try { git(project, 'check-ignore', '-q', '--', basename(path)); }
+    catch (error) {
+      if (error.status === 1) return false;
+      throw error;
+    }
   }
   if (basename(path) === '.build') {
     for (const name of readdirSync(join(path, 'checkouts'))) {
