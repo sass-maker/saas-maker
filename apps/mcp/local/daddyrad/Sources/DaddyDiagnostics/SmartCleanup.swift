@@ -66,6 +66,22 @@ enum SmartCleanup {
         "fleet": "Workspaces", "evidence": "AI files", "images": "VM images", "other": "Large files"
     ]
 
+    // DaddyRad registers the review observer in applicationDidFinishLaunching.
+    // NSWorkspace may return before a cold launch has reached that point.
+    @MainActor
+    static func waitForLaunch(timeout: Duration = .seconds(10),
+                              status: () -> (finished: Bool, terminated: Bool)) async throws {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        while true {
+            try Task.checkCancellation()
+            let state = status()
+            if state.terminated { throw DiagnosticError("DaddyRad quit during launch.") }
+            if state.finished { return }
+            guard ContinuousClock.now < deadline else { throw DiagnosticError("DaddyRad launch timed out.") }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     @MainActor
     static func review() async throws -> Value {
         let app = URL(fileURLWithPath: "/Applications/daddyrad.app")
@@ -73,6 +89,7 @@ enum SmartCleanup {
         guard Bundle(url: app)?.bundleIdentifier == id,
               let running = try? await NSWorkspace.shared.openApplication(at: app, configuration: .init()),
               running.bundleIdentifier == id else { throw DiagnosticError("Could not open DaddyRad in Applications.") }
+        try await waitForLaunch { (running.isFinishedLaunching, running.isTerminated) }
         DistributedNotificationCenter.default().postNotificationName(
             .init("local.fleet.daddyrad.smartCleanupReview"), object: nil, userInfo: nil, deliverImmediately: true)
         return ["reviewRequested": true]

@@ -84,6 +84,23 @@ final class DiagnosticsTests: XCTestCase {
 }
 
 extension DiagnosticsTests {
+    @MainActor
+    func testCleanupReviewWaitsForColdLaunchAndFailsClosed() async throws {
+        var polls = 0
+        try await SmartCleanup.waitForLaunch {
+            polls += 1
+            return (polls > 1, false)
+        }
+        XCTAssertEqual(polls, 2)
+        try await SmartCleanup.waitForLaunch(timeout: .zero) { (true, false) }
+        for state in [(false, false), (true, true)] {
+            do {
+                try await SmartCleanup.waitForLaunch(timeout: .zero) { state }
+                XCTFail("Review must not proceed after timeout or termination")
+            } catch is DiagnosticError {}
+        }
+    }
+
     func testCleanupGrantAndFixedArguments() async throws {
         let config = try Configuration.parse(["--browser-history", "--device-usage", "--smart-cleanup"])
         XCTAssertTrue(config.smartCleanup && config.deviceUsage && config.browserHistory)

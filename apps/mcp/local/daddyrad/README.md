@@ -96,6 +96,8 @@ Check source counts, `partial` and `unavailable` before inferring inactivity.
 | Tool | Evidence and use |
 | --- | --- |
 | `daddy_capabilities` | Selected scopes, privacy mode, engines and limits. |
+| `smart_cleanup_summary` | Read exported cleanup totals and history with `--smart-cleanup`. |
+| `smart_cleanup_review` | Open DaddyRad and request review with `--smart-cleanup`. No cleanup is performed. |
 | `activity_overview` | Top apps and sites in one time window. |
 | `browser_history` | Recent visits or ranked domains, filtered by browser or domain including subdomains. |
 | `device_usage` | App totals or sessions by bundle ID, with overlapping intervals counted once in total time. |
