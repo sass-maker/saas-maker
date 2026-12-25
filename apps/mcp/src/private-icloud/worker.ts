@@ -441,7 +441,7 @@ export function createPrivateICloudWorker(product: CloudKitProduct, productTools
         const message = z.object({
           jsonrpc: z.literal("2.0"), id: z.union([z.string(), z.number(), z.null()]).optional(),
           method: z.string(), params: z.object({ name: z.string().optional(), arguments: z.unknown().optional(), protocolVersion: z.string().optional() }).passthrough().optional(),
-        }).safeParse(JSON.parse(await limitedText(request, 64_000)));
+        }).safeParse(JSON.parse(await limitedText(request, hosted instanceof CalorieHostedJournal ? 128_000 : 64_000)));
         if (!message.success) return rpcError(null, -32600, "Invalid request.");
         const { id, method, params } = message.data;
         if (id === undefined) return new Response(null, { status: 202 });
