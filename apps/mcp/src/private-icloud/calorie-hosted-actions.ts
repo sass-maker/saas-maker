@@ -1,7 +1,7 @@
 import {healthInputs} from "./calorie-health-input.js";
 import { z } from "zod";
 import { CloudKitError } from "./cloudkit.js";
-import { dailyInput } from "./calorie-nutrition.js";
+import { dailyInput,historyInput } from "./calorie-nutrition.js";
 import { dateKey } from "./calorie-nutrition-time.js";
 import { describeJournalSchema } from "./calorie-records.js";
 import type { ProductTool } from "./worker.js";
@@ -14,7 +14,7 @@ const dailyContext = confirmedDay.extend({
   cycle:z.strictObject({enabled:z.boolean(),latestPeriodStart:z.iso.datetime({offset:true}).nullish(),typicalCycleDays:z.number().int().positive().nullish()}),
 });
 const routineCheckIn = confirmedDay.extend({routineId:uuid,completed:z.boolean()});
-const schemas = {...healthInputs,set_daily_context:dailyContext,set_routine_check_in:routineCheckIn};
+const schemas = {...healthInputs,get_daily_metrics:historyInput,list_events:historyInput,set_daily_context:dailyContext,set_routine_check_in:routineCheckIn};
 export const calorieHostedActionNames = Object.keys(schemas);
 const resultRecord = <K extends string>(kind:K) => z.strictObject({
   kind:z.literal(kind),id:z.string().min(1),version:z.uuid(),modifiedAt:z.number().int().safe(),data:z.record(z.string(),z.json()),
@@ -66,6 +66,8 @@ function tool(description:string,schema:z.ZodType,write=true):ProductTool {
   }};
 }
 export const calorieHostedActionTools:Record<string,ProductTool> = {
+  get_daily_metrics:tool("Compare recorded nutrition, water, weight, routine check-ins and completed training by local date. Requires workout access. Missing logs are unknown. No HealthKit data.",historyInput,false),
+  list_events:tool("List weight logs, routine check-ins and completed training by date. Requires workout access. No entry does not mean the activity was skipped.",historyInput,false),
   list_workouts:tool("List workouts and templates newest first, optionally filtering by exercise or session start. Use get_workout for sets.",healthInputs.list_workouts,false),
   get_workout:tool("Read a session or routine with sets, rest timer, effort, completed timestamps and version.",healthInputs.get_workout,false),
   save_workout:tool("Create with expectedVersion null or replace a workout or template after confirmation. Preserve IDs. Use UTC seconds, kg and completed timestamps for logged sets. Omit ended for active sessions. Retry with identical requestId.",healthInputs.save_workout,true),

@@ -582,6 +582,8 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
       toolScopes: {
         ...route.toolScopes,
         begin_hosted_journal_migration: ["calorie.read", "calorie.write"],
+        get_daily_metrics: ["calorie.read"],
+        list_events: ["calorie.read"],
         list_workouts: ["calorie.read"],
         get_workout: ["calorie.read"],
         save_workout: ["calorie.read", "calorie.write"],

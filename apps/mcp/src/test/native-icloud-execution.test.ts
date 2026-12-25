@@ -2064,7 +2064,7 @@ test("Calorie routes shared results and workouts only through the enrolled autho
   const mutations=kinds.map(kind=>({kind,id:uuid,expectedVersion:null,payload:"{}"}));
   assert.equal((await f.native(device,"commit",{epoch,requestId:crypto.randomUUID(),mutations})).status,200);
   const names=await list();
-  for(const name of ["list_workouts","get_workout","save_workout","delete_workout","list_reports","get_report","list_markers","get_history","compare_reports","stage_report_import","confirm_report_import","delete_report"])assert.ok(names?.includes(name),name);
+  for(const name of ["get_daily_metrics","list_events","list_workouts","get_workout","save_workout","delete_workout","list_reports","get_report","list_markers","get_history","compare_reports","stage_report_import","confirm_report_import","delete_report"])assert.ok(names?.includes(name),name);
   const input={id:uuid,requestId:crypto.randomUUID(),expectedVersion:uuid,confirm:true};
   let calls=0;
   t.mock.method(f.service,"tool",async ()=>{
