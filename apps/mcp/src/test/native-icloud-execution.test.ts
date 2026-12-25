@@ -2067,7 +2067,10 @@ test("Calorie routes shared results and workouts only through the enrolled autho
   for(const name of ["get_daily_metrics","list_events","list_workouts","get_workout","save_workout","delete_workout","list_reports","get_report","list_markers","get_history","compare_reports","stage_report_import","confirm_report_import","delete_report"])assert.ok(names?.includes(name),name);
   const input={id:uuid,requestId:crypto.randomUUID(),expectedVersion:uuid,confirm:true};
   let calls=0;
-  t.mock.method(f.service,"tool",async ()=>{
+  t.mock.method(f.service,"tool",async (_principal:HostedPrincipal, request:Parameters<CalorieHostedJournalService["tool"]>[1])=>{
+    if(request.tool==="stage_report_import"){
+      return {ok:true,state:"read",data:{report:(request.args as {report:object}).report,preview:"c".repeat(64)}};
+    }
     calls++;
     return {ok:true,state:"applied",data:{id:uuid,version:uuid,modifiedAt:100,deleted:true}};
   });
@@ -2075,5 +2078,18 @@ test("Calorie routes shared results and workouts only through the enrolled autho
   await f.rpc(f.full,"delete_report",{...input,confirm:false});
   assert.equal(calls,0);
   assert.equal((await f.rpc(f.full,"delete_report",input)).result!.isError,false);
+  assert.equal(calls,1);
+
+  const report={
+    recordType:"labReport",id:crypto.randomUUID(),lab:"Example",patient:"Synthetic",
+    timed:true,collected:"2026-09-02T14:00:00Z",zone:"UTC",
+    rows:Array.from({length:330},(_,i)=>({
+      id:crypto.randomUUID(),label:"Synthetic marker "+i,result:"<12",unit:"ng/mL",
+      range:"10-55",method:"Example method",specimen:"Serum",flag:"Normal",verified:true,page:1
+    }))
+  };
+  assert.ok(JSON.stringify(report).length>64000);
+  const preview=await f.rpc(f.read,"stage_report_import",{report,expectedVersion:null});
+  assert.equal(preview.result?.isError,false);
   assert.equal(calls,1);
 });
