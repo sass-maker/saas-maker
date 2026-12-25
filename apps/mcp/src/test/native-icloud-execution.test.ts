@@ -2050,3 +2050,30 @@ test("hosted Anchor retention is signed-native-only and safe privacy flags are m
   assert.deepEqual(parseAnchorHostedTool("anchor_hosted_timer_command",distraction,true),distraction);
   assert.throws(()=>parseAnchorHostedTool("anchor_hosted_timer_command",{...distraction,note:"synthetic private note"},true));
 });
+
+test("Calorie routes shared results and workouts only through the enrolled authority",async t=>{
+  const f=await hostedFixture(t);
+  const worker=createPrivateICloudWorker(product,calorieTools,{hostedJournal:true,execution:{specs:tools,automatic:true}});
+  const list=async()=> (await f.actualRpc(f.full,"tools/list",undefined,undefined,worker)).result?.tools?.map(tool=>tool.name);
+  assert.ok(!(await list())?.includes("save_workout"));
+  const device=await f.enrollment();
+  assert.equal((await f.post("enroll/finish",device.finish)).status,200);
+  const epoch=f.state().epoch;
+  await f.native(device,"activate",{epoch,count:3,digest:"a".repeat(64)});
+  const kinds=["workout","labReport","healthAccess"];
+  const mutations=kinds.map(kind=>({kind,id:uuid,expectedVersion:null,payload:"{}"}));
+  assert.equal((await f.native(device,"commit",{epoch,requestId:crypto.randomUUID(),mutations})).status,200);
+  const names=await list();
+  for(const name of ["list_workouts","get_workout","save_workout","delete_workout","list_reports","get_report","list_markers","get_history","compare_reports","stage_report_import","confirm_report_import","delete_report"])assert.ok(names?.includes(name),name);
+  const input={id:uuid,requestId:crypto.randomUUID(),expectedVersion:uuid,confirm:true};
+  let calls=0;
+  t.mock.method(f.service,"tool",async ()=>{
+    calls++;
+    return {ok:true,state:"applied",data:{id:uuid,version:uuid,modifiedAt:100,deleted:true}};
+  });
+  await f.rpc(f.read,"delete_report",input);
+  await f.rpc(f.full,"delete_report",{...input,confirm:false});
+  assert.equal(calls,0);
+  assert.equal((await f.rpc(f.full,"delete_report",input)).result!.isError,false);
+  assert.equal(calls,1);
+});
