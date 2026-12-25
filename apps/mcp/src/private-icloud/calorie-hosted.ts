@@ -1,3 +1,4 @@
+import { CalorieScreen } from "./calorie-screen.js";
 import { z } from "zod";
 import { CloudKitError, verifyNativeAppleIdentity, type CloudKitProduct } from "./cloudkit.js";
 import { importDeviceKey, verifySignature } from "./device.js";
@@ -10,7 +11,7 @@ import { HostedChallenges, hostedDomain as domain, hostedEnrollmentLifetime as l
   hostedJson as json, hostedIso as iso, type HostedAuthority, type HostedPrincipal, type HostedProofBindings, type HostedFence, hostedFenceFields as fenceFields } from "./hosted-proof.js";
 
 const encoder = new TextEncoder();
-const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp"]);
+const purpose = z.enum(["status", "stage", "activate", "commit", "changes", "abort", "revoke", "erase", "authorize-mcp", "semantic"]);
 const challengeInput = z.strictObject({ deviceId: hexTicket, purpose });
 const nonnegativeInteger = integer.min(0);
 const recordKind = z.enum(["food", "foodEntry", "waterEntry", "weightEntry", "routine", "checkIn", "goalCycle", "profile", "cycleContext", "theme", "dailyNote", "workout", "labReport", "healthAccess"]);
@@ -65,7 +66,7 @@ type Fence = HostedFence;
 type Ticket = { purpose: "migration" | "recovery"; authority_epoch: string | null; subject: string; apple_owner: string; expires_at: number; device_id: string | null; public_key: string | null; challenge: string | null };
 
 export const hostedJournalTools = new Set([
-  "get_daily_nutrition", "get_nutrition_history", "search_saved_foods", "list_goal_cycles",
+  "request_app_screenshot", "get_daily_nutrition", "get_nutrition_history", "search_saved_foods", "list_goal_cycles",
   "list_journal_records", "get_journal_record_schema", "get_journal_record", "create_journal_record",
   "update_journal_record", "delete_journal_record", "log_saved_food", ...calorieHostedActionNames,
 ]);
@@ -149,6 +150,7 @@ export class CalorieHostedJournal {
       this.env.ICLOUD_DB.prepare("DELETE FROM icloud_hosted_tickets WHERE product=? AND expires_at<=?").bind(this.product.id, Date.now()),
       this.env.ICLOUD_DB.prepare("DELETE FROM icloud_hosted_replays WHERE product=? AND expires_at<=?").bind(this.product.id, Date.now()),
     ]);
+    await this.env.ICLOUD_DB.prepare("DELETE FROM calorie_screen_requests WHERE expires_at<=?").bind(Date.now()).run();
   }
 
   async begin(subject: string, recovery = false) {
@@ -353,7 +355,13 @@ export class CalorieHostedJournal {
       if (fence.pending_device_id === input.deviceId) return this.recover(fence, input.deviceId);
       const state = await this.status(fence);
       const current = await this.forDevice(input.deviceId);
-      return current.pending_device_id || current.native_revision !== state.nativeRevision ? { ...state, nativeAllowed: false } : state;
+      if (current.pending_device_id || current.native_revision !== state.nativeRevision) return { ...state, nativeAllowed:false };
+      // Screen sharing is optional. A relay outage must never interrupt sync.
+      if (this.canOperate(fence.subject) && state.state === "active" && state.nativeAllowed && state.mcpAllowed && current.state === "hosted") {
+        const screenRequest = await new CalorieScreen(this.env,current,state).pending().catch(() => undefined);
+        if (screenRequest) return { ...state, screenRequest };
+      }
+      return state;
     }
     const state = await this.status(fence);
     if (fence.state === "aborted" || fence.epoch === null) throw failure("consent_changed");
@@ -410,6 +418,7 @@ export class CalorieHostedJournal {
       return { ...parsed, nativeRevision: fence.native_revision! };
     };
     switch (action) {
+      case "semantic": return new CalorieScreen(this.env, fence, state).respond(args);
       case "stage": return checked(recordsResult, await service.stage(principal, bind(stageArgs.parse(args))));
       case "activate": {
         const result = checked(authoritySchema, await service.activate(principal, bind(activateArgs.parse(args))));
@@ -451,6 +460,10 @@ export class CalorieHostedJournal {
     }
     if (!hostedJournalTools.has(name)) throw failure("unsupported");
     if (!this.canOperate(fence.subject) || state.state !== "active" || !state.mcpAllowed) throw failure("consent_changed");
+    if (name === "request_app_screenshot") {
+      if (!write || !writesAvailable) throw failure("insufficient_scope");
+      return new CalorieScreen(this.env,fence,state).exchange(authorization,args);
+    }
     const parsedArgs = parseCalorieHostedAction(name,args);
     let value: unknown;
     try {
