@@ -40,7 +40,7 @@ export class CalorieScreen {
     const { requestId, jpeg } = answer.parse(input);
     let response = new Uint8Array([0]);
     if (jpeg !== null) {
-      if (!jpeg.startsWith("/9j/")) throw new CloudKitError("invalid_input","Expected a JPEG preview.");
+      if (!jpeg.startsWith("/9j/") || !atob(jpeg).endsWith("\xff\xd9")) throw new CloudKitError("invalid_input","Expected a JPEG preview.");
       const iv = crypto.getRandomValues(new Uint8Array(12));
       const encrypted = await crypto.subtle.encrypt({name:"AES-GCM", iv, additionalData:bytes.encode(requestId)}, await this.key(), bytes.encode(jpeg));
       response = new Uint8Array(12 + encrypted.byteLength);
@@ -64,9 +64,10 @@ export class CalorieScreen {
       const now = Date.now(), expiresAt = now + 120_000;
       const created = await db.prepare(`INSERT INTO calorie_screen_requests(subject,binding,request_id,caller,expires_at)
         VALUES (?,?,?,?,?) ON CONFLICT(subject) DO UPDATE SET binding=excluded.binding,request_id=excluded.request_id,
-        caller=excluded.caller,expires_at=excluded.expires_at,response=NULL WHERE expires_at<=? OR binding!=excluded.binding`)
+        caller=excluded.caller,expires_at=excluded.expires_at,response=NULL WHERE expires_at<=? OR binding!=excluded.binding
+        OR (caller=excluded.caller AND response IS NOT NULL)`)
         .bind(this.fence.subject,this.binding,id,caller,expiresAt,now).run();
-      if (!created.meta.changes) throw new CloudKitError("busy","A screen request is already pending.");
+      if (!created.meta.changes) throw new CloudKitError("busy","Another request is waiting for approval or pickup. Retry after two minutes.");
       return { data:{ status:"waiting", requestToken:token, expiresAt, code:id.slice(0,6) } };
     }
     const where = "subject=? AND binding=? AND request_id=? AND caller=? AND expires_at>?";

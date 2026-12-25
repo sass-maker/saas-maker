@@ -147,10 +147,10 @@ export class CalorieHostedJournal {
 
   async cleanup() {
     await this.env.ICLOUD_DB.batch([
-      this.env.ICLOUD_DB.prepare("DELETE FROM calorie_screen_requests WHERE expires_at<=?").bind(Date.now()),
       this.env.ICLOUD_DB.prepare("DELETE FROM icloud_hosted_tickets WHERE product=? AND expires_at<=?").bind(this.product.id, Date.now()),
       this.env.ICLOUD_DB.prepare("DELETE FROM icloud_hosted_replays WHERE product=? AND expires_at<=?").bind(this.product.id, Date.now()),
     ]);
+    await this.env.ICLOUD_DB.prepare("DELETE FROM calorie_screen_requests WHERE expires_at<=?").bind(Date.now()).run();
   }
 
   async begin(subject: string, recovery = false) {

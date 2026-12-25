@@ -2118,6 +2118,9 @@ test("Calorie screen requires a signed one-time preview and the original request
   assert.equal(requestId.slice(0,6),start.code);
   const jpeg = "/9j/2Q==";
   const reply = {...ask,requestId,jpeg};
+  for (const invalid of ["", "YWJj", "/9j/AAAA", "AAAA".repeat(80_001)]) {
+    assert.equal((await f.native(device,"semantic",{...reply,jpeg:invalid})).status,400);
+  }
   assert.equal((await call(poll)).structuredContent.item.status,"waiting");
   assert.equal((await f.native(device,"semantic",reply)).status,200);
   assert.equal(await pending(),undefined);
@@ -2132,9 +2135,26 @@ test("Calorie screen requires a signed one-time preview and the original request
   const next = (await call(ask)).structuredContent.item;
   assert.equal((await f.native(device,"semantic",{...ask,requestId:(await pending())!.requestId,jpeg:null})).status,200);
   assert.equal((await call({...ask,requestToken:next.requestToken})).structuredContent.item.status,"declined");
-  await call(ask);
+  const expired = (await call(ask)).structuredContent.item;
   const stale = (await pending())!.requestId;
   f.sql.exec("UPDATE calorie_screen_requests SET expires_at=0");
   assert.equal(await pending(),undefined);
   assert.equal((await f.native(device,"semantic",{...reply,requestId:stale})).status,403);
+  assert.equal((await call({...ask,requestToken:expired.requestToken})).isError,true);
+  const lost = (await call(ask)).structuredContent.item;
+  assert.equal((await f.native(device,"semantic",{...reply,requestId:(await pending())!.requestId})).status,200);
+  assert.equal((await call(ask,await f.grant("calorie.write calorie.read"))).isError,true);
+  const replaced = (await call(ask)).structuredContent.item;
+  assert.equal((await call({...ask,requestToken:lost.requestToken})).isError,true);
+  const replacedId = (await pending())!.requestId;
+  f.state().consentRevision++;
+  assert.equal(await pending(),undefined);
+  assert.equal((await f.native(device,"semantic",{...reply,requestId:replacedId})).status,403);
+  assert.equal((await call({...ask,requestToken:replaced.requestToken})).isError,true);
+  const last = (await call(ask)).structuredContent.item;
+  assert.equal((await f.native(device,"semantic",{...reply,requestId:(await pending())!.requestId})).status,200);
+  f.sql.exec("UPDATE calorie_screen_requests SET expires_at=0");
+  assert.equal((await call({...ask,requestToken:last.requestToken})).isError,true);
+  await f.hosted.cleanup();
+  assert.equal(f.sql.prepare("SELECT count(*) AS n FROM calorie_screen_requests").get()!.n,0);
 });
