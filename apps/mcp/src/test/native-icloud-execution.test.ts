@@ -2093,3 +2093,48 @@ test("Calorie routes shared results and workouts only through the enrolled autho
   assert.equal(preview.result?.isError,false);
   assert.equal(calls,1);
 });
+
+test("Calorie screen requires a signed one-time preview and the original requesting connection", async t => {
+  const f = await hostedFixture(t);
+  await f.browserConnected();
+  const device = await f.enrollment();
+  assert.equal((await f.post("enroll/finish",device.finish)).status,200);
+  const activate = await f.native(device,"activate",{epoch:f.state().epoch,count:3,digest:"a".repeat(64)});
+  assert.equal(activate.status,200);
+  const name = "request_app_screenshot";
+  const call = async (args:object, grant=f.full) => (await f.rpc(grant,name,args)).result as unknown as {
+    isError:boolean; structuredContent:{item:{requestToken:string;status:string;code:string}}; content:{type:string;data?:string}[]
+  };
+  const ask = {confirm:true};
+  const pending = async () => (await f.native(device,"status",{})).data.screenRequest as {requestId:string}|undefined;
+  assert.equal((await call(ask,f.read)).isError,true);
+  assert.equal((await call({})).isError,true);
+  assert.equal(await pending(),undefined);
+  const start = (await call(ask)).structuredContent.item;
+  assert.equal(start.status,"waiting");
+  const poll = {...ask,requestToken:start.requestToken};
+  assert.equal((await call(ask)).isError,true);
+  const requestId = (await pending())!.requestId;
+  assert.equal(requestId.slice(0,6),start.code);
+  const jpeg = "/9j/2Q==";
+  const reply = {...ask,requestId,jpeg};
+  assert.equal((await call(poll)).structuredContent.item.status,"waiting");
+  assert.equal((await f.native(device,"semantic",reply)).status,200);
+  assert.equal(await pending(),undefined);
+  assert.equal((await f.native(device,"semantic",reply)).status,403);
+  assert.equal((await call({...ask,requestToken:"f".repeat(64)})).isError,true);
+  assert.equal((await call(poll,await f.grant("calorie.write calorie.read"))).isError,true);
+  const result = await call(poll);
+  assert.equal(result.content[1]?.data,jpeg);
+  assert.equal(result.content[1]?.type,"image");
+  assert.ok(!JSON.stringify(result.structuredContent).includes(jpeg));
+  assert.equal((await call(poll)).isError,true);
+  const next = (await call(ask)).structuredContent.item;
+  assert.equal((await f.native(device,"semantic",{...ask,requestId:(await pending())!.requestId,jpeg:null})).status,200);
+  assert.equal((await call({...ask,requestToken:next.requestToken})).structuredContent.item.status,"declined");
+  await call(ask);
+  const stale = (await pending())!.requestId;
+  f.sql.exec("UPDATE calorie_screen_requests SET expires_at=0");
+  assert.equal(await pending(),undefined);
+  assert.equal((await f.native(device,"semantic",{...reply,requestId:stale})).status,403);
+});

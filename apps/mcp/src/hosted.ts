@@ -599,6 +599,7 @@ export function routeForActivation(route: HostedRouteDefinition, writeProducts: 
         set_daily_context: ["calorie.read", "calorie.write"],
         set_routine_check_in: ["calorie.read", "calorie.write"],
         begin_hosted_device_recovery: ["calorie.read", "calorie.write"],
+        request_app_screenshot: ["calorie.read", "calorie.write"],
         get_hosted_journal_status: ["calorie.read"],
         revoke_hosted_journal_access: ["calorie.read", "calorie.write"],
       },

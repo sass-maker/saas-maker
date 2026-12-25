@@ -1,5 +1,9 @@
 # SaaS Maker MCP Connections
 
+## Calorie screen verification (2026-12-25)
+
+Hosted Calorie can request one preview from its signed foreground app. Only the requesting connection can retrieve the user-approved JPEG, once within two minutes. Requires migration 0011 and a compatible iPhone build.
+
 ## Native iCloud renewal preparation (2026-12-20)
 
 The shared companion has a dormant native-device enrollment and renewal
