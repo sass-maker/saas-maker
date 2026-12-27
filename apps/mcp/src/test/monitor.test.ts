@@ -168,22 +168,22 @@ test("production monitor retains only redacted contract evidence", async () => {
     now: () => new Date("2026-08-12T00:00:00.000Z"),
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 72, failed: 0, skipped: 7, total: 79 });
+  assert.deepEqual(receipt.summary, { passed: 79, failed: 0, skipped: 7, total: 86 });
   assert.equal(receipt.checks.filter(({ plugin, status, skipReason }) =>
     plugin === "saas-maker" && status === "skipped" && skipReason === "prepared_endpoint_withheld").length, 7);
   assert.equal(receipt.checkedAt, "2026-08-12T00:00:00.000Z");
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("must-never-enter-receipt"), false);
   assert.equal(serialized.includes("password"), false);
-  assert.equal(receipt.checks.filter(({ id }) => id === "representative-read").length, 8);
-  assert.equal(receipt.checks.filter(({ id }) => id === "pagination").length, 7);
+  assert.equal(receipt.checks.filter(({ id }) => id === "representative-read").length, 9);
+  assert.equal(receipt.checks.filter(({ id }) => id === "pagination").length, 8);
   assert.equal(receipt.checks.filter(({ id }) => id === "oauth-resource").length, 3);
-  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 11);
+  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 12);
 });
 
 test("production monitor excludes prepared routes until activation", async () => {
   const receipt = await runProductionMonitor({ fetchImpl: productionFetch });
-  assert.deepEqual(receipt.summary, { passed: 59, failed: 0, skipped: 0, total: 59 });
+  assert.deepEqual(receipt.summary, { passed: 66, failed: 0, skipped: 0, total: 66 });
   assert.deepEqual(
     receipt.checks.filter(({ plugin }) => plugin === "saas-maker").map(({ id, status }) => [id, status]),
     [
@@ -193,9 +193,9 @@ test("production monitor excludes prepared routes until activation", async () =>
       ["first-party-tools-readonly", "passed"],
     ],
   );
-  assert.equal(receipt.checks.filter(({ id }) => id === "representative-read").length, 5);
-  assert.equal(receipt.checks.filter(({ id }) => id === "pagination").length, 5);
-  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 8);
+  assert.equal(receipt.checks.filter(({ id }) => id === "representative-read").length, 6);
+  assert.equal(receipt.checks.filter(({ id }) => id === "pagination").length, 6);
+  assert.equal(receipt.checks.filter(({ id }) => id === "host-isolation").length, 9);
   assert.equal(receipt.checks.filter(({ id }) => id === "oauth-resource").length, 3);
 });
 
@@ -208,7 +208,7 @@ test("production monitor can verify private collection pagination without retain
     },
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 61, failed: 0, skipped: 0, total: 61 });
+  assert.deepEqual(receipt.summary, { passed: 68, failed: 0, skipped: 0, total: 68 });
   assert.equal(receipt.checks.filter(({ id }) => id === "authenticated-pagination").length, 2);
   const serialized = JSON.stringify(receipt);
   assert.equal(serialized.includes("private-monitor-secret"), false);
@@ -409,7 +409,7 @@ test("a live dataset too small for three pages skips pagination instead of faili
     skipReason: "pagination_dataset_too_small",
   });
   assert.equal(receipt.ok, true);
-  assert.deepEqual(receipt.summary, { passed: 58, failed: 0, skipped: 1, total: 59 });
+  assert.deepEqual(receipt.summary, { passed: 65, failed: 0, skipped: 1, total: 66 });
 });
 
 test("an empty live dataset skips pagination instead of failing", async () => {
@@ -714,7 +714,7 @@ const directProductionFetch: typeof fetch = async (input, init) => {
 
 test("daily monitor includes direct OAuth boundaries and native MCP protocol checks", async () => {
   const receipt = await runProductionMonitor({ fetchImpl: directProductionFetch, includeDirect: true });
-  assert.deepEqual(receipt.summary, { passed: 77, failed: 0, skipped: 0, total: 77 });
+  assert.deepEqual(receipt.summary, { passed: 84, failed: 0, skipped: 0, total: 84 });
   assert.equal(receipt.checks.filter(check => check.id.startsWith("direct-")).length, 18);
   assert.deepEqual(receipt.checks.filter(check => check.plugin === "rolepatch").map(check => check.id), [
     "direct-initialize", "direct-oauth-challenge", "direct-oauth-resource", "direct-oauth-server", "direct-tools-catalog",
@@ -895,7 +895,7 @@ test("an expected active Fleet owner route disappearing remains an explicit prod
     if (new URL(req.url).hostname === "mcp.sassmaker.com") return responseJson({error:"not_found"}, 404);
     return directProductionFetch(req);
   } });
-  assert.equal(receipt.summary.total, 77);
+  assert.equal(receipt.summary.total, 84);
   assert.deepEqual(receipt.checks.filter(check => check.plugin === "fleet-owner").map(check => check.status),
     ["failed", "failed", "failed"]);
 });
@@ -966,7 +966,7 @@ test("Anchor direct monitoring follows staged read and explicitly activated iClo
       });
       return directProductionFetch(req);
     } });
-    assert.equal(receipt.summary.total, 77);
+    assert.equal(receipt.summary.total, 84);
     assert.deepEqual(receipt.checks.filter(check => check.plugin === "anchor").map(check => check.status),
       ["passed", "passed", "passed"]);
   }

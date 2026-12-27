@@ -1,3 +1,4 @@
+import { pathsResult } from "./paths.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
@@ -99,7 +100,9 @@ export function buildServerForApp(
       },
       async (args: Record<string, unknown>) => {
         try {
-          const normalized = preparesViewLink
+          const normalized = app.id === "paths"
+            ? await pathsResult(toolName, args, (op, input) => client.callWithMetadata(op, input))
+            : preparesViewLink
             ? prepareTechDataViewLayout(args)
             : app.id === "starboard" && tool.operation === starboardComparisonOperation
             ? await compareStarboardRepositories(
@@ -123,7 +126,7 @@ export function buildServerForApp(
               {
                 type: "text" as const,
                 text:
-                  count === undefined
+                  app.id === "paths" ? JSON.stringify(result) : count === undefined
                     ? `${app.name}: retrieved ${tool.title.toLocaleLowerCase()}.`
                     : `${app.name}: returned ${count} bounded result${count === 1 ? "" : "s"}.`,
               },

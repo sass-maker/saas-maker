@@ -1,5 +1,9 @@
 # SaaS Maker MCP Connections
 
+## Paths (2026-12-27)
+
+The anonymous `/paths/mcp` adapter uses versioned public exports on paths.significanthobbies.com. Five read-only tools support discovery, evidence review, comparisons, descriptive counts and random selection. No account access or writes.
+
 ## Calorie screen verification (2026-12-25)
 
 Hosted Calorie can request one preview from its signed foreground app. Only the requesting connection can retrieve the user-approved JPEG, once within two minutes. Requires migration 0011 and a compatible iPhone build.

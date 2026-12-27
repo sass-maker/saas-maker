@@ -1,3 +1,4 @@
+import { paths } from "./paths.js";
 import { z } from "zod";
 
 import {
@@ -17,6 +18,7 @@ import { buildPodcastExport, type PodcastExport } from "./podcast-export.js";
 import { buildResearchExport, researchPaperExportPath, type ResearchExport } from "./research-export.js";
 
 export type AppId =
+  | "paths"
   | "starboard"
   | "high-signal"
   | "techdata"
@@ -2668,6 +2670,7 @@ export const APP_DEFINITIONS: Record<AppId, AppDefinition> = {
   techdata,
   calorie,
   "significant-hobbies": significantHobbies,
+  paths,
   "research-papers": researchPapers,
   setline,
   "swe-interview-prep": sweInterviewPrep,
