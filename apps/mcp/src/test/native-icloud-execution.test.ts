@@ -2068,12 +2068,21 @@ test("Calorie routes shared results and workouts only through the enrolled autho
   const input={id:uuid,requestId:crypto.randomUUID(),expectedVersion:uuid,confirm:true};
   let calls=0;
   t.mock.method(f.service,"tool",async (_principal:HostedPrincipal, request:Parameters<CalorieHostedJournalService["tool"]>[1])=>{
+    if(request.tool==="list_reports" || request.tool==="list_workouts"){
+      return {ok:false,state:"rejected",error:{code:"consent_changed",message:"untrusted provider text"}};
+    }
     if(request.tool==="stage_report_import"){
       return {ok:true,state:"read",data:{report:(request.args as {report:object}).report,preview:"c".repeat(64)}};
     }
     calls++;
     return {ok:true,state:"applied",data:{id:uuid,version:uuid,modifiedAt:100,deleted:true}};
   });
+  for(const [action,setting] of [["list_workouts","Workouts & routines"],["list_reports","Shared lab results"]] as const){
+    const denied=(await f.rpc(f.read,action,{})).result!;
+    assert.equal(denied.isError,true);
+    assert.ok(JSON.stringify(denied).includes(setting));
+    assert.ok(!JSON.stringify(denied).includes("untrusted provider text"));
+  }
   await f.rpc(f.read,"delete_report",input);
   await f.rpc(f.full,"delete_report",{...input,confirm:false});
   assert.equal(calls,0);

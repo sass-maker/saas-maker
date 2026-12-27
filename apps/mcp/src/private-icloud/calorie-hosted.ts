@@ -480,7 +480,17 @@ export class CalorieHostedJournal {
     ]).safeParse(value);
     if (!result.success || (result.data.state === "read" && write) || (result.data.state === "applied" && !write)) throw failure(write ? "indeterminate" : "unavailable");
     if (result.data.state === "indeterminate") throw failure("indeterminate");
-    if (!result.data.ok) throw failure(result.data.error.code);
+    if (!result.data.ok) {
+      const code = result.data.error.code;
+      if (code === "consent_changed") {
+        const setting = name.includes("workout") || name === "get_daily_metrics" || name === "list_events"
+          ? "Workouts & routines"
+          : ["list_reports","get_report","list_markers","get_history","compare_reports","stage_report_import","confirm_report_import","delete_report"].includes(name)
+            ? "Shared lab results" : null;
+        if (setting) throw new CloudKitError(code, "Check Calorie → Progress → Health → AI access → " + setting + ". Wait for pending changes to sync before retrying.");
+      }
+      throw failure(code);
+    }
     checkCalorieHostedActionResult(name,parsedArgs,result.data.data);
     // The shared gateway limits the entire MCP response to 1 MB. Its
     // structured result is also serialized as escaped text, so bound the
