@@ -54,12 +54,17 @@
       "clarityId": "y6bqufsq6g",
       "hostname": "heypace.app",
       "wiredFiles": [
-        "pace/website/src/layouts/BaseLayout.astro"
+        "pace/website/src/layouts/BaseLayout.astro",
+        "pace/website/src/components/PageTracking.astro"
       ],
       "browserSurfaces": [
         {
           "kind": "landing",
           "file": "pace/website/src/layouts/BaseLayout.astro"
+        },
+        {
+          "kind": "landing",
+          "file": "pace/website/src/components/PageTracking.astro"
         }
       ]
     },
@@ -71,12 +76,17 @@
       "hostname": "posttrainllm.com",
       "tag": "posttrainllm",
       "wiredFiles": [
-        "posttrainllm/browser/src/layouts/Default.astro"
+        "posttrainllm/browser/src/layouts/Default.astro",
+        "posttrainllm/browser/src/components/HomeHead.astro"
       ],
       "browserSurfaces": [
         {
           "kind": "combined",
           "file": "posttrainllm/browser/src/layouts/Default.astro"
+        },
+        {
+          "kind": "landing",
+          "file": "posttrainllm/browser/src/components/HomeHead.astro"
         }
       ]
     },
@@ -204,12 +214,22 @@
       "hostname": "highsignal.app",
       "tag": "high-signal",
       "wiredFiles": [
-        "high-signal/apps/web/src/app/layout.tsx"
+        "high-signal/apps/web/src/app/layout.tsx",
+        "high-signal/apps/web/landing-astro/src/layouts/Layout.astro",
+        "high-signal/apps/reader/src/browser.ts"
       ],
       "browserSurfaces": [
         {
           "kind": "combined",
           "file": "high-signal/apps/web/src/app/layout.tsx"
+        },
+        {
+          "kind": "landing",
+          "file": "high-signal/apps/web/landing-astro/src/layouts/Layout.astro"
+        },
+        {
+          "kind": "browser-app",
+          "file": "high-signal/apps/reader/src/browser.ts"
         }
       ]
     },
@@ -364,12 +384,17 @@
       "hostname": "rolepatch.com",
       "tag": "rolepatch",
       "wiredFiles": [
-        "rolepatch/src/app/layout.tsx"
+        "rolepatch/src/app/layout.tsx",
+        "rolepatch/landing-astro/src/pages/index.astro"
       ],
       "browserSurfaces": [
         {
           "kind": "combined",
           "file": "rolepatch/src/app/layout.tsx"
+        },
+        {
+          "kind": "landing",
+          "file": "rolepatch/landing-astro/src/pages/index.astro"
         }
       ]
     },
@@ -380,13 +405,13 @@
       "clarityId": "y6bv15rm1t",
       "hostname": "karte.cc",
       "wiredFiles": [
-        "karte/landing-astro/src/layouts/Layout.astro"
+        "karte/landing-astro/src/lib/clarity-loader.ts"
       ],
       "reason": "Clarity covers only the static marketing layer; profiles, chat, contact, sign-in, and authenticated dashboard routes intentionally exclude it.",
       "browserSurfaces": [
         {
           "kind": "landing",
-          "file": "karte/landing-astro/src/layouts/Layout.astro"
+          "file": "karte/landing-astro/src/lib/clarity-loader.ts"
         }
       ]
     },
@@ -509,13 +534,13 @@
       "clarityId": "y6bw57fiim",
       "hostname": "idle.aliveville.com",
       "wiredFiles": [
-        "web-playables/apps/hub/index.html"
+        "web-playables/apps/hub/public/clarity.js"
       ],
       "reason": "Clarity covers only the public hub; apps/hub/index.html loads the first-party apps/hub/public/clarity.js queue bootstrap before the existing project loader. The playable game, embeddable build, and YouTube certification bundle remain analytics-free.",
       "browserSurfaces": [
         {
           "kind": "landing",
-          "file": "web-playables/apps/hub/index.html"
+          "file": "web-playables/apps/hub/public/clarity.js"
         }
       ]
     },
@@ -526,13 +551,13 @@
       "clarityId": "y6bw72v6ih",
       "hostname": "paths.significanthobbies.com",
       "wiredFiles": [
-        "what-it-takes-to-win/src/layouts/Base.astro"
+        "what-it-takes-to-win/src/components/Clarity.astro"
       ],
       "reason": "Clarity covers the public research exhibit but is intentionally disabled on the local-only ROI worksheet so user-supplied inputs stay out of replay.",
       "browserSurfaces": [
         {
           "kind": "landing",
-          "file": "what-it-takes-to-win/src/layouts/Base.astro"
+          "file": "what-it-takes-to-win/src/components/Clarity.astro"
         }
       ]
     },
@@ -543,13 +568,13 @@
       "clarityId": "y6bw8jogxg",
       "hostname": "sarthakagrawal.dev",
       "wiredFiles": [
-        "portfolio/src/layouts/BaseLayout.astro"
+        "portfolio/src/components/astro/Clarity.astro"
       ],
       "reason": "Clarity covers the public portfolio through its shared layout, with PostHog and Clarity disclosed on the privacy route.",
       "browserSurfaces": [
         {
           "kind": "landing",
-          "file": "portfolio/src/layouts/BaseLayout.astro"
+          "file": "portfolio/src/components/astro/Clarity.astro"
         }
       ]
     },
