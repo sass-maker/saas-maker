@@ -250,11 +250,16 @@ test('the shipped receipt declares separate landing and browser-app surfaces whe
     const project = shipped.projects.find((entry) => entry.id === id);
     assert.deepEqual(project.browserSurfaces.map((surface) => surface.kind).sort(), ['browser-app', 'landing']);
   }
-  assert.deepEqual(shipped.projects.find((entry) => entry.id === 'pace').browserSurfaces.map((surface) => surface.kind), ['landing']);
-  // High Signal's Next app serves both the landing and the app since the Astro overlay retired.
-  for (const id of ['high-signal']) {
-    assert.deepEqual(shipped.projects.find((entry) => entry.id === id).browserSurfaces.map((surface) => surface.kind), ['combined']);
-  }
+  // Pace loads tracking separately on the home page and shared static pages.
+  assert.deepEqual(shipped.projects.find((entry) => entry.id === 'pace').browserSurfaces, [
+    { kind: 'landing', file: 'pace/website/src/layouts/BaseLayout.astro' },
+    { kind: 'landing', file: 'pace/website/src/components/PageTracking.astro' },
+  ]);
+  // The profile reader is part of cf:build. The old Astro landing overlay is retired.
+  assert.deepEqual(shipped.projects.find((entry) => entry.id === 'high-signal').browserSurfaces, [
+    { kind: 'combined', file: 'high-signal/apps/web/src/app/layout.tsx' },
+    { kind: 'browser-app', file: 'high-signal/apps/reader/src/browser.ts' },
+  ]);
   for (const id of ['knowledge-base']) {
     const appSurface = shipped.projects.find((entry) => entry.id === id).browserSurfaces.find((surface) => surface.kind === 'browser-app');
     assert.equal(appSurface.mask, 'root');
