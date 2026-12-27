@@ -52,6 +52,7 @@ hosts; the planned-hostnames section below remains separate.
 | High Signal | `https://mcp.highsignal.app/high-signal/mcp` | None | Daily Brief, paginated news archive, retained story detail, and published signals |
 | TechData | `https://mcp.highsignal.app/techdata/mcp` | None | Public collections, cross-collection search, published Product Hunt browse and lookup, food, Nomad Atlas search and comparisons, podcast records, and Research Papers exports |
 | Significant Hobbies | `https://hobbies-mcp.significanthobbies.com/significant-hobbies/mcp` | None | Public hobby, experience, and PUBLIC-timeline projections only |
+| Paths | `https://hobbies-mcp.significanthobbies.com/paths/mcp` | None | Public profiles, timelines, comparisons, counts and random discovery |
 | Research Papers | `https://papers-mcp.highsignal.app/research-papers/mcp` | None | Approved public hot, sleeper, and reading-path exports only |
 | SWE Interview Prep | `https://learn-mcp.significanthobbies.com/swe-interview-prep/mcp` | OAuth, `swe-interview-prep.read`; writes `swe-interview-prep.write` after activation | Native learning-record server: adaptive daily priority, curriculum search, profile, knowledge state, courses, sessions, resources, assessments and curriculum gaps |
 | Anchor | `https://mcp.significanthobbies.com/anchor/mcp` | OAuth, `anchor.read`; mutations also require `anchor.write` | Explicitly shared account planner/history and targeted native command receipts; Codex owner flow qualified, ChatGPT refresh pending |

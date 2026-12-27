@@ -24,6 +24,7 @@ other capabilities outside the read-only publication boundary.
 | Starboard | 4 | Live catalog equality holds, but every tool *call* currently fails: Starboard's edge worker 404s all `GET /api/*`. See "Known outages" in the README |
 | High Signal | 9 | Daily Brief, cursor-paginated news, exact records with bounded retained text, published signals, and entity relationship/quote drill-down. News and entity retrieval use High Signal's public API |
 | Significant Hobbies | 5 | Manual production monitor enforces exact live catalog equality |
+| Paths | 5 | Anonymous reads from the public Paths archive. The gateway monitor checks tool names, a sample search and pagination. |
 | Research Papers | 3 | Manual production monitor enforces exact live catalog equality |
 | SWE Interview Prep | 32 | Gateway tests enforce the native per-tool scope allowlist and write activation; product tests enforce user scoping, write scope, idempotent retries and answer-free checks |
 | SaaS Maker | 4 | Gateway tests enforce exact catalog equality; production activation pending |

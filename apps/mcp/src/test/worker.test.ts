@@ -226,6 +226,7 @@ test("hosted route registry is fixed and public Research Papers exposes only exp
     "/high-signal/mcp",
     "/techdata/mcp",
     "/significant-hobbies/mcp",
+    "/paths/mcp",
     "/research-papers/mcp",
     "/swe-interview-prep/mcp",
     "/saas-maker/mcp",

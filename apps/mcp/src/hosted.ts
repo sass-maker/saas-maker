@@ -341,6 +341,10 @@ export const HOSTED_ROUTES: Readonly<Record<string, HostedRouteDefinition>> = Ob
     challengeSecret: "OPENAI_CHALLENGE_SIGNIFICANT_HOBBIES",
     app: APP_DEFINITIONS["significant-hobbies"],
   },
+  "/paths/mcp": {
+    id: "paths", audience: "public", kind: "adapter", publicMonitor: true,
+    hosts: ["hobbies-mcp.significanthobbies.com"], app: APP_DEFINITIONS.paths,
+  },
   "/research-papers/mcp": {
     id: "research-papers",
     kind: "adapter",

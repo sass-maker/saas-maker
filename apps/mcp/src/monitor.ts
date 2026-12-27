@@ -34,6 +34,7 @@ const REPRESENTATIVE_CALLS: Readonly<Record<string, RepresentativeCall>> = Objec
   "high-signal": { name: "get_daily_brief", arguments: {} },
   techdata: { name: "search_food_products", arguments: { q: "peanut butter", limit: 1, offset: 0 } },
   "significant-hobbies": { name: "search_hobbies", arguments: { q: "astronomy", limit: 1, offset: 0 } },
+  paths: { name: "search_lives", arguments: { limit: 1, offset: 0 } },
   "research-papers": { name: "list_hot_papers", arguments: { limit: 1, offset: 0 } },
   "anime-list-public": { name: "search_anime", arguments: { pagesize: 1, offset: 0 } },
   "swe-interview-prep": { name: "get_daily_learning_priority", arguments: {} },
@@ -53,6 +54,7 @@ const PAGINATION_CALLS: Readonly<Record<string, PaginationCall>> = Object.freeze
   "high-signal": { name: "get_daily_signals", arguments: {} },
   techdata: { name: "search_food_products", arguments: {}, pageAligned: true },
   "significant-hobbies": { name: "search_public_timelines", arguments: {} },
+  paths: { name: "search_lives", arguments: {} },
   "research-papers": { name: "list_hot_papers", arguments: {} },
   "anime-list-public": { name: "search_anime", arguments: {}, limitArgument: "pagesize" },
   "swe-interview-prep": { name: "search_curriculum", arguments: {} },
@@ -994,7 +996,7 @@ export async function runProductionMonitor(
   const entries = publishedRoutes(options.includePrepared).map((entry) => ({
     ...entry, route: options.writeProducts ? routeForActivation(entry.route, options.writeProducts) : entry.route,
   }));
-  const expectedRouteCount = options.includePrepared ? 11 : 8;
+  const expectedRouteCount = options.includePrepared ? 12 : 9;
   if (entries.length !== expectedRouteCount) throw new MonitorError("published_route_count_invalid");
   const hostedChecks = entries.map((entry) => {
     const hostname = new URL(entry.origin).hostname;
