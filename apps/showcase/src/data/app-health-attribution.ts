@@ -45,7 +45,7 @@ export function observeProjectDetail() {
     if (!visible || document.visibilityState !== 'visible') return;
     timer = window.setTimeout(() => {
       stop();
-      if (!title.isConnected || document.visibilityState !== 'visible') return;
+      if (!title?.isConnected || document.visibilityState !== 'visible') return;
       const tracker = (
         window as Window & {
           appHealth?: { trackOnNextBatch?: (name: string) => boolean };
