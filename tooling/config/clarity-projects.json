@@ -215,17 +215,12 @@
       "tag": "high-signal",
       "wiredFiles": [
         "high-signal/apps/web/src/app/layout.tsx",
-        "high-signal/apps/web/landing-astro/src/layouts/Layout.astro",
         "high-signal/apps/reader/src/browser.ts"
       ],
       "browserSurfaces": [
         {
           "kind": "combined",
           "file": "high-signal/apps/web/src/app/layout.tsx"
-        },
-        {
-          "kind": "landing",
-          "file": "high-signal/apps/web/landing-astro/src/layouts/Layout.astro"
         },
         {
           "kind": "browser-app",
