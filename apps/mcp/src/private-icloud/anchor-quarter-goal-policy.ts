@@ -17,12 +17,15 @@ const seconds = z.number().finite().nonnegative();
 const pagination={offset:nonnegative.max(10_000).optional(),limit:integer.min(1).max(20).optional()};
 const itemKinds=z.enum(["threeThing","checklistItem"]);
 const sourceKinds=z.enum(["actualEntry","focusSession","planBlock","threeThing","checklistItem"]);
-const link=z.enum(["goal","unrelated","review"]);
-const association={link,pillarID:pillarID.nullable(),goalGeneration:uuid.nullable()};
+const group=z.enum(["wealth","health","relationships","personalFulfillment"]);
+const associationID=z.union([pillarID,group]);
+const link=z.enum(["pillar","goal","unrelated","review"]);
+const association={link,pillarID:associationID.nullable(),goalGeneration:uuid.nullable()};
 function exactAssociation(value:{link:string|null;pillarID:string|null;goalGeneration:string|null}) {
-  return value.link==="goal" ? value.pillarID!==null&&value.goalGeneration!==null : value.pillarID===null&&value.goalGeneration===null;
+  if(value.link==="pillar")return group.safeParse(value.pillarID).success&&value.goalGeneration===null;
+  return value.link==="goal" ? pillarID.safeParse(value.pillarID).success&&value.goalGeneration!==null : value.pillarID===null&&value.goalGeneration===null;
 }
-const goalFields={pillarID,name:z.string().max(240).nullable(),outcome:z.string().max(10_000),commitment:z.string().max(10_000)};
+const goalFields={pillarID,group:group.optional(),name:z.string().max(240).nullable(),outcome:z.string().max(10_000),commitment:z.string().max(10_000)};
 function goalTitleKey(value:z.infer<z.ZodObject<typeof goalFields>>) {
   return (value.name??presetTitles[value.pillarID as keyof typeof presetTitles]??"").toLowerCase().trim().replace(/\s+/gu," ");
 }
@@ -87,7 +90,7 @@ export const quarterActions=[
   z.strictObject({...quarterAction,action:z.literal("save_quarter_goal"),...goalFields,expectedVersion:uuid.nullable()}).refine(validGoal),
   z.strictObject({...quarterAction,action:z.literal("delete_quarter_goal"),pillarID,expectedVersion:uuid}),
   z.strictObject({...quarterAction,action:z.literal("set_quarter_goal_assignment"),itemKind:itemKinds,itemID:uuid,expectedVersion:uuid.nullable(),
-    expectedItemVersion:uuid,...association,link:z.enum(["goal","unrelated","review","automatic"])}).refine(exactAssociation),
+    expectedItemVersion:uuid,...association,link:z.enum(["pillar","goal","unrelated","review","automatic"])}).refine(exactAssociation),
   z.strictObject({...quarterAction,action:z.literal("set_quarter_goal_review"),expectedVersion:uuid.nullable(),enabled:z.boolean()}),
   z.strictObject({...quarterAction,action:z.literal("import_quarter_goals"),goals:z.array(definition).min(1).max(20)})
     .refine(value=>new Set(value.goals.map(goal=>goal.pillarID)).size===value.goals.length&&new Set(value.goals.map(goalTitleKey)).size===value.goals.length),
@@ -109,10 +112,13 @@ export const categoryDriftInput=z.strictObject({from:timestamp,to:timestamp,time
 const reviewHeader={...reviewRange,from:timestamp,to:timestamp,asOf:timestamp,sequence:nonnegative,basisVersion:hash};
 const totals=z.strictObject({recordedSeconds:seconds,goalSeconds:seconds,unrelatedSeconds:seconds,reviewSeconds:seconds,missingSeconds:seconds,staleSeconds:seconds});
 const quarterReviewResult=z.strictObject({...reviewHeader,totals,
-  rows:z.array(z.strictObject({pillarID,goalGeneration:uuid,recordedSeconds:seconds,linkedItemCount:nonnegative,completedItemCount:nonnegative})).max(20),
+  rows:z.union([
+    z.array(z.strictObject({pillarID:group,recordedSeconds:seconds,linkedItemCount:nonnegative,completedItemCount:nonnegative})).max(4),
+    z.array(z.strictObject({pillarID,goalGeneration:uuid,recordedSeconds:seconds,linkedItemCount:nonnegative,completedItemCount:nonnegative})).max(20),
+  ]),
   nextOffset:nonnegative.nullable()});
 const reviewAttribution=z.strictObject({status:z.enum(["explicit","derived","missing","stale"]),link:link.nullable(),
-  pillarID:pillarID.nullable(),goalGeneration:uuid.nullable(),derivedAt:timestamp.nullable()}).refine(value=>{
+  pillarID:associationID.nullable(),goalGeneration:uuid.nullable(),derivedAt:timestamp.nullable()}).refine(value=>{
   if (!exactAssociation(value)) return false;
   if (value.status==="explicit") return value.link!==null&&value.derivedAt===null;
   if (value.status==="derived") return value.link!==null&&value.derivedAt!==null;
@@ -203,7 +209,7 @@ function receiptPayload<K extends QuarterKind>(row:ReceiptRecord,kind:K):z.infer
 }
 function sameGoal(row:ReceiptRecord,input:z.infer<typeof definition>) {
   const goal=receiptPayload(row,"quarterGoal");
-  return goal.pillarID===input.pillarID&&goal.name===input.name&&goal.outcome===input.outcome&&goal.commitment===input.commitment;
+  return (input.group===undefined||goal.group===input.group)&&goal.pillarID===input.pillarID&&goal.name===input.name&&goal.outcome===input.outcome&&goal.commitment===input.commitment;
 }
 /** Applied receipts must describe the exact approved mutation. The product
  * independently verifies versions and atomically commits the write set. */

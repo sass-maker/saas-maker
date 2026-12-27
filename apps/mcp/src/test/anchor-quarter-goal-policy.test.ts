@@ -205,3 +205,22 @@ test("new review tools require the selected hosted Anchor marker and only its ex
   }
   assert.equal(routeForActivation(base,["anchor-icloud-read","anchor-hosted-journal"]).toolScopes?.anchor_hosted_execute,undefined);
 });
+
+test("Anchor pillar records round trip and validate the requested group",()=>{
+  const save={...identity,action:"save_quarter_goal",...definition,group:"wealth",expectedVersion:null};
+  assert.deepEqual(execute(save),save);
+  const record=row("quarterGoal","2027Q1/learning",{...goal,group:"wealth"});
+  checkQuarterMutationReceipt(save,[record]);
+  assert.throws(()=>checkQuarterMutationReceipt({...save,group:"health"},[record]));
+  assert.throws(()=>execute({...save,group:"learning"}));
+  const item={...attributionAction.items[0],link:"pillar",pillarID:"health",goalGeneration:null};
+  const native={...attributionAction,items:[item]};
+  assert.deepEqual(execute(native,true),native);
+  assert.throws(()=>execute(native));
+  for(const change of [{goalGeneration:generation},{pillarID:"fitness"},{link:"goal",goalGeneration:generation}])
+    assert.throws(()=>execute({...native,items:[{...item,...change}]},true));
+  const rows=["wealth","health","relationships","personalFulfillment"].map((pillarID,i)=>({
+    pillarID,recordedSeconds:i===0?50:0,linkedItemCount:3,completedItemCount:2}));
+  const result={...weekly,rows};
+  assert.deepEqual(checkQuarterReview("anchor_hosted_get_quarter_goal_review",week,result),result);
+});
