@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   appHealthEventProperties,
   handoffAppHealthNavigation,
+  observeProjectDetail,
   shouldInterceptAppHealthNavigationClick,
   trackSampleOpen,
 } from '../../apps/showcase/src/data/app-health-attribution';
@@ -230,5 +231,89 @@ describe('App Health navigation handoff', () => {
 
     expect(navigate).toHaveBeenCalledOnce();
     expect(time.cleared).toEqual([1]);
+  });
+});
+
+describe('current product renders', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  function setup(search = '', pathname = '/p/anchor') {
+    vi.useFakeTimers();
+    const trackOnNextBatch = vi.fn(() => false);
+    const track = vi.fn();
+    const flush = vi.fn();
+    let intersect = (_ratio: number) => {};
+    class Observer {
+      constructor(callback: (entries: { intersectionRatio: number }[]) => void) {
+        intersect = (intersectionRatio) => callback([{ intersectionRatio }]);
+      }
+      observe() {}
+      disconnect() {}
+    }
+    const doc = Object.assign(new EventTarget(), {
+      visibilityState: 'visible',
+      querySelector: () => ({ isConnected: true, dataset: { currentProjectPath: '/p/anchor' } }),
+    });
+    const win = Object.assign(new EventTarget(), {
+      location: { origin: 'https://sassmaker.com', pathname, search },
+      setTimeout,
+      clearTimeout,
+      IntersectionObserver: Observer,
+      appHealth: { trackOnNextBatch, track, flush },
+    });
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('navigator', {});
+    vi.stubGlobal('window', Object.assign(win, { top: win }));
+    vi.stubGlobal('IntersectionObserver', Observer);
+    observeProjectDetail();
+    return { win, doc, intersect, trackOnNextBatch, track, flush };
+  }
+
+  it('only offers a visible render once and never falls back to a metered call', () => {
+    const { doc, intersect, trackOnNextBatch, track, flush } = setup('?note=private');
+    intersect(1);
+    vi.advanceTimersByTime(250);
+    intersect(0);
+    vi.runAllTimers();
+    doc.visibilityState = 'hidden';
+    intersect(1);
+    vi.runAllTimers();
+    expect(trackOnNextBatch).not.toHaveBeenCalled();
+    doc.visibilityState = 'visible';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    vi.runAllTimers();
+    intersect(1);
+    vi.runAllTimers();
+    expect(trackOnNextBatch.mock.calls).toEqual([['project_detail_viewed']]);
+    expect(track).not.toHaveBeenCalled();
+    expect(flush).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['?fleet_qa=1', '/p/anchor'],
+    ['?fleet_internal=1', '/p/anchor'],
+    ['', '/p/other'],
+  ])('excludes marked traffic or a mismatched route %s %s', (search, path) => {
+    const { intersect, trackOnNextBatch } = setup(search, path);
+    intersect(1);
+    vi.runAllTimers();
+    expect(trackOnNextBatch).not.toHaveBeenCalled();
+  });
+
+  it('cancels on navigation and tolerates an older tracker', () => {
+    const first = setup();
+    first.intersect(1);
+    first.win.dispatchEvent(new Event('pagehide'));
+    vi.runAllTimers();
+    expect(first.trackOnNextBatch).not.toHaveBeenCalled();
+    const next = setup();
+    Reflect.deleteProperty(next.win.appHealth, 'trackOnNextBatch');
+    next.intersect(1);
+    vi.runAllTimers();
+    expect(next.track).not.toHaveBeenCalled();
+    expect(next.flush).not.toHaveBeenCalled();
   });
 });

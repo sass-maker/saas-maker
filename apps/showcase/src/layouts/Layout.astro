@@ -177,10 +177,13 @@ const appHealthProjectIds = CORE.map(({ id }) => id).join(',');
       import {
         appHealthEventProperties,
         handoffAppHealthNavigation,
+        observeProjectDetail,
         trackSampleOpen,
         shouldInterceptAppHealthNavigationClick,
         type AppHealthNavigationTracker,
       } from '../data/app-health-attribution';
+
+      observeProjectDetail();
 
       type AppHealthTracker = AppHealthNavigationTracker & {
         track: (name: string, properties: Record<string, string>) => void;

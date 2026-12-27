@@ -5,6 +5,60 @@ export interface AppHealthNavigationTracker {
   flushForNavigation?: () => Promise<boolean>;
 }
 
+// A brief visible render qualifies once per document. Never start or flush a batch.
+export function observeProjectDetail() {
+  const title = document.querySelector<HTMLElement>('h1[data-current-project-path]');
+  if (!title || window.top !== window || !window.IntersectionObserver) return;
+  const { origin, pathname, search } = window.location;
+  const params = new URLSearchParams(search);
+  if (
+    origin !== 'https://sassmaker.com' ||
+    pathname !== title.dataset.currentProjectPath ||
+    params.has('fleet_qa') ||
+    params.has('fleet_internal') ||
+    navigator.doNotTrack === '1' ||
+    (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl
+  )
+    return;
+
+  let stopped = false;
+  let visible = false;
+  let timer: number | undefined;
+  const observer = new IntersectionObserver(
+    (entries) => {
+      if (stopped) return;
+      const entry = entries[entries.length - 1];
+      visible = !!entry && entry.intersectionRatio > 0;
+      qualify();
+    },
+    { threshold: 0.01 }
+  );
+  function stop() {
+    stopped = true;
+    window.clearTimeout(timer);
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', qualify);
+    window.removeEventListener('pagehide', stop);
+  }
+  function qualify() {
+    window.clearTimeout(timer);
+    if (!visible || document.visibilityState !== 'visible') return;
+    timer = window.setTimeout(() => {
+      stop();
+      if (!title?.isConnected || document.visibilityState !== 'visible') return;
+      const tracker = (
+        window as Window & {
+          appHealth?: { trackOnNextBatch?: (name: string) => boolean };
+        }
+      ).appHealth;
+      tracker?.trackOnNextBatch?.('project_detail_viewed');
+    }, 300);
+  }
+  document.addEventListener('visibilitychange', qualify);
+  window.addEventListener('pagehide', stop);
+  observer.observe(title);
+}
+
 export interface AppHealthNavigationClick {
   isAnchor: boolean;
   protocol: string;

@@ -149,7 +149,7 @@ const productJsonLd = {
             {!pastProfile && displayLogo && (
               <img class="project-logo" src={displayLogo} alt="" width="96" height="96" />
             )}
-            <h1>{product.name}</h1>
+            <h1 data-current-project-path={product.roster === 'current' ? `/p/${product.id}` : undefined}>{product.name}</h1>
             <p class="project-summary">{productSummary}</p>
           </div>
           {primaryUrl ? (
