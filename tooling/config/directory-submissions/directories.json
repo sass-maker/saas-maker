@@ -232,6 +232,16 @@
       "dofollow": "nofollow",
       "automation": "manual",
       "reason": "Account + one quality post per product; do not spam"
+    },
+    {
+      "id": "rankinpublic",
+      "name": "RankInPublic",
+      "submitUrl": "https://rankinpublic.xyz/api/agent/submit",
+      "home": "https://rankinpublic.xyz",
+      "cost": "free",
+      "dofollow": "badge or social post (DR 55)",
+      "automation": "manual",
+      "reason": "Likely auth + curation; high value weekly launch"
     }
   ]
 }
