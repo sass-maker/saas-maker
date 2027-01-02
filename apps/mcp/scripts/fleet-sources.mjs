@@ -115,7 +115,7 @@ export function sourceChecks(ids, actual, reviewed) {
 export function checkFleet(args, report = false) {
   validate(projects, rules, owners);
   const [mode, directory, candidate, checkout] = args;
-  if ((args.length !== 2 && !(args.length === 4 && mode === "--local" && Object.hasOwn(rules, candidate))) || !["--public", "--local"].includes(mode)) throw Error("Use --local FLEET_ROOT or --public EMPTY_RUNNER_DIRECTORY");
+  if (!directory || (args.length !== 2 && !(args.length === 4 && mode === "--local" && Object.hasOwn(rules, candidate))) || !["--public", "--local"].includes(mode)) throw Error("Use --local FLEET_ROOT or --public EMPTY_RUNNER_DIRECTORY");
   const local = mode === "--local";
   const paths = new Map();
   if (local) {

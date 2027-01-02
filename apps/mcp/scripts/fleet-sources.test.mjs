@@ -52,3 +52,17 @@ test("source drift stays project-specific and only emits bounded metadata", asyn
   assert.deepEqual(checks.map(c=>[c.id,c.status]),[["source-review-one","failed"],["source-review-two","passed"]]);
   assert.ok(!JSON.stringify(receipt).includes("secret"));
 });
+
+test("missing sources fail, ordering is irrelevant and capacity keeps the original receipt", async () => {
+  const {sourceChecks,checkFleet} = await import("./fleet-sources.mjs");
+  const {appendSourceChecks} = await import("./collect-local-qualification.mjs");
+  assert.throws(()=>checkFleet(["--public",undefined]), /Use --local/);
+  const checks=sourceChecks(["one","two"],["two b","two a"],["one old","two a","two b"]);
+  assert.equal(checks[0].errorCode,"source_review_required");
+  assert.equal(checks[1].status,"passed");
+  const receipt={checks:Array(179).fill({status:"passed"}),localQualification:[{status:"unverified"}],
+    summary:{passed:179,failed:0,skipped:0,total:179},ok:true};
+  const before=structuredClone(receipt);
+  appendSourceChecks(receipt,checks);
+  assert.deepEqual(receipt,before);
+});
