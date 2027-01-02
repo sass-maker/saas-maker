@@ -283,11 +283,11 @@ function smallDatasetFetch(total: number): typeof fetch {
       const message = await request.clone().json() as {
         id: number;
         method: string;
-        params?: { name?: string; arguments?: { limit?: number; offset?: number } };
+        params?: { name?: string; arguments?: { search: { limit?: number; offset?: number } } };
       };
-      if (message.method === "tools/call" && message.params?.name === "search_public_timelines") {
-        const offset = message.params.arguments?.offset ?? 0;
-        const limit = message.params.arguments?.limit ?? 2;
+      if (message.method === "tools/call" && message.params?.name === "explore_timelines") {
+        const offset = message.params.arguments?.search.offset ?? 0;
+        const limit = message.params.arguments?.search.limit ?? 2;
         const items = Array.from(
           { length: Math.max(0, Math.min(limit, total - offset)) },
           (_, index) => ({ id: `timeline-${offset + index}` }),
@@ -439,7 +439,7 @@ test("a broken pagination call still fails even though small datasets skip", asy
         method: string;
         params?: { name?: string };
       };
-      if (message.method === "tools/call" && message.params?.name === "search_public_timelines") {
+      if (message.method === "tools/call" && message.params?.name === "explore_timelines") {
         return responseJson({
           jsonrpc: "2.0",
           id: message.id,
@@ -466,10 +466,10 @@ test("a large dataset that ignores the limit argument still fails", async () => 
       const message = await request.clone().json() as {
         id: number;
         method: string;
-        params?: { name?: string; arguments?: { limit?: number; offset?: number } };
+        params?: { name?: string; arguments?: { search: { limit?: number; offset?: number } } };
       };
-      if (message.method === "tools/call" && message.params?.name === "search_public_timelines") {
-        const offset = message.params.arguments?.offset ?? 0;
+      if (message.method === "tools/call" && message.params?.name === "explore_timelines") {
+        const offset = message.params.arguments?.search.offset ?? 0;
         return responseJson({
           jsonrpc: "2.0",
           id: message.id,
@@ -509,11 +509,11 @@ test("production monitor rejects pagination totals that change between pages", a
       const message = await request.clone().json() as {
         id: number;
         method: string;
-        params?: { name?: string; arguments?: { limit?: number; offset?: number } };
+        params?: { name?: string; arguments?: { search: { limit?: number; offset?: number } } };
       };
-      if (message.method === "tools/call" && message.params?.name === "search_public_timelines") {
-        const offset = message.params.arguments?.offset ?? 0;
-        const limit = message.params.arguments?.limit ?? 2;
+      if (message.method === "tools/call" && message.params?.name === "explore_timelines") {
+        const offset = message.params.arguments?.search.offset ?? 0;
+        const limit = message.params.arguments?.search.limit ?? 2;
         const total = offset === 0 ? 10 : 10 + offset;
         return responseJson({
           jsonrpc: "2.0",
@@ -938,6 +938,77 @@ test("shared MCP probes require matching response IDs, strict envelopes and vali
   ]);
 });
 
+test("RolePatch grouped discovery requires every operation and rejects mixed catalogs", async () => {
+  const groups = {
+  "rolepatch_resume_utilities": [
+    "job",
+    "keywords",
+    "pdf"
+  ],
+  "rolepatch_read_career": [
+    "profiles",
+    "profile",
+    "records",
+    "record"
+  ],
+  "rolepatch_edit_career": [
+    "create_profile",
+    "update_profile",
+    "archive_profile",
+    "save_record",
+    "import_records",
+    "delete_record"
+  ],
+  "rolepatch_read_applications": [
+    "applications",
+    "application",
+    "events"
+  ],
+  "rolepatch_edit_applications": [
+    "create",
+    "update",
+    "delete",
+    "import",
+    "add_event"
+  ],
+  "rolepatch_read_materials": [
+    "materials",
+    "material",
+    "versions",
+    "version"
+  ],
+  "rolepatch_edit_materials": [
+    "save_material",
+    "delete_material",
+    "save_version",
+    "update_version",
+    "archive_version"
+  ]
+};
+  for (const scenario of ["complete","missing","mixed"]) {
+    const receipt = await runProductionMonitor({ includeDirect:true, fetchImpl:async(input,init) => {
+      const req = new Request(input,init);
+      if (req.url === "https://rolepatch.com/api/mcp") {
+        const message = await req.clone().json() as {id:number; method:string};
+        if (message.method === "tools/list") {
+          const tools = Object.entries(groups).map(([name, options]) => ({
+            name, inputSchema:{type:"object",properties:Object.fromEntries(options.map(key => [key,{type:"object"}]))},
+          }));
+          if (scenario === "missing") delete tools[0]!.inputSchema.properties.job;
+          const solo = ["rolepatch_resume_profiles","rolepatch_generate_resume","rolepatch_tailor_resume"];
+          if (scenario === "mixed") solo.push("rolepatch_resolve_job");
+          return responseJson({jsonrpc:"2.0",id:message.id,result:{tools:[
+            ...tools,...solo.map(name => ({name,inputSchema:{type:"object"}})),
+          ]}});
+        }
+      }
+      return directProductionFetch(req);
+    }});
+    assert.equal(receipt.checks.find(c => c.plugin === "rolepatch" && c.id === "direct-tools-catalog")?.status,
+      scenario === "complete" ? "passed" : "failed");
+  }
+});
+
 test("RolePatch requires its exact public catalog without requiring account authorization", async () => {
   for (const names of [rolePatchDirectTools.slice(0, -1), [...rolePatchDirectTools.slice(0, -1), "unexpected_tool"], [...rolePatchDirectTools, "unexpected_tool"]]) {
     const receipt = await runProductionMonitor({ includeDirect: true, fetchImpl: async (input, init) => {
@@ -976,5 +1047,37 @@ test("Anchor direct monitoring follows staged read and explicitly activated iClo
     assert.equal(receipt.summary.total, 84);
     assert.deepEqual(receipt.checks.filter(check => check.plugin === "anchor").map(check => check.status),
       ["passed", "passed", "passed"]);
+  }
+});
+
+test("monitor probes the discovered Starboard dialect and rejects mixed rollouts", async () => {
+  const route = HOSTED_ROUTES["/starboard/mcp"]!;
+  assert.ok(route.kind === "adapter");
+  const tools = Object.keys(route.app.tools).map(name => ({
+    name, inputSchema: {type:"object"}, securitySchemes:[{type:"noauth"}],
+    annotations: { readOnlyHint:true, destructiveHint:false },
+  }));
+  for (const mode of ["legacy", "mixed"]) {
+    const calls: string[] = [];
+    const receipt = await runProductionMonitor({ fetchImpl: async (input, init) => {
+      const req = new Request(input, init);
+      if (new URL(req.url).hostname === route.hosts[0] && req.method === "POST") {
+        const msg = await req.clone().json() as {method:string;id:number;params:{name:string}};
+        if (msg.method === "tools/list") {
+          const partial = presentTools(hostedViews(route.id)!, tools.slice(0,1));
+          return responseJson({jsonrpc:"2.0",id:msg.id,result:{
+            tools: mode === "mixed" ? [...partial, ...tools.slice(1)] : tools,
+          }});
+        }
+        if (msg.method === "tools/call") calls.push(msg.params.name);
+      }
+      return productionFetch(req);
+    }});
+    if (mode === "legacy") {
+      assert.equal(receipt.ok,true);
+      assert.ok(calls.includes("search_repositories"));
+      assert.ok(!calls.includes("find_repositories"));
+    } else assert.equal(receipt.checks.find(check => check.plugin === route.id &&
+      check.id === "tools-readonly")?.errorCode, "tool_catalog_parity_invalid");
   }
 });

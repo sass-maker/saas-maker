@@ -86,7 +86,10 @@ def verify(binary):
             process.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
             process.stdin.flush()
             tools = request("tools/list", {})["tools"]
-            assert len(tools) == 13
+            assert len(tools) == 8
+            options = {tool["name"]: set(tool["inputSchema"]["properties"]) for tool in tools}
+            assert options["read_activity"] == {"apps", "browser", "overview"}
+            assert options["inspect_performance"] == {"snapshot", "history", "capture", "compare"}
             assert [tool["name"] for tool in tools if not tool["annotations"]["readOnlyHint"]] == ["smart_cleanup_review"]
             assert all(not tool["annotations"]["destructiveHint"] for tool in tools)
             capabilities = call("daddy_capabilities")
@@ -95,10 +98,15 @@ def verify(binary):
             assert not capabilities["smartCleanup"]
             for name in ("smart_cleanup_review", "smart_cleanup_summary", "activity_overview", "browser_history", "device_usage"):
                 call(name, expected_error=True)
-            snapshot = call("performance_snapshot")
+            for key in ("overview", "apps", "browser"):
+                call("read_activity", {key: {}}, expected_error=True)
+            for args in ({}, {"snapshot": {}, "history": {}}, {"snapshot": {"limit": 999}}, {"review": {}}):
+                call("inspect_performance", args, expected_error=True)
+            snapshot = call("inspect_performance", {"snapshot": {}})
             assert snapshot["processes"] and all("pid" not in row and "name" not in row for row in snapshot["processes"])
             token = snapshot["processes"][0]["processToken"]
-            history = call("performance_process_history", {"process_token": token})
+            history = call("inspect_performance", {"history": {"process_token": token}})
+            assert history == call("performance_process_history", {"process_token": token})
             assert history["evidence"] == "unavailable"
             skills = call("context_skills", {"runtime": "Codex"})
             assert skills["total"] == 1 and skills["skills"][0]["policies"][0]["mode"] == "Manual only"
@@ -118,9 +126,9 @@ def verify(binary):
             assert route["matchedRuleIndex"] == 0 and route["otherMatchingRuleIndices"] == [1] and route["target"]["browser"] == "chrome"
             assert "hidden" not in json.dumps(route)
             before = call("performance_capture", {"seconds": 3})
-            after = call("performance_capture", {"seconds": 3})
+            after = call("inspect_performance", {"capture": {"seconds": 3}})
             assert before["sampleCount"] >= 2 and after["sampleCount"] >= 2
-            comparison = call("performance_compare", {"before_id": before["captureID"], "after_id": after["captureID"]})
+            comparison = call("inspect_performance", {"compare": {"before_id": before["captureID"], "after_id": after["captureID"]}})
             assert comparison["evidence"] == "derived" and "do not establish identical workloads" in comparison["limits"]
             call("performance_compare", {"before_id": "missing", "after_id": after["captureID"]}, expected_error=True)
             call("performance_snapshot", {"limit": 999}, expected_error=True)

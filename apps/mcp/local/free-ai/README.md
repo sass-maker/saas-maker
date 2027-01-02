@@ -8,6 +8,11 @@ client configuration.
 
 ## Tools
 
+Use one option at a time. For example, call `free_ai_models` with
+`{"list":{"limit":5}}` or `{"detail":{"id":"model-id"}}`. For `free_ai_routing`
+choose `status`, `providers` or `ledger`. The benchmark remains separate.
+Existing clients can still use the original operation names below.
+
 - `list_free_ai_models`: retrieves one catalogue snapshot, applies optional
   text/provider/type/capability filters, and returns a bounded page. The public
   endpoint has no pagination; `total`, `offset`, and `hasMore` describe the

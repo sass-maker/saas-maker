@@ -24,25 +24,23 @@ try {
   await client.connect(transport);
   const { tools } = await client.listTools();
   assert.deepEqual(tools.map(({ name }) => name), [
-    "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger", "get_free_ai_routing_status",
-    "get_free_ai_provider_stats",
-    "get_free_ai_benchmark_optimizer",
+    "free_ai_models", "free_ai_routing", "get_free_ai_benchmark_optimizer",
   ]);
-  const listed = await client.callTool({ name: "list_free_ai_models", arguments: { limit: 5 } });
+  const listed = await client.callTool({ name: "free_ai_models", arguments: { list: { limit: 5 } } });
   assert.equal(listed.isError, undefined);
   const result = listed.structuredContent;
   assert.equal(result.source.url, "https://ai-gateway.sassmaker.com/v1/models");
   assert.ok(result.items.length > 0, "live public model list is non-empty");
   assert.ok(result.total >= result.items.length);
   const id = result.items[0].id;
-  const detail = await client.callTool({ name: "get_free_ai_model", arguments: { id } });
+  const detail = await client.callTool({ name: "free_ai_models", arguments: { detail: { id } } });
   assert.equal(detail.isError, undefined);
   assert.equal(detail.structuredContent.item.id, id);
-  const routingStatus = await client.callTool({ name: "get_free_ai_routing_status", arguments: {} });
+  const routingStatus = await client.callTool({ name: "free_ai_routing", arguments: { status: {} } });
   assert.equal(routingStatus.isError, undefined);
   assert.equal(routingStatus.structuredContent.source.url, "https://ai-gateway.sassmaker.com/v1/routing/status");
   assert.ok(Array.isArray(routingStatus.structuredContent.routing.fallback_order));
-  const providerStats = await client.callTool({ name: "get_free_ai_provider_stats", arguments: {} });
+  const providerStats = await client.callTool({ name: "free_ai_routing", arguments: { providers: {} } });
   assert.equal(providerStats.isError, undefined);
   const providerTable = providerStats.structuredContent;
   assert.equal(providerTable.source.url, "https://ai-gateway.sassmaker.com/v1/stats/providers");

@@ -427,17 +427,24 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
     requestFor(path, { jsonrpc: "2.0", id: 1, method: "tools/list" }), fetcher, authorizationFor(path),
   );
   assert.equal(readList.status, 200);
-  const listedReadTools = ((await json(readList)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
-  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"]) {
-    const tool = listedReadTools.find((candidate) => candidate.name === name);
-    assert.ok(tool, `${name} should be listed under the read grant`);
-    assert.equal(tool.annotations?.readOnlyHint, true);
-    assert.equal(tool.annotations?.destructiveHint, false);
+  const listedReadTools = ((await json(readList)).result as { tools: Array<{
+    name: string; inputSchema: { properties: Record<string,unknown> };
+    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  }> }).tools;
+  const practice = listedReadTools.find(({ name }) => name === "explore_practice");
+  assert.ok(practice);
+  assert.equal(practice.annotations?.readOnlyHint, true);
+  assert.equal(practice.annotations?.destructiveHint, false);
+  for (const [option, name] of Object.entries({
+    status: "get_software_wars_status", leaderboard: "get_software_wars_leaderboard", scale: "browse_scale_toolkit",
+  })) {
+    assert.ok(practice.inputSchema.properties[option], name);
     assert.deepEqual(route.toolScopes?.[name], ["swe-interview-prep.read"]);
   }
-  assert.equal(listedReadTools.some(({ name }) => name === "create_course"), false);
-  const planTool = listedReadTools.find(({ name }) => name === "get_initial_assessment_plan");
+  assert.equal(listedReadTools.some(({ name }) => name === "plan_learning"), false);
+  const planTool = listedReadTools.find(({ name }) => name === "review_learning");
   assert.ok(planTool, "The existing read grant should see the native baseline assessment");
+  assert.ok(planTool.inputSchema.properties.baseline);
   assert.equal(planTool.annotations?.readOnlyHint, true);
   assert.equal(planTool.annotations?.destructiveHint, false);
   assert.deepEqual(route.toolScopes?.get_initial_assessment_plan, ["swe-interview-prep.read"]);
@@ -482,8 +489,8 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
     requestFor(path, { jsonrpc: "2.0", id: 2, method: "tools/list" }), fetcher, writeGrant,
   );
   const names = ((await json(listed)).result as { tools: { name: string }[] }).tools.map((tool) => tool.name);
-  assert.equal(names.includes("get_learning_profile"), true);
-  assert.equal(names.includes("create_course"), false);
+  assert.equal(names.includes("review_learning"), true);
+  assert.equal(names.includes("plan_learning"), false);
   const inactive = await call("create_course", writeGrant);
   assert.equal(((await json(inactive)).result as { isError: boolean }).isError, true);
   assert.equal(seen.length, 2);
@@ -533,8 +540,7 @@ test("public Anime List exposes only catalog tools and rejects personal calls be
   const listedPayload = await json(listed);
   const tools = ((listedPayload.result as Record<string, unknown>).tools as Array<Record<string, unknown>>);
   assert.deepEqual(tools.map(({ name }) => name), [
-    "search_anime", "search_manga", "get_anime_detail", "get_manga_detail",
-    "get_anime_stats", "get_random_anime",
+    "search_titles", "get_title", "get_anime_stats",
   ]);
   assert.equal(tools.every((tool) => JSON.stringify(tool.securitySchemes) === JSON.stringify([{ type: "noauth" }])), true);
 
@@ -1280,11 +1286,13 @@ const journalNames = {
   ],
 };
 const writeProducts = ["anchor", "anchor-icloud-read", "anchor-icloud", "anchor-icloud-execution",
-  "anchor-hosted-journal", "calorie", "calorie-icloud-execution", "calorie-hosted-journal", "anime-list"];
+  "anchor-hosted-journal", "calorie", "calorie-icloud-execution", "calorie-hosted-journal", "anime-list", "swe-interview-prep"];
 
 for (const [id, before, after] of [
   ["anime-list", 38, 11], ["calorie", 33, 9], ["anchor", 17, 5],
   ["high-signal", 16, 4], ["techdata", 43, 9],
+  ["swe-interview-prep", 36, 8], ["starboard", 8, 3], ["significant-hobbies", 8, 3],
+  ["saas-maker", 8, 3], ["paths", 5, 2], ["research-papers", 3, 2], ["setline", 5, 2],
 ] as const) {
   test(id + " advertises each operation once and retains its exact authority", async () => {
     const path = "/" + id + "/mcp";
@@ -1294,7 +1302,7 @@ for (const [id, before, after] of [
       : id === "anchor" || id === "calorie" ? journalNames[id] : Object.keys(route.toolScopes!);
     assert.equal(operations.length, before);
     const scopes = [route.scope!, route.writeScope!];
-    const auth = route.kind === "native" ? authorizationFor(path, { scopes }) : undefined;
+    const auth = route.audience === "personal" ? authorizationFor(path, { scopes: scopes.filter(Boolean) }) : undefined;
     const calls: unknown[] = [];
     const upstream: typeof fetch = async (input, init) => {
       const req = new Request(input, init);
@@ -1347,7 +1355,7 @@ for (const [id, before, after] of [
         assert.deepEqual(await probe(visibleCall(views,name,{})), cached, name);
         if (name === "get_daily_brief") assert.equal(cached.requests.length,1);
         assert.equal(tool.annotations.readOnlyHint,true);
-        assert.deepEqual(tool.securitySchemes,[{type:"noauth"}]);
+        assert.deepEqual(tool.securitySchemes,route.audience === "personal" ? [{type:"oauth2",scopes:[route.scope]}] : [{type:"noauth"}]);
         continue;
       }
       const required = route.toolScopes![name]!;

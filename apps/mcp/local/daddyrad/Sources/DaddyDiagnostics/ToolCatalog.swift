@@ -19,7 +19,40 @@ public enum ToolCatalog {
             "limit": integer(1, 50, 10)
         ].merging(extra) { _, new in new })
     }
-    public static let tools: [Tool] = [
+    private static let groups: [(name: String, description: String, options: [String: String])] = [
+        ("read_activity", "Read activity within the enabled scopes. Supply one option.", [
+            "overview": "activity_overview", "browser": "browser_history", "apps": "device_usage"
+        ]),
+        ("inspect_performance", "Inspect native performance. Supply one option.", [
+            "snapshot": "performance_snapshot", "history": "performance_process_history",
+            "capture": "performance_capture", "compare": "performance_compare"
+        ])
+    ]
+
+    public static let tools: [Tool] = {
+        let targets = Set(groups.flatMap { $0.options.values })
+        return operations.filter { !targets.contains($0.name) } + groups.map { group in
+            let fields = group.options.mapValues { target -> Value in
+                guard let member = operations.first(where: { $0.name == target }),
+                      case .object(var input) = member.inputSchema else { preconditionFailure("Unknown diagnostic operation") }
+                input["description"] = .string(member.description ?? target)
+                return .object(input)
+            }
+            return tool(group.name, group.description, .object([
+                "type": "object", "properties": .object(fields), "additionalProperties": false,
+                "minProperties": .int(1), "maxProperties": .int(1)
+            ]))
+        }
+    }()
+
+    static func resolve(_ name: String, _ args: [String: Value]) throws -> (String, [String: Value]) {
+        guard let group = groups.first(where: { $0.name == name }) else { return (name, args) }
+        guard args.count == 1, let (key, value) = args.first, let target = group.options[key],
+              case .object(let options) = value else { throw DiagnosticError("Supply one supported diagnostic option.") }
+        return (target, options)
+    }
+
+    static let operations: [Tool] = [
         tool("daddy_capabilities", "Inspect this connection's selected scopes, disclosure mode, limits and four native engines. No app installation or running UI is implied.", schema()),
         tool("smart_cleanup_summary", "Read the last exported DaddyRad storage totals, cleanup categories and history. Check updatedAt and scanning. An empty updatedAt means no scan results yet. Requires --smart-cleanup.", schema()),
         Tool(name: "smart_cleanup_review", description: "Bring DaddyRad to the foreground and request Smart Cleanup review when asked. Never approves or performs cleanup. Requires --smart-cleanup.",
