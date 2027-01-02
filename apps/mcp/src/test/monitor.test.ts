@@ -134,6 +134,11 @@ const productionFetch: typeof fetch = async (input, init) => {
     : typeof toolArguments.limit === "number"
       ? toolArguments.limit
       : 1;
+  if (route.id === "anime-list" && request.headers.has("authorization")) {
+    assert.equal(name, "get_watchlist");
+    assert.equal(toolArguments.media_type, "anime");
+    assert.equal(toolArguments.view, "compact");
+  }
   const requestedOffset = typeof toolArguments.offset === "number" ? toolArguments.offset : 0;
   const total = 10;
   const items = Array.from(
@@ -152,7 +157,7 @@ const productionFetch: typeof fetch = async (input, init) => {
         schemaVersion: "1",
         ok: true,
         tool: name,
-        ...(route.id === "anime-list-public" || route.id === "anime-list"
+        ...(route.id === "anime-list-public" || (route.id === "anime-list" && name !== "get_watchlist")
           ? { data: { filteredList: items, totalFiltered: total } }
           : { items, total, nextOffset, hasMore: nextOffset !== null }),
         truncated: nextOffset !== null,

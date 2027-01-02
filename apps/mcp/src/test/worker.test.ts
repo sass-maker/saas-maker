@@ -1067,13 +1067,14 @@ test("disabling Anime List writes keeps signed-in reads, filters listings and re
   const read = authorizationFor(path);
   const off = { writeProducts: ["anchor"] };
   const retired = ["list_watchlist", "list_manga_watchlist", "get_watchlist_enriched", "get_manga_watchlist_enriched"];
-  const listed = [...retired.map(name => ({name})), { name: "get_watchlist" }, { name: "remove_watchlist_entries" }, { name: "unknown" }];
+  const reads = ["get_watchlist", "get_watchlist_entry", "get_watchlist_stats"];
+  const listed = [...retired.map(name => ({name})), ...reads.map(name => ({name})), { name: "remove_watchlist_entries" }, { name: "unknown" }];
   let calls = 0;
   const upstream: typeof fetch = async () => { calls++; return Response.json({ jsonrpc: "2.0", id: 41, result: { tools: listed } }); };
   const send = (method: string, params: object) => handleProductionRequest(requestFor(path, { jsonrpc: "2.0", id: 41, method, params }), upstream, read, undefined, off);
   assert.equal((await send("tools/call", { name: "get_watchlist", arguments: {} })).status, 200);
   const manifest = (await json(await send("tools/list", {}))).result as { tools: { name: string; securitySchemes: unknown }[] };
-  assert.deepEqual(manifest.tools.map(t=>[t.name,t.securitySchemes]), [["get_watchlist",[{type:"oauth2",scopes:["anime-list.read"]}]]]);
+  assert.deepEqual(manifest.tools.map(t=>[t.name,t.securitySchemes]), reads.map(name => [name,[{type:"oauth2",scopes:["anime-list.read"]}]]));
   for (const name of retired) {
     const denied = await json(await send("tools/call", { name, arguments: {} }));
     assert.equal((denied.result as {isError:boolean}).isError, true);

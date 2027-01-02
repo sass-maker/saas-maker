@@ -115,7 +115,7 @@
           },
           {
             "prompt": "List my anime watchlist.",
-            "expectedTool": "list_watchlist",
+            "expectedTool": "get_watchlist",
             "expectedResult": "Only watchlist records mapped to the signed-in review account."
           },
           {

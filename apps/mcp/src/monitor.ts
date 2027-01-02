@@ -63,7 +63,7 @@ const PAGINATION_CALLS: Readonly<Record<string, PaginationCall>> = Object.freeze
 
 const PERSONAL_PAGINATION_CALLS: Readonly<Record<string, PaginationCall>> = Object.freeze({
   "calorie": { name: "search_saved_foods", arguments: {} },
-  "anime-list": { name: "list_watchlist", arguments: {} },
+  "anime-list": { name: "get_watchlist", arguments: { media_type: "anime", view: "compact" } },
 });
 
 type MonitorEvidence = Record<string, boolean | number | string | string[]>;
