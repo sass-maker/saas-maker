@@ -101,3 +101,24 @@ test("discarded diagnostic evidence cannot consume the publication budget", asyn
   assert.equal(requests, 2);
   assert.throws(() => parseMonitorReceipt(Buffer.alloc(1024 * 1024 + 1)), /too large/);
 });
+
+test("only the exact Paths extension retries HTTP 400 against the old collector", async () => {
+  const paths = ["health","host-isolation","initialize","mutation-absence","pagination","representative-read","tools-readonly"]
+    .map(id => ({ plugin: "paths", id, status: "passed" }));
+  for (const status of [200, 400, 401, 403, 409, 500]) {
+    const extended = { ...receipt, checks: [...receipt.checks, ...paths], summary: { ...receipt.summary, passed: 8, total: 10 } };
+    const sent = [];
+    const result = publishMonitor(extended, {env, fetchImpl: async (_url, init) => {
+      if (!init.body) return Response.json({ value:"synthetic.jwt.assertion" });
+      sent.push(JSON.parse(init.body));
+      return Response.json({ accepted:true,state:"accepted" }, {status:sent.length === 1 ? status : 200});
+    }});
+    if (status === 400) {
+      assert.deepEqual(await result, receipt.summary);
+      assert.deepEqual(sent[1],buildPublication(receipt,env));
+    } else if (status === 200) assert.deepEqual(await result,extended.summary);
+    else await assert.rejects(result,/rejected/);
+    assert.deepEqual(sent[0],buildPublication(extended,env));
+    assert.equal(sent.length,status === 400 ? 2 : 1);
+  }
+});

@@ -104,16 +104,32 @@ export async function publishMonitor(receipt, { env = process.env, fetchImpl = f
   if (typeof token !== "string" || token.length > 16 * 1024 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) {
     throw new Error("Invalid GitHub OIDC assertion");
   }
-  let result;
-  try {
-    result = await fetchImpl(endpoint, {
+  async function send(body) {
+    try {
+      return await fetchImpl(endpoint, {
       method: "POST",
-      body,
-      redirect: "error",
-      signal: AbortSignal.timeout(30_000),
-      headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-    });
-  } catch { throw new Error("Monitor publication request failed"); }
+        body,
+        redirect: "error",
+        signal: AbortSignal.timeout(30_000),
+        headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+      });
+      } catch { throw new Error("Monitor publication request failed"); }
+  }
+  let result = await send(body);
+  // The deployed v1 collector rejects the entire batch for a new plugin.
+  // Only retry the exact previous contract. Keep all evidence in the artifact.
+  if (result.status === 400) {
+    const paths = publication.checks.filter(row => row.plugin === "paths");
+    const previous = publication.checks.filter(row => row.plugin !== "paths");
+    if (previous.length && paths.map(row => row.id).sort().join(",") ===
+        "health,host-isolation,initialize,mutation-absence,pagination,representative-read,tools-readonly") {
+      const summary = { ...publication.summary, total: previous.length };
+      for (const row of paths) summary[row.status]--;
+      console.warn("::warning::Collector rejected complete receipt. Retrying previous schema without Paths. See full Paths results in production-monitor-receipt.");
+      result = await send(JSON.stringify({ ...publication, checks: previous, summary }));
+      publication.summary = summary;
+    }
+  }
   if (!result.ok) throw new Error("Monitor publication rejected (HTTP " + result.status + ")");
   let acknowledgement;
   try { acknowledgement = await result.json(); } catch { throw new Error("Invalid monitor publication acknowledgement"); }
@@ -131,9 +147,10 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(() => {
+  main().catch((error) => {
     // Provider responses and raw exceptions may include credentials or URLs.
-    console.error("MCP monitor publication failed");
+    const status = /^Monitor publication rejected \(HTTP ([45]\d\d)\)$/.exec(error?.message)?.[1];
+    console.error("MCP monitor publication failed" + (status ? " (HTTP " + status + ")" : ""));
     process.exitCode = 1;
   });
 }
