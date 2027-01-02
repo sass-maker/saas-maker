@@ -121,7 +121,10 @@ export async function publishMonitor(receipt, { env = process.env, fetchImpl = f
   if (result.status === 400) {
     const paths = publication.checks.filter(row => row.plugin === "paths");
     const previous = publication.checks.filter(row => row.plugin !== "paths");
-    if (previous.length && paths.map(row => row.id).sort().join(",") ===
+    const known = new Set(["anchor","anime-list","app-health-core","calorie","domain-inbox",
+      "fleet-owner","high-signal","high-signal-native","research-papers","rolepatch","saas-maker",
+      "significant-hobbies","starboard","swe-interview-prep","techdata"]);
+    if (previous.length && previous.every(row => known.has(row.plugin)) && paths.map(row => row.id).sort().join(",") ===
         "health,host-isolation,initialize,mutation-absence,pagination,representative-read,tools-readonly") {
       const summary = { ...publication.summary, total: previous.length };
       for (const row of paths) summary[row.status]--;
@@ -139,6 +142,11 @@ export async function publishMonitor(receipt, { env = process.env, fetchImpl = f
   return publication.summary;
 }
 
+export function publicationFailure(error) {
+  const status = /^Monitor publication rejected \(HTTP ([45]\d\d)\)$/.exec(error?.message)?.[1];
+  return ("MCP monitor publication failed" + (status ? " (HTTP " + status + ")" : ""));
+}
+
 async function main() {
   if (process.argv.length !== 3) throw new Error("Monitor receipt path required");
   const content = await readFile(process.argv[2]);
@@ -149,8 +157,7 @@ async function main() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     // Provider responses and raw exceptions may include credentials or URLs.
-    const status = /^Monitor publication rejected \(HTTP ([45]\d\d)\)$/.exec(error?.message)?.[1];
-    console.error("MCP monitor publication failed" + (status ? " (HTTP " + status + ")" : ""));
+    console.error(publicationFailure(error));
     process.exitCode = 1;
   });
 }

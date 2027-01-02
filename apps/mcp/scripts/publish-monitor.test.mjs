@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildPublication, parseMonitorReceipt, publishMonitor } from "./publish-monitor.mjs";
+import { publicationFailure, buildPublication, parseMonitorReceipt, publishMonitor } from "./publish-monitor.mjs";
 
 const env = {
   GITHUB_RUN_ID: "123456",
@@ -121,4 +121,34 @@ test("only the exact Paths extension retries HTTP 400 against the old collector"
     assert.deepEqual(sent[0],buildPublication(extended,env));
     assert.equal(sent.length,status === 400 ? 2 : 1);
   }
+});
+
+test("limit compatibility to known checks and require a real acknowledgement", async () => {
+  const paths = ["health","host-isolation","initialize","mutation-absence","pagination","representative-read","tools-readonly"]
+    .map(id => ({plugin:"paths",id,status:"failed",errorCode:"probe_failed"}));
+  for (const extra of [paths.slice(1), [...paths,{...paths[0],id:"new"}],
+    [...paths,{...paths[0],plugin:"unknown"}], paths]) {
+    for (const previous of [[],receipt.checks]) {
+      const checks = previous.concat(extra);
+      const n = status => checks.filter(row => row.status === status).length;
+      const sent = [];
+      await assert.rejects(publishMonitor({...receipt,checks,summary:{
+        total:checks.length,passed:n("passed"),failed:n("failed"),skipped:n("skipped"),
+      }},{env,fetchImpl: async (_url,init) => {
+        if (!init.body) return Response.json({value:"test.jwt.token"});
+        sent.push(JSON.parse(init.body));
+        return new Response(null,{status:400});
+      }}), /HTTP 400/);
+      assert.equal(sent.length,extra===paths && previous.length ? 2 : 1);
+      if (sent[1]) assert.deepEqual(sent[1],buildPublication(receipt,env));
+    }
+  }
+});
+
+test("only HTTP rejection codes are printable", () => {
+  for (const code of [401,403,500]) {
+    assert.equal(publicationFailure(new Error(`Monitor publication rejected (HTTP ${code})`)),
+      `MCP monitor publication failed (HTTP ${code})`);
+  }
+  assert.equal(publicationFailure(new Error("private url or provider error")), "MCP monitor publication failed");
 });
