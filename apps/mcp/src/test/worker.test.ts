@@ -427,17 +427,24 @@ test("SWE Interview Prep proxies its native learning server and gates writes on 
     requestFor(path, { jsonrpc: "2.0", id: 1, method: "tools/list" }), fetcher, authorizationFor(path),
   );
   assert.equal(readList.status, 200);
-  const listedReadTools = ((await json(readList)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
-  for (const name of ["get_software_wars_status", "get_software_wars_leaderboard", "browse_scale_toolkit"]) {
-    const tool = listedReadTools.find((candidate) => candidate.name === "explore_practice");
-    assert.ok(tool, `${name} should be listed under the read grant`);
-    assert.equal(tool.annotations?.readOnlyHint, true);
-    assert.equal(tool.annotations?.destructiveHint, false);
+  const listedReadTools = ((await json(readList)).result as { tools: Array<{
+    name: string; inputSchema: { properties: Record<string,unknown> };
+    annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
+  }> }).tools;
+  const practice = listedReadTools.find(({ name }) => name === "explore_practice");
+  assert.ok(practice);
+  assert.equal(practice.annotations?.readOnlyHint, true);
+  assert.equal(practice.annotations?.destructiveHint, false);
+  for (const [option, name] of Object.entries({
+    status: "get_software_wars_status", leaderboard: "get_software_wars_leaderboard", scale: "browse_scale_toolkit",
+  })) {
+    assert.ok(practice.inputSchema.properties[option], name);
     assert.deepEqual(route.toolScopes?.[name], ["swe-interview-prep.read"]);
   }
   assert.equal(listedReadTools.some(({ name }) => name === "plan_learning"), false);
   const planTool = listedReadTools.find(({ name }) => name === "review_learning");
   assert.ok(planTool, "The existing read grant should see the native baseline assessment");
+  assert.ok(planTool.inputSchema.properties.baseline);
   assert.equal(planTool.annotations?.readOnlyHint, true);
   assert.equal(planTool.annotations?.destructiveHint, false);
   assert.deepEqual(route.toolScopes?.get_initial_assessment_plan, ["swe-interview-prep.read"]);
