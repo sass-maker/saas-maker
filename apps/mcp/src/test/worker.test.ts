@@ -1,3 +1,5 @@
+import { presentTools, resolveMessage, visibleCall } from "../tool-views.js";
+import { hostedViews } from "../hosted-views.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
@@ -870,7 +872,7 @@ test("Anchor completes discovery after an empty initialized acknowledgement", as
   }), routeFetch, authorization);
   assert.equal(listed.status, 200);
   const result = (await json(listed)).result as { tools: { name: string; description: string }[] };
-  assert.deepEqual(result.tools.map((tool) => tool.name), Object.keys(HOSTED_ROUTES["/anchor/mcp"]!.toolScopes!));
+  assert.deepEqual(result.tools.map((tool) => tool.name), ["anchor_status", "connect_icloud", "request_icloud_disconnect", "anchor_get_capabilities", "anchor_list_records", "anchor_get_record"]);
   for (const name of ["anchor_list_records", "anchor_get_record"]) {
     const description = result.tools.find((tool) => tool.name === name)!.description;
     assert.equal(description,`Native description for ${name}.`);
@@ -1026,7 +1028,7 @@ test("Anime List proxies catalog and private viewing plan reads under the existi
   assert.equal(list.status, 200);
   const tools = ((await json(list)).result as { tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> }).tools;
   for (const name of readNames) {
-    const tool = tools.find((candidate) => candidate.name === name);
+    const tool = tools.find((candidate) => candidate.name === visibleCall(hostedViews(route.id)!, name, {}).name);
     assert.ok(tool, `${name} should be listed under the read grant`);
     assert.equal(tool.annotations?.readOnlyHint, true);
     assert.equal(tool.annotations?.destructiveHint, false);
@@ -1035,7 +1037,7 @@ test("Anime List proxies catalog and private viewing plan reads under the existi
 
   for (const name of readNames) {
     const response = await handleHostedRequest(
-      requestFor(path, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: {} } }),
+      requestFor(path, { jsonrpc: "2.0", id: 2, method: "tools/call", params: visibleCall(hostedViews(route.id)!, name, {}) }),
       fetcher,
       readGrant,
     );
@@ -1048,7 +1050,7 @@ test("Anime List proxies catalog and private viewing plan reads under the existi
 
   const callsBeforeUnauthorizedRead = seen.length;
   for (const name of readNames) {
-    const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name, arguments: {} } };
+    const call = { jsonrpc: "2.0", id: 3, method: "tools/call", params: visibleCall(hostedViews(route.id)!, name, {}) };
     const missingScope = await handleHostedRequest(
       requestFor(path, call),
       fetcher,
@@ -1066,24 +1068,25 @@ test("disabling Anime List writes keeps signed-in reads, filters listings and re
   const path = "/anime-list/mcp";
   const read = authorizationFor(path);
   const off = { writeProducts: ["anchor"] };
-  const retired = ["list_watchlist", "list_manga_watchlist", "get_watchlist_enriched", "get_manga_watchlist_enriched"];
+  const legacy = ["list_watchlist", "list_manga_watchlist", "get_watchlist_enriched", "get_manga_watchlist_enriched"];
   const reads = ["get_watchlist", "get_watchlist_entry", "get_watchlist_stats"];
-  const listed = [...retired.map(name => ({name})), ...reads.map(name => ({name})), { name: "remove_watchlist_entries" }, { name: "unknown" }];
+  const listed = [...legacy.map(name => ({name, inputSchema: {type:"object"}})), ...reads.map(name => ({name, inputSchema: {type:"object"}})), { name: "remove_watchlist_entries" }, { name: "unknown" }];
   let calls = 0;
   const upstream: typeof fetch = async () => { calls++; return Response.json({ jsonrpc: "2.0", id: 41, result: { tools: listed } }); };
   const send = (method: string, params: object) => handleProductionRequest(requestFor(path, { jsonrpc: "2.0", id: 41, method, params }), upstream, read, undefined, off);
   assert.equal((await send("tools/call", { name: "get_watchlist", arguments: {} })).status, 200);
   const manifest = (await json(await send("tools/list", {}))).result as { tools: { name: string; securitySchemes: unknown }[] };
-  assert.deepEqual(manifest.tools.map(t=>[t.name,t.securitySchemes]), reads.map(name => [name,[{type:"oauth2",scopes:["anime-list.read"]}]]));
-  for (const name of retired) {
-    const denied = await json(await send("tools/call", { name, arguments: {} }));
-    assert.equal((denied.result as {isError:boolean}).isError, true);
+  assert.deepEqual(manifest.tools.map(t=>[t.name,t.securitySchemes]), [["get_library",[{type:"oauth2",scopes:["anime-list.read"]}]]]);
+  for (const name of legacy) {
+    assert.equal((await send("tools/call", { name, arguments: {} })).status, 200);
   }
   const absent = await json(await send("tools/call", { name: "remove_watchlist_entries", arguments: {} }));
   assert.equal((absent.result as {isError:boolean}).isError, true);
   const alternate = await json(await send("resources/read", {}));
   assert.equal(alternate.id, 41);
-  assert.equal(calls, 2);
+  const disabled = await json(await send("tools/call", { name: "update_taste_profile", arguments: { reaction: {} } }));
+  assert.equal((disabled.result as {isError:boolean}).isError, true);
+  assert.equal(calls, 2 + legacy.length);
 });
 
 test("both Anime List grants discover write tools and ChatGPT receives the tool-level reauthorization signal", async () => {
@@ -1095,7 +1098,7 @@ test("both Anime List grants discover write tools and ChatGPT receives the tool-
   const upstream: typeof fetch = async () => {
     calls++;
     return Response.json({jsonrpc:"2.0",id:3,result:{tools:[
-      {name:"get_watchlist",annotations:{readOnlyHint:true,destructiveHint:false}},
+      {name:"get_watchlist",inputSchema:{type:"object"},annotations:{readOnlyHint:true,destructiveHint:false}},
       {name:"remove_watchlist_entries",annotations:{readOnlyHint:false,destructiveHint:true}},
       {name:"not_authorized"},
     ]}});
@@ -1103,7 +1106,7 @@ test("both Anime List grants discover write tools and ChatGPT receives the tool-
   for (const grant of [read,write]) {
     const listed = await handleHostedRequest(requestFor(path,{jsonrpc:"2.0",id:3,method:"tools/list",params:{}}),upstream,grant);
     const result = (await json(listed)).result as {tools: {name:string;annotations:unknown;securitySchemes:unknown;_meta:{securitySchemes:unknown}}[]};
-    assert.deepEqual(result.tools.map(t=>t.name),["get_watchlist","remove_watchlist_entries"]);
+    assert.deepEqual(result.tools.map(t=>t.name),["get_library","remove_watchlist_entries"]);
     assert.deepEqual(result.tools[1]!.securitySchemes,[{type:"oauth2",scopes}]);
     assert.deepEqual(result.tools[1]!._meta.securitySchemes,result.tools[1]!.securitySchemes);
     assert.deepEqual(result.tools[1]!.annotations,{readOnlyHint:false,destructiveHint:true});
@@ -1144,7 +1147,7 @@ test("the hosted Food source changes only with the explicit TechData setting", a
     const response = await worker.fetch(new Request("https://mcp.highsignal.app/techdata/mcp", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "X-Fleet-QA": "1" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "search_food_products", arguments: {} } }),
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: flag === "false" ? { name: "search_food_products", arguments: {} } : { name: "explore_food", arguments: {products:{}} } }),
     }), { ...baseEnv, ...(flag === undefined ? {} : { TECHDATA_FOOD_SOURCE: flag }) });
     assert.equal(response.status, 200);
     const result = await response.json() as { result: { structuredContent: { items?: unknown[] } } };
@@ -1216,4 +1219,147 @@ test("Calorie hosted access always uses the qualified shared companion with unch
     assert.equal(active.writeScope, flags.includes("calorie") ? "calorie.write" : undefined);
     assert.deepEqual(active.toolScopes?.create_journal_record, flags.includes("calorie") ? ["calorie.read", "calorie.write"] : undefined);
   }
+});
+
+// The hosted journal servers publish a subset of the gateway's rollout
+// allowlists. Exercise those manifests separately from older device modes.
+const journalNames = {
+  anchor: [
+    "anchor_hosted_execute",
+    "anchor_hosted_get_analytics",
+    "anchor_hosted_get_category_drift",
+    "anchor_hosted_get_planner_day",
+    "anchor_hosted_get_quarter_goal_review",
+    "anchor_hosted_get_record",
+    "anchor_hosted_list_quarter_review_items",
+    "anchor_hosted_list_records",
+    "anchor_hosted_timer_command",
+    "anchor_hosted_timer_status",
+    "begin_hosted_device_enrollment",
+    "get_device_execution_status",
+    "get_hosted_journal_status",
+    "get_icloud_connection",
+    "list_hosted_devices",
+    "revoke_hosted_device_access",
+    "revoke_hosted_journal_access"
+  ],
+  calorie: [
+    "begin_hosted_device_recovery",
+    "compare_reports",
+    "confirm_report_import",
+    "create_journal_record",
+    "delete_journal_record",
+    "delete_report",
+    "delete_workout",
+    "get_daily_metrics",
+    "get_daily_nutrition",
+    "get_device_execution_status",
+    "get_history",
+    "get_hosted_journal_status",
+    "get_icloud_connection",
+    "get_journal_record",
+    "get_journal_record_schema",
+    "get_nutrition_history",
+    "get_report",
+    "get_workout",
+    "list_events",
+    "list_goal_cycles",
+    "list_journal_records",
+    "list_markers",
+    "list_reports",
+    "list_workouts",
+    "log_saved_food",
+    "request_app_screenshot",
+    "revoke_hosted_journal_access",
+    "save_workout",
+    "search_saved_foods",
+    "set_daily_context",
+    "set_routine_check_in",
+    "stage_report_import",
+    "update_journal_record"
+  ],
+};
+const writeProducts = ["anchor", "anchor-icloud-read", "anchor-icloud", "anchor-icloud-execution",
+  "anchor-hosted-journal", "calorie", "calorie-icloud-execution", "calorie-hosted-journal", "anime-list"];
+
+for (const [id, before, after] of [
+  ["anime-list", 38, 11], ["calorie", 33, 9], ["anchor", 17, 5],
+  ["high-signal", 16, 4], ["techdata", 43, 9],
+] as const) {
+  test(id + " advertises each operation once and retains its exact authority", async () => {
+    const path = "/" + id + "/mcp";
+    const route = routeForActivation(HOSTED_ROUTES[path]!, writeProducts);
+    const views = hostedViews(id)!;
+    const operations = route.kind === "adapter" ? Object.keys(route.app.tools)
+      : id === "anchor" || id === "calorie" ? journalNames[id] : Object.keys(route.toolScopes!);
+    assert.equal(operations.length, before);
+    const scopes = [route.scope!, route.writeScope!];
+    const auth = route.kind === "native" ? authorizationFor(path, { scopes }) : undefined;
+    const calls: unknown[] = [];
+    const upstream: typeof fetch = async (input, init) => {
+      const req = new Request(input, init);
+      const {method, params} = await req.json() as {method:string; params:unknown};
+      if (method === "tools/list") return Response.json({jsonrpc:"2.0",id:7,result:{tools:operations.map(name => {
+        const required = route.toolScopes?.[name];
+        assert.ok(required, name);
+        return { name, inputSchema:{type:"object",properties:{value:{type:"integer"}}},
+          annotations:{readOnlyHint:required.length === 1, destructiveHint:required.length > 1} };
+      })}});
+      calls.push(params);
+      return Response.json({jsonrpc:"2.0",id:7,result:{content:[{type:"text",text:"ok"}]}});
+    };
+    const send = (method:string, params:unknown, grant = auth) => handleProductionRequest(
+      requestFor(path, {jsonrpc:"2.0", id:7, method, params}), upstream, grant, undefined, {writeProducts});
+    const list = await send("tools/list", {});
+    assert.equal(list.status, 200);
+    const {tools} = (await json(list)).result as {tools:Array<{name:string;securitySchemes:unknown;
+      inputSchema:{properties:Record<string,unknown>};annotations:{readOnlyHint:boolean}}>};
+    assert.equal(tools.length, after);
+    const advertised = tools.flatMap(tool => views[tool.name]
+      ? Object.keys(tool.inputSchema.properties).map(key => views[tool.name]!.choices[key]!)
+      : [tool.name]);
+    assert.deepEqual(advertised.sort(), [...operations].sort());
+    for (const name of operations) {
+      const args = {value: 12};
+      const params = visibleCall(views, name, args);
+      const tool = tools.find(t => t.name === params.name)!;
+      if (route.kind === "adapter") {
+        const msg = {method:"tools/call",params};
+        assert.deepEqual((resolveMessage(views, msg) ?? msg).params,{name,arguments:args});
+        assert.equal(tool.annotations.readOnlyHint,true);
+        assert.deepEqual(tool.securitySchemes,[{type:"noauth"}]);
+        continue;
+      }
+      const required = route.toolScopes![name]!;
+      assert.deepEqual(tool.securitySchemes,[{type:"oauth2",scopes:required}]);
+      assert.equal(tool.annotations.readOnlyHint,required.length === 1);
+      if (required.length > 1) {
+        assert.equal((await send("tools/call", params, authorizationFor(path))).status,403,name);
+        assert.equal(calls.length,0);
+      }
+      for (const call of [params, {name,arguments:args}]) {
+        const result = await send("tools/call", call);
+        assert.equal(result.status,200,name);
+        assert.deepEqual(calls.splice(0),[{name,arguments:args}]);
+      }
+    }
+    const group = Object.keys(views)[0]!;
+    const [a,b] = Object.keys(views[group]!.choices);
+    for (const args of [null,{},[],{constructor:{}},{[a!]:{},[b!]:{}},{[a!]:1}]) {
+      const rejected = await json(await send("tools/call",{name:group,arguments:args}));
+      assert.equal((rejected.error as {code:number}).code,-32602);
+      assert.equal(calls.length,0);
+    }
+  });
+}
+
+test("nested schemas retain references and cannot combine different grants", () => {
+  const views = hostedViews("anime-list")!;
+  const schema = {type:"object", $defs:{id:{type:"integer"}},properties:{id:{$ref:"#/$defs/id"}}};
+  const source = {name:"search_anime",inputSchema:schema,securitySchemes:[{type:"noauth"}]};
+  const [tool] = presentTools(views, [source]);
+  assert.match(JSON.stringify(tool), /#\/properties\/anime\/\$defs\/id/);
+  assert.equal(schema.properties.id.$ref, "#/$defs/id");
+  assert.throws(() => presentTools(views,[source,{...source,name:"search_manga",securitySchemes:[{type:"oauth2"}]}]),
+    /permission requirements/);
 });

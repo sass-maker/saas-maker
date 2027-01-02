@@ -1,3 +1,5 @@
+import { hostedViews } from "../hosted-views.js";
+import { resolveChoice } from "../tool-views.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -40,7 +42,7 @@ const evaluationFetch: typeof fetch = async (input, init) => {
     id: number;
     params: { arguments: Record<string, unknown>; name: string };
   };
-  const { arguments: argumentsValue, name } = message.params;
+  const { arguments: argumentsValue, name } = resolveChoice(hostedViews(route.id) ?? {}, message.params.name, message.params.arguments) ?? message.params;
   if (knownNegativeTools.has(name)) {
     return Response.json({
       jsonrpc: "2.0",
@@ -124,8 +126,8 @@ test("public submission evaluations exclude prepared listings until activation",
 test("public submission evaluations retain stable failures without response bodies", async () => {
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
-    const message = await request.clone().json() as { params: { name: string } };
-    if (message.params.name === "get_news") {
+    const message = await request.clone().json() as { params: { name: string; arguments: object } };
+    if (message.params.name === "read_news" && "story" in message.params.arguments) {
       return new Response("private upstream failure details", { status: 503 });
     }
     return evaluationFetch(request);

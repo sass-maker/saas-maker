@@ -1,3 +1,5 @@
+import { hostedViews } from "../hosted-views.js";
+import { presentTools, resolveMessage } from "../tool-views.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -107,16 +109,16 @@ const productionFetch: typeof fetch = async (input, init) => {
       jsonrpc: "2.0",
       id: message.id,
       result: {
-        tools: (route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])]).map((name) => ({
+        tools: presentTools(hostedViews(route.id) ?? {}, (route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])]).map((name) => ({
           name,
           inputSchema: { type: "object" },
           annotations: { readOnlyHint: true, destructiveHint: false },
           securitySchemes: [{ type: "noauth" }],
-        })),
+        }))),
       },
     });
   }
-  const params = message.params ?? {};
+  const params = (resolveMessage(hostedViews(route.id) ?? {}, message)?.params ?? message.params ?? {}) as Record<string, unknown>;
   const name = typeof params.name === "string" ? params.name : "";
   if (name.startsWith("delete_")) {
     return responseJson({
@@ -324,11 +326,11 @@ function oddFoodDatasetFetch(total: number): typeof fetch {
       const message = await request.clone().json() as {
         id: number;
         method: string;
-        params?: { name?: string; arguments?: { limit?: number; offset?: number } };
+        params?: { name?: string; arguments?: { products?: { limit?: number; offset?: number } } };
       };
-      if (message.method === "tools/call" && message.params?.name === "search_food_products") {
-        const offset = message.params.arguments?.offset ?? 0;
-        const limit = message.params.arguments?.limit ?? 2;
+      if (message.method === "tools/call" && message.params?.name === "explore_food" && message.params.arguments?.products) {
+        const offset = message.params.arguments.products.offset ?? 0;
+        const limit = message.params.arguments.products.limit ?? 2;
         assert.equal(offset % limit, 0);
         const items = Array.from(
           { length: Math.max(0, Math.min(limit, total - offset)) },
@@ -367,9 +369,9 @@ test("TechData collection checks fail independently on an empty upstream result"
       const message = await request.clone().json() as {
         id: number;
         method: string;
-        params?: { name?: string };
+        params?: { name?: string; arguments?: { episodes?: object } };
       };
-      if (message.method === "tools/call" && message.params?.name === "search_podcast_episodes") {
+      if (message.method === "tools/call" && message.params?.name === "explore_podcasts" && message.params.arguments?.episodes) {
         return responseJson({
           jsonrpc: "2.0",
           id: message.id,
@@ -546,7 +548,7 @@ test("production monitor fails if an installed High Signal brief method breaks",
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     const message = typeof init?.body === "string" ? JSON.parse(init.body) : {};
-    if (url.hostname === "mcp.highsignal.app" && message.method === "tools/call" && message.params?.name === "get_daily_brief") {
+    if (url.hostname === "mcp.highsignal.app" && message.method === "tools/call" && message.params?.name === "read_brief" && message.params.arguments?.edition) {
       return responseJson({ jsonrpc: "2.0", id: message.id, result: { isError: true, content: [{ type: "text", text: "Tool not found" }] } });
     }
     return productionFetch(input, init);

@@ -1,3 +1,5 @@
+import { hostedViews } from "./hosted-views.js";
+import { object, presentTools, resolveMessage, visibleInstructions } from "./tool-views.js";
 import { landingRows, publicCopy, handlePublicDocument, publicRobots, publicSitemap, type LandingRow } from "./public-site.js";
 import { discoveryLinkHeader } from "./agent-surfaces/handler.mjs";
 import { renderStudioFooterHtml } from "@saas-maker/ui/footer-html";
@@ -630,7 +632,7 @@ function securitySchemes(route: HostedRouteDefinition, toolName?: string): reado
 function rewriteNativeJson(payload: unknown, response: Response, route: HostedRouteDefinition): Response {
   const headers = new Headers(response.headers);
   headers.delete("Content-Length");
-  if (route.authMode === "owner-federated") {
+  if (route.authMode === "owner-federated" || hostedViews(route.id)) {
     headers.set("Content-Type", "application/json");
     const body = new TextEncoder().encode(JSON.stringify(payload));
     if (body.byteLength > MAX_MCP_RESPONSE_BYTES) throw new ResponseTooLargeError();
@@ -653,6 +655,11 @@ async function advertiseSecuritySchemes(
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return response;
   const result = (payload as Record<string, unknown>).result;
   if (!result || typeof result !== "object" || Array.isArray(result)) return response;
+  const views = hostedViews(route.id);
+  if (views && object(result) && result.serverInfo && typeof result.instructions === "string") {
+    result.instructions = visibleInstructions(views, result.instructions);
+    return rewriteNativeJson(payload, response, route);
+  }
   const tools = (result as Record<string, unknown>).tools;
   if (!Array.isArray(tools)) return response;
   for (const tool of tools) {
@@ -666,6 +673,7 @@ async function advertiseSecuritySchemes(
     meta.securitySchemes = schemes;
     definition._meta = meta;
   }
+  if (views) (result as Record<string, unknown>).tools = presentTools(views, tools.filter(object));
   return rewriteNativeJson(payload, response, route);
 }
 
@@ -709,6 +717,31 @@ function validUpstreamToken(route: HostedRouteDefinition, value: string | undefi
   return !route.app.tokenPrefix || value.startsWith(route.app.tokenPrefix);
 }
 
+// Translate a single typed choice before SDK validation or native allowlist
+// and per-operation scope checks. Never translate arbitrary paths or batches.
+async function resolveRequest(request: Request, id: string): Promise<Request | Response> {
+  const views = hostedViews(id);
+  if (!views) return request;
+  const body = await request.arrayBuffer();
+  let message: unknown;
+  try {
+    message = JSON.parse(new TextDecoder().decode(body));
+  } catch {
+    return jsonRpcError(400, -32700, "Invalid JSON-RPC payload.");
+  }
+  const resolved = resolveMessage(views, message);
+  if (resolved === null) {
+    const rpcId = object(message) ? message.id : undefined;
+    return jsonRpcError(200, -32602, "Supply exactly one supported option with its arguments.", undefined,
+      typeof rpcId === "number" || typeof rpcId === "string" ? rpcId : null);
+  }
+  const headers = new Headers(request.headers);
+  headers.delete("content-length");
+  const data = resolved ? new TextEncoder().encode(JSON.stringify(resolved)) : body;
+  if (data.byteLength > MAX_MCP_REQUEST_BYTES) throw new RequestTooLargeError();
+  return new Request(request.url, { method: request.method, headers, body: data });
+}
+
 async function handleAdapter(
   request: Request,
   route: Extract<HostedRouteDefinition, { kind: "adapter" }>,
@@ -717,7 +750,8 @@ async function handleAdapter(
   onToolSuccess?: (toolName: string) => void,
   techdataFoodSource = false,
 ): Promise<Response> {
-  const safeRequest = await boundedRequest(request);
+  const safeRequest = await resolveRequest(await boundedRequest(request), route.id);
+  if (safeRequest instanceof Response) return safeRequest;
   const server = buildServerForApp(route.app, {
     fetchImpl,
     readProcessEnvironment: false,
@@ -747,7 +781,8 @@ async function handleNative(
   ownerContext?: FleetOwnerDeadlineContext,
 ): Promise<Response> {
   const ownerDeadline = ownerContext?.signal;
-  const safeRequest = await boundedRequest(request, ownerDeadline);
+  const safeRequest = await resolveRequest(await boundedRequest(request, ownerDeadline), route.id);
+  if (safeRequest instanceof Response) return safeRequest;
   const body = await safeRequest.arrayBuffer();
   ownerDeadline?.throwIfAborted();
   const owner = route.authMode === "owner-federated";
@@ -953,7 +988,7 @@ async function handleNative(
     }
     bounded = rewriteNativeJson(payload, bounded, route);
   }
-  return advertiseSecuritySchemes(bounded, route);
+  return message.method === "tools/list" || message.method === "initialize" ? advertiseSecuritySchemes(bounded, route) : bounded;
 }
 
 async function fleetOwnerDeadline(

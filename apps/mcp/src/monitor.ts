@@ -1,3 +1,5 @@
+import { hostedViews } from "./hosted-views.js";
+import { visibleCall } from "./tool-views.js";
 import { CallToolResultSchema, InitializeResultSchema, JSONRPCResultResponseSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { APP_DEFINITIONS } from "./apps.js";
 import { FLEET_QA_HEADER } from "./techdata-usage.js";
@@ -285,6 +287,12 @@ async function mcpPost(
   authorization?: string,
   protocolVersion = PROTOCOL_VERSION,
 ): Promise<Response> {
+  const target = new URL(url);
+  const hosted = hostedRoute(target.pathname, target.hostname);
+  const views = hosted && hostedViews(hosted.id);
+  if (views && method === "tools/call" && typeof params.name === "string") {
+    params = visibleCall(views, params.name, params.arguments);
+  }
   return request(fetchImpl, url, {
     method: "POST",
     headers: mcpHeaders(authorization, protocolVersion),
@@ -360,6 +368,7 @@ async function toolsCheck(
   fetchImpl: typeof fetch,
   mcpUrl: string,
   expectedNames: string[],
+  product?: string,
 ): Promise<MonitorEvidence> {
   const response = await mcpPost(fetchImpl, mcpUrl, 2, "tools/list", {});
   if (response.status !== 200) throw new MonitorError("tools_status_invalid");
@@ -380,7 +389,18 @@ async function toolsCheck(
     if (security.length !== 1 || asRecord(security[0], "tool_security_invalid").type !== "noauth") {
       throw new MonitorError("tool_security_invalid");
     }
-    names.push(tool.name);
+    const views = product && hostedViews(product);
+    if (views && Object.hasOwn(views, tool.name)) {
+      const options = asRecord(asRecord(tool.inputSchema, "tool_shape_invalid").properties, "tool_shape_invalid");
+      const choices = views[tool.name]!.choices;
+      for (const key of Object.keys(options)) {
+        if (!Object.hasOwn(choices, key)) throw new MonitorError("tool_catalog_parity_invalid");
+        names.push(choices[key]!);
+      }
+    } else {
+      if (views && visibleCall(views, tool.name, {}).name !== tool.name) throw new MonitorError("tool_catalog_parity_invalid");
+      names.push(tool.name);
+    }
   }
   names.sort();
   expectedNames.sort();
@@ -634,7 +654,7 @@ async function monitorRoute(
     checks.push(
       check("initialize", () => initializeCheck(fetchImpl, mcpUrl)),
       check("tools-readonly", () =>
-        toolsCheck(fetchImpl, mcpUrl, route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])])),
+        toolsCheck(fetchImpl, mcpUrl, route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])], route.id)),
       check("representative-read", () => representativeCallCheck(fetchImpl, mcpUrl, representative)),
       check("mutation-absence", () => mutationAbsenceCheck(fetchImpl, mcpUrl, route.id)),
     );
