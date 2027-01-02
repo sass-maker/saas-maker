@@ -1,3 +1,5 @@
+import { hostedViews } from "./hosted-views.js";
+import { visibleCall } from "./tool-views.js";
 import { readFile } from "node:fs/promises";
 
 import { HOSTED_ROUTES, hostedRoute } from "./hosted.js";
@@ -54,7 +56,7 @@ const PUBLIC_EVALUATIONS: Readonly<Record<string, PublicEvaluationDefinition>> =
         shape: "item",
       },
     ],
-    negativeTools: ["list_watchlist", "list_manga_watchlist", "get_watchlist_enriched"],
+    negativeTools: ["get_watchlist", "get_watchlist_entry", "get_watchlist_stats"],
   },
   starboard: {
     positive: [
@@ -253,6 +255,8 @@ export async function mcpCall(
 ): Promise<{ content: Record<string, unknown>; httpStatus: number; isError: boolean }> {
   let response: Response;
   try {
+    const url = new URL(mcpUrl);
+    const views = hostedViews(hostedRoute(url.pathname, url.hostname)?.id ?? "");
     response = await fetchImpl(mcpUrl, {
       method: "POST",
       redirect: "error",
@@ -267,7 +271,7 @@ export async function mcpCall(
         jsonrpc: "2.0",
         id,
         method: "tools/call",
-        params: { name: tool, arguments: argumentsValue },
+        params: visibleCall(views ?? {}, tool, argumentsValue),
       }),
     });
   } catch {
@@ -439,7 +443,7 @@ export async function runPublicSubmissionEvaluations(
       throw new EvaluationError("listing_case_count_invalid");
     }
     for (const [index, evaluation] of definition.positive.entries()) {
-      if (listing.tests.positive[index]?.expectedTool !== evaluation.tool) {
+      if (listing.tests.positive[index]?.expectedTool !== visibleCall(hostedViews(route.id) ?? {}, evaluation.tool, {}).name) {
         throw new EvaluationError("listing_expected_tool_mismatch");
       }
     }

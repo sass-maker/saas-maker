@@ -1,3 +1,5 @@
+import { hostedViews } from "../hosted-views.js";
+import { visibleCall } from "../tool-views.js";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -72,7 +74,7 @@ test("all ten listing packages are complete and independently verifiable", async
     if (listing.id === "calorie") {
       const enabled = routeForActivation(route, configuredWriteProducts());
       const names = enabled.kind === "adapter" ? Object.keys(enabled.app.tools) : Object.keys(enabled.toolScopes ?? {});
-      for (const evaluation of listing.tests.positive) assert.ok(names.includes(evaluation.expectedTool!));
+      for (const evaluation of listing.tests.positive) assert.ok(names.some(name => visibleCall(hostedViews(route.id) ?? {},name,{}).name === evaluation.expectedTool));
     }
   }
 });

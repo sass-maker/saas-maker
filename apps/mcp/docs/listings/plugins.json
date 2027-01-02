@@ -31,17 +31,17 @@
         "positive": [
           {
             "prompt": "Show my nutrition totals for 2026-08-01 in Asia/Kolkata.",
-            "expectedTool": "get_daily_nutrition",
+            "expectedTool": "read_journal",
             "expectedResult": "One dated nutrition summary with explicit units and no medication fields."
           },
           {
             "prompt": "Show my nutrition history from 2026-08-01 through 2026-08-07.",
-            "expectedTool": "get_nutrition_history",
+            "expectedTool": "read_journal",
             "expectedResult": "A bounded page of daily nutrition records for the signed-in review account."
           },
           {
             "prompt": "Find my saved foods containing protein.",
-            "expectedTool": "search_saved_foods",
+            "expectedTool": "read_journal",
             "expectedResult": "A bounded saved-food list with explicit nutrient units."
           },
           {
@@ -51,7 +51,7 @@
           },
           {
             "prompt": "Log 300 ml of water for today.",
-            "expectedTool": "create_journal_record",
+            "expectedTool": "log_activity",
             "expectedResult": "After write consent and confirmation, one new 300 ml water record with a stable ID and version in the dedicated review iCloud journal."
           }
         ],
@@ -100,27 +100,27 @@
         "positive": [
           {
             "prompt": "Search for mystery anime called Monster.",
-            "expectedTool": "search_anime",
+            "expectedTool": "search_titles",
             "expectedResult": "Bounded public catalog matches."
           },
           {
             "prompt": "Show details for the first anime result.",
-            "expectedTool": "get_anime_detail",
+            "expectedTool": "get_title",
             "expectedResult": "One exact catalog record using the prior identifier."
           },
           {
             "prompt": "Pick a random anime.",
-            "expectedTool": "get_random_anime",
+            "expectedTool": "search_titles",
             "expectedResult": "One catalog title and its available metadata."
           },
           {
             "prompt": "List my anime watchlist.",
-            "expectedTool": "list_watchlist",
+            "expectedTool": "get_library",
             "expectedResult": "Only watchlist records mapped to the signed-in review account."
           },
           {
             "prompt": "Search manga for zzz-no-review-match-zzz.",
-            "expectedTool": "search_manga",
+            "expectedTool": "search_titles",
             "expectedResult": "A successful empty result without fabrication."
           }
         ],
@@ -305,27 +305,27 @@
         "positive": [
           {
             "prompt": "What's in today's High Signal Daily Brief?",
-            "expectedTool": "get_daily_brief",
+            "expectedTool": "read_brief",
             "expectedResult": "The current edition and publication metadata."
           },
           {
             "prompt": "List one story from the news source family.",
-            "expectedTool": "list_news",
+            "expectedTool": "read_news",
             "expectedResult": "One retained source record and its continuation cursor."
           },
           {
             "prompt": "Show the retained source text and links for the first story.",
-            "expectedTool": "get_news",
+            "expectedTool": "read_news",
             "expectedResult": "The exact retained record and its source references."
           },
           {
             "prompt": "Continue the news search with the next cursor.",
-            "expectedTool": "list_news",
+            "expectedTool": "read_news",
             "expectedResult": "The next page under the same source filter."
           },
           {
             "prompt": "List collected news since 2099-12-31.",
-            "expectedTool": "list_news",
+            "expectedTool": "read_news",
             "expectedResult": "An empty page."
           }
         ],
