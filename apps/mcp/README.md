@@ -490,3 +490,10 @@ object IDs in the diff. Run the product's own discovery, dispatch and denial
 tests. Review any new capability, alternatives, grants and confirmation
 requirements. Update only the reviewed rows in `fleet-sources.lock`. Even a
 nonfunctional edit to a registered source file needs review.
+
+When local CI qualification is enabled, the monitor also compares tracked
+sources with the reviewed inventory for each project. The GitHub runner
+publishes only the project check ID and status in the signed receipt.
+An unavailable scan leaves source review missing in App Health. A mismatch
+requires inspection in Fleet MCP source review CI. Check runtime health
+independently. A matching file revision does not establish live access.
