@@ -351,3 +351,7 @@ Its eight tools, scope selection and privacy contracts are unchanged. Engine
 revisions remain exact; SwiftPM fetches them directly instead of requiring
 sibling checkouts. Dedicated macOS CI runs the native tests and protocol driver.
 This source move does not activate a hosted route or install a client connection.
+
+Fleet source review covers the active public directory, including products
+without a registered MCP server. It checks source drift centrally. Runtime
+tool lists, authorization and denial tests remain product responsibilities.

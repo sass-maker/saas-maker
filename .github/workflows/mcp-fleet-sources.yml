@@ -1,0 +1,29 @@
+name: Fleet MCP source review
+on:
+  pull_request:
+    paths:
+      - apps/mcp/**
+      - catalog/generated/public.json
+      - .github/workflows/mcp-fleet-sources.yml
+  schedule:
+    - cron: '27 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Compare public main source with reviewed MCP bindings
+        run: node apps/mcp/scripts/fleet-sources.mjs --public "$RUNNER_TEMP"
+        env:
+          GIT_TERMINAL_PROMPT: '0'
