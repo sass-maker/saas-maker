@@ -355,3 +355,9 @@ This source move does not activate a hosted route or install a client connection
 Fleet source review covers the active public directory, including products
 without a registered MCP server. It checks source drift centrally. Runtime
 tool lists, authorization and denial tests remain product responsibilities.
+
+The unprivileged monitoring job includes a per-project source review with
+local CI qualification. App Health displays these observations separately
+from runtime availability. A failed source comparison requires review. A
+missing scan supplies no positive evidence. The collector rollout accepts
+a temporary retry without the seven Paths checks only after an HTTP 400.

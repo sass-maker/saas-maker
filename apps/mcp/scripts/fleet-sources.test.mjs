@@ -40,3 +40,15 @@ test("unrelated client edits leave protocol references stable", () => {
   for (const path of ["tests/server.ts","app.spec.ts","app.test.ts","test_server.py","fixtures/source.rs","dir/Secret.swift"]) assert.equal(eligible(path),false);
   for (const path of ["worker.ts","index.mjs","Main.swift","server.py","tools.rs"]) assert.equal(eligible(path),true);
 });
+
+test("source drift stays project-specific and only emits bounded metadata", async () => {
+  const {sourceChecks} = await import("./fleet-sources.mjs");
+  const {appendSourceChecks} = await import("./collect-local-qualification.mjs");
+  const checks = sourceChecks(["one","two"],["one file secret","two same"],["one old","two same"]);
+  const receipt = {ok:true,checks:[],summary:{passed:0,failed:0,skipped:0,total:0}};
+  appendSourceChecks(receipt, checks);
+  assert.equal(receipt.ok,false);
+  assert.deepEqual(receipt.summary,{passed:1,failed:1,skipped:0,total:2});
+  assert.deepEqual(checks.map(c=>[c.id,c.status]),[["source-review-one","failed"],["source-review-two","passed"]]);
+  assert.ok(!JSON.stringify(receipt).includes("secret"));
+});

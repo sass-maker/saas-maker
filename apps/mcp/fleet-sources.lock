@@ -10,7 +10,7 @@ anime-list src/assistant/tools.ts dc58705ced49f470c8b4d1b71742f7b0b28e45cf
 anime-list src/worker/mcpCatalogContracts.ts 2a71fa56da9919b8aa0af4e07c9461f92b5913fc
 anime-list src/worker/mcpRoutes.ts 5001d43d3be6c80c357da58800cd639f24e2d451
 app-health apps/catalog-publisher/src/device-mcp-probe.ts protocol d9d2d4f7e266fa70affa993fe82087dd58f6d5b2c9375fc339e059ada60301e9
-app-health apps/worker/src/analytics-mcp.ts 7134b0fb5dd1610e01884a17e4072d8ccb0bf69c
+app-health apps/worker/src/analytics-mcp.ts 2a8ac770504111d6e08e5e69605114532efeb478
 app-health direct/app-health -> apps/worker/src/analytics-mcp.ts
 app-health local/app-health -> local/fleet-owner/apps/backend/lib/dashboard-backend/mcp-rpc.mjs
 app-health local/fleet-owner/apps/backend/cloudflare/fleet-owner-mcp.mjs c531b4c73fc40f01ba95b4ed507b83b1bda05c86

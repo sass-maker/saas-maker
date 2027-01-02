@@ -98,7 +98,21 @@ export function compare(actual, reviewed) {
   if (changes.length) throw Error("Review MCP source changes before editing fleet-sources.lock\n" + changes.join("\n"));
 }
 
-export function checkFleet(args) {
+export function sourceChecks(ids, actual, reviewed) {
+  return ids.map(id => {
+    const row = {plugin:"saas-maker", id:"source-review-" + id};
+    const belongs = line => line.startsWith(id + " ");
+    try {
+      if (!actual.some(belongs)) throw Error("Missing project");
+      compare(actual.filter(belongs), reviewed.filter(belongs));
+      return {...row, status:"passed"};
+    } catch {
+      return {...row, status:"failed", errorCode:"source_review_required"};
+    }
+  });
+}
+
+export function checkFleet(args, report = false) {
   validate(projects, rules, owners);
   const [mode, directory, candidate, checkout] = args;
   if ((args.length !== 2 && !(args.length === 4 && mode === "--local" && Object.hasOwn(rules, candidate))) || !["--public", "--local"].includes(mode)) throw Error("Use --local FLEET_ROOT or --public EMPTY_RUNNER_DIRECTORY");
@@ -106,7 +120,14 @@ export function checkFleet(args) {
   const paths = new Map();
   if (local) {
     const catalog = JSON.parse(readFileSync(resolve(directory, "app-health/local/fleet-owner/catalog/projects.json"), "utf8"));
-    for (const p of catalog.projects.filter(p => p.lifecycle.portfolioStatus === "active")) paths.set(p.id, p.repositories.localPath);
+    for (const p of catalog.projects.filter(p => p.lifecycle.portfolioStatus === "active")) {
+      if (p.repositories.visibility === "private") {
+        console.warn("Private project excluded from public review. Verify its source in private CI.");
+        continue;
+      }
+      if (p.repositories.visibility !== "public") throw Error("Unknown project visibility");
+      paths.set(p.id, p.repositories.localPath);
+    }
     if (paths.size !== projects.length || projects.some(p => !paths.has(p.id))) throw Error("Active catalog differs from public projection");
   }
   const actual = [];
@@ -129,7 +150,12 @@ export function checkFleet(args) {
     console.log(id, git(repo, ["rev-parse", ref]).toString().trim(), rows.length - 1 - Object.keys(rule.connections).length, "tracked files");
     actual.push(...rows);
   }
-  compare(actual.sort(), readFileSync(new URL("../fleet-sources.lock", import.meta.url), "utf8").trimEnd().split("\n"));
+  const reviewed = readFileSync(new URL("../fleet-sources.lock", import.meta.url), "utf8").trimEnd().split("\n");
+  if (report) return sourceChecks(projects.map(p => p.id), actual, reviewed);
+  compare(actual.sort(), reviewed);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) checkFleet(process.argv.slice(2));
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv[2] === "--report") console.log(JSON.stringify(checkFleet(["--public", process.argv[3]], true)));
+  else checkFleet(process.argv.slice(2));
+}
