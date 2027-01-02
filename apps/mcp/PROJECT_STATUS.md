@@ -3,8 +3,8 @@
 ## Connection inventory (2027-01-02)
 
 `pnpm run connections` groups gateway, direct and local entries by product.
-Anchor uses only the hosted account connection. Roll out the App Health
-reader in sass-maker/app-health#347 before publishing the shorter CI report.
+Anchor uses only the hosted account connection. Until rollout of the App Health
+reader in sass-maker/app-health#347, publication includes an unverified retired row for older collectors. No local Anchor probe runs.
 
 ## Paths (2026-12-27)
 

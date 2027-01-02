@@ -67,6 +67,14 @@ export function buildPublication(receipt, env) {
   };
   if (env.FLEET_MCP_LOCAL_QUALIFICATION === "enabled" && receipt.localQualification !== undefined) {
     publication.localQualification = redactLocalQualification(receipt.localQualification);
+    // The original collector requires a fixed 14-row envelope. It can still
+    // receive reports until app-health#347 is deployed. The new collector
+    // validates and discards this tombstone. No probe runs for retired Anchor.
+    publication.localQualification.push({
+      projectId: "anchor", repo: "Significant-Hobbies/anchor", workflow: "native-review.yml",
+      checkedAt: receipt.checkedAt, status: "unverified",
+      runId: null, sourceRevision: null, runRevision: null, step: null,
+    });
   }
   return publication;
 }

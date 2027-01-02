@@ -136,7 +136,11 @@ test("flagged wire extension is redacted, complete, and fail-closed", async () =
   const augmented = { ...receipt, localQualification: rows.map(row => ({ ...row, logs: "private evidence" })) };
   assert.deepEqual(buildPublication(augmented, env), buildPublication(receipt, env));
   const publication = buildPublication(augmented, enabled);
-  assert.deepEqual(publication.localQualification, rows);
+  assert.deepEqual(publication.localQualification, [...rows, {
+    projectId: "anchor", repo: "Significant-Hobbies/anchor", workflow: "native-review.yml",
+    checkedAt, status: "unverified", runId: null, sourceRevision: null, runRevision: null, step: null,
+  }]);
+  assert.equal(rows.some(row => row.projectId === "anchor"), false);
   assert.deepEqual(publication.summary, receipt.summary);
   assert.ok(!JSON.stringify(publication).includes("private evidence"));
   assert.deepEqual(buildPublication(receipt, enabled), buildPublication(receipt, env));
