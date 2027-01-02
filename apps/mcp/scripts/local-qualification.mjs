@@ -9,7 +9,6 @@ export const localTargets = [
   ["knowledge-base", "sass-maker/knowledge-base", "ci.yml", "quality", "Run pnpm test:coverage", 2],
   ["rolepatch", "Significant-Hobbies/rolepatch", "ci.yml", "ci", "Run pnpm quality"],
   ["app-health", "sass-maker/app-health", "ci.yml", "Fleet owner workspace", "Run pnpm run test:backend:ci"],
-  ["anchor", "Significant-Hobbies/anchor", "native-review.yml", "Isolated Mac and iPhone journeys", "Verify shared package"],
   ["meme-lab", "Significant-Hobbies/meme-lab", "ci.yml", "check", "Run pnpm test"],
   ["nutrition-formula-engine", "Significant-Hobbies/nutrition-formula-engine", "ci.yml", "python-tests", "Run uv run --locked --python 3.12 --project mcp python -B -m unittest discover -s mcp -v", 1, true],
   ["daddyrad", "sass-maker/saas-maker", "daddyrad-mcp-ci.yml", "local-mcp", "Run node apps/mcp/local/daddyrad/scripts/check.mjs"],
@@ -87,7 +86,7 @@ export async function collectLocalQualification({ fetchImpl = fetch, checkedAt =
   const readGithub = path => githubJson(path, fetchImpl);
   const sourceRefs = new Map();
   const rows = [];
-  // At most 13 distinct main refs + 14 workflow runs + 14 job lists.
+  // At most 12 distinct main refs + 13 workflow runs + 13 job lists.
   // Four concurrent adapters, no retries, pagination, credentials, or logs.
   for (let offset = 0; offset < localTargets.length; offset += 4) {
     rows.push(...await Promise.all(localTargets.slice(offset, offset + 4)

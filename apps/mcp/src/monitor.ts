@@ -1,9 +1,10 @@
+import { directEndpoints } from "./connections.js";
 import { CallToolResultSchema, InitializeResultSchema, JSONRPCResultResponseSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { APP_DEFINITIONS } from "./apps.js";
 import { FLEET_QA_HEADER } from "./techdata-usage.js";
 import { HOSTED_ROUTES, hostedRoute, initialOAuthScope, oauthResource, routeForActivation, type HostedRouteDefinition } from "./hosted.js";
 
-const SAAS_MAKER_FIRST_PARTY_MCP_URL = "https://sassmaker.com/mcp";
+const SAAS_MAKER_FIRST_PARTY_MCP_URL = directEndpoints["saas-maker"];
 const PROTOCOL_VERSION = "2025-11-25";
 const REQUEST_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 1_000_000;
@@ -693,8 +694,8 @@ function monitorFirstPartySaasMaker(fetchImpl: typeof fetch): Promise<Production
 // does not exercise. URLs, scopes, protocol versions and the only callable
 // tools are fixed here; a returned OAuth document cannot choose a probe target.
 const ROLEPATCH_PROTOCOL = "2025-06-18";
-const ROLEPATCH_MCP = "https://rolepatch.com/api/mcp";
-const HIGH_SIGNAL_MCP = "https://api.highsignal.app/mcp";
+const ROLEPATCH_MCP = directEndpoints["rolepatch"];
+const HIGH_SIGNAL_MCP = directEndpoints["high-signal"];
 const HIGH_SIGNAL_TOOLS = [
   "get_daily_brief", "list_news", "get_news", "get_signal", "get_daily_dump",
   "get_source_coverage", "search_signals", "browse_source", "get_track_record", "get_entity",
@@ -953,7 +954,7 @@ function monitorDirectConnections(
       scopes: ["fleet-owner.read"], challengeScopes: ["fleet-owner.read"], requireNoStore: true,
     },
     {
-      plugin: "domain-inbox", url: "https://mail.significanthobbies.com/mcp", issuer: "https://mail.significanthobbies.com",
+      plugin: "domain-inbox", url: directEndpoints["domain-inbox"], issuer: "https://mail.significanthobbies.com",
       serverMetadata: "https://mail.significanthobbies.com/.well-known/oauth-authorization-server",
       authorizationEndpoint: "https://mail.significanthobbies.com/oauth/authorize",
       tokenEndpoint: "https://mail.significanthobbies.com/oauth/token",
@@ -975,7 +976,7 @@ function monitorDirectConnections(
   ]);
   checks.push(
     executeCheck("direct-auth-boundary", "app-health-core", async () => {
-      const response = await mcpPost(fetchImpl, "https://health.sassmaker.com/v1/mcp", 5, "initialize", directInitializeArgs(PROTOCOL_VERSION));
+      const response = await mcpPost(fetchImpl, directEndpoints["app-health"], 5, "initialize", directInitializeArgs(PROTOCOL_VERSION));
       if (response.status !== 401 || !noStore(response)) throw new MonitorError("direct_auth_boundary_invalid");
       return { httpStatus: response.status };
     }),
