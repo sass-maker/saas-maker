@@ -1,5 +1,11 @@
 # SaaS Maker MCP Connections
 
+## Capability review
+
+MCP CI checks ownership, data classes and reviewed gateway mappings with
+the [capability registry](README.md#review-mcp-capabilities). Direct and local
+tool definitions remain subject to their own repositories’ checks.
+
 ## Connection inventory (2027-01-02)
 
 `pnpm run connections` groups gateway, direct and local entries by product.

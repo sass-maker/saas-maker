@@ -1,6 +1,6 @@
 import { animeViews, group, type ToolViews } from "./tool-views.js";
 
-const views = new Map<string, ToolViews>([
+const definitions: [string, ToolViews][] = [
   ["anime-list", animeViews],
   ["swe-interview-prep", {
     review_learning: group("Check today's priority, progress, profile or assessment history", {
@@ -178,7 +178,12 @@ const views = new Map<string, ToolViews>([
       recover: "begin_hosted_device_recovery", revoke: "revoke_hosted_journal_access",
     }),
   }],
-]);
+];
+
+const views = new Map(definitions);
+export function hostedViewIds() {
+  return definitions.map(([id]) => id);
+}
 
 export function hostedViews(id: string) {
   return views.get(id);
