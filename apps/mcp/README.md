@@ -459,3 +459,34 @@ Anchor is the first native account-action connection under controlled qualificat
 read/write scopes and independent account authorization at the product. Its
 runtime activation gate closes when its versioned binding is absent. See
 [account actions and activation](docs/api-parity.md#account-actions-and-native-products).
+
+## Check Fleet sources
+
+From a current SaaS Maker checkout in `apps/mcp`, run the following after
+fetching the active repositories. The second command substitutes a committed
+candidate for one project's main branch.
+
+```sh
+node scripts/fleet-sources.mjs --local "$HOME/Desktop/fleet"
+node scripts/fleet-sources.mjs --local "$HOME/Desktop/fleet" pace "$HOME/Desktop/fleet/pace"
+```
+
+The local check uses SaaS Maker HEAD and sibling origin/main refs. It verifies
+the active catalog against the public directory. CI checks public main branches
+daily and on relevant SaaS Maker PRs. It reads Git objects without executing
+external code. A sibling PR needs its own pre-merge check. The central job
+detects changes on sibling main after merge.
+
+Each project has a row in `fleet-sources.json`, including those without MCP.
+Direct and local connections point to their source owner. Include imported
+catalogs and grouped choices in `catalogs`. The scanner also looks for common
+server registrations and JSON-RPC tool methods. For protocol references
+outside known catalogs, it compares just the matching lines. New languages,
+dynamic registrations and indirect definitions may need explicit coverage.
+
+The lock records source revisions, not counts of live tools. Inspect a changed
+file in its owning repository with `git diff OLD_BLOB NEW_BLOB` using the Git
+object IDs in the diff. Run the product's own discovery, dispatch and denial
+tests. Review any new capability, alternatives, grants and confirmation
+requirements. Update only the reviewed rows in `fleet-sources.lock`. Even a
+nonfunctional edit to a registered source file needs review.

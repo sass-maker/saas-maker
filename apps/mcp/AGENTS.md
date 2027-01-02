@@ -43,3 +43,8 @@ owner, classification and grants in the PR. Include an example of a denied call.
 Review the exact contract diff and update only the intended lines. Never
 refresh the baseline just to clear a failure. Run `pnpm check` before landing.
 See [the review workflow](README.md#review-mcp-capabilities).
+
+Run the [Fleet source check](README.md#check-fleet-sources) for discovery
+changes outside the gateway. Review every changed source file against the
+prior Git blob, including grouped choices and denied-call tests. Keep
+external connection bindings and indirect catalog paths current.

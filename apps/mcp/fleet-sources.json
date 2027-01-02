@@ -1,0 +1,235 @@
+{
+  "codevetter": {
+    "repo": "Codevetter/codevetter",
+    "connections": {
+      "local/codevetter": "crates/codevetter-core/src/mcp/contracts.rs"
+    },
+    "catalogs": [
+      "crates/codevetter-core/src/mcp/server/tools.rs",
+      "scripts/agent-plugin/mcp.py",
+      "scripts/runtime-failure-capsule/mcp.mjs",
+      "scripts/verification-receipts/mcp.mjs"
+    ]
+  },
+  "pace": {
+    "repo": "HeyPace/pace",
+    "connections": {
+      "local/pace": "mcp/server.py"
+    },
+    "catalogs": []
+  },
+  "posttrainllm": {
+    "repo": "PostTrainLLM/posttrainllm",
+    "connections": {
+      "local/posttrainllm": "scripts/mcp/server.py"
+    },
+    "catalogs": []
+  },
+  "live": {
+    "repo": "Significant-Hobbies/live",
+    "connections": {},
+    "catalogs": []
+  },
+  "saas-maker": {
+    "repo": "sass-maker/saas-maker",
+    "connections": {
+      "local/free-ai": "apps/mcp/local/free-ai/index.mjs",
+      "local/daddyrad": "apps/mcp/local/daddyrad/Sources/DaddyDiagnostics/ToolCatalog.swift",
+      "direct/saas-maker": "apps/showcase/src/lib/public-mcp.ts"
+    },
+    "catalogs": [
+      "apps/mcp/src/hosted-views.ts",
+      "apps/mcp/src/tool-views.ts",
+      "apps/mcp/src/apps.ts",
+      "apps/mcp/src/private-icloud/worker.ts",
+      "apps/mcp/src/worker.ts"
+    ]
+  },
+  "fleet-social": {
+    "repo": "sass-maker/fleet-social",
+    "connections": {
+      "local/fleet-social": "tools/mashup/src/mashup/extension/mcp.py"
+    },
+    "catalogs": [
+      "scripts/fleet-social-mcp-views.mjs"
+    ]
+  },
+  "chatgpt-memory-insights": {
+    "repo": "sarthakagrawal927/chatgpt-memory-insights",
+    "connections": {},
+    "catalogs": []
+  },
+  "free-ai": {
+    "repo": "sass-maker/free-ai",
+    "connections": {},
+    "catalogs": []
+  },
+  "high-signal": {
+    "repo": "High-Signal-App/high-signal",
+    "connections": {
+      "direct/high-signal": "workers/api/src/mcp.ts"
+    },
+    "catalogs": []
+  },
+  "knowledge-base": {
+    "repo": "sass-maker/knowledge-base",
+    "connections": {
+      "local/knowledge-base": "cloudflare/worker/scripts/kb-mcp.mjs"
+    },
+    "catalogs": []
+  },
+  "anime-list": {
+    "repo": "Significant-Hobbies/anime-list",
+    "connections": {},
+    "catalogs": [
+      "src/assistant/tools.ts",
+      "src/assistant/discoveryTools.ts",
+      "src/assistant/franchiseTools.ts",
+      "src/assistant/libraryTools.ts",
+      "src/assistant/scheduleTools.ts",
+      "src/worker/mcpCatalogContracts.ts"
+    ]
+  },
+  "looptv": {
+    "repo": "Significant-Hobbies/looptv",
+    "connections": {},
+    "catalogs": []
+  },
+  "swe-interview-prep": {
+    "repo": "Significant-Hobbies/swe-interview-prep",
+    "connections": {},
+    "catalogs": [
+      "shared/learning-record/tools.mjs",
+      "shared/learning-record/mcp-server.mjs"
+    ]
+  },
+  "calorie": {
+    "repo": "Significant-Hobbies/calorie",
+    "connections": {},
+    "catalogs": [
+      "src/worker/mcp.ts",
+      "src/worker/icloud-mcp.ts"
+    ]
+  },
+  "rolepatch": {
+    "repo": "Significant-Hobbies/rolepatch",
+    "connections": {
+      "local/rolepatch": "scripts/resume-mcp.mjs",
+      "direct/rolepatch": "src/lib/resume-mcp.ts"
+    },
+    "catalogs": [
+      "src/lib/mcp-choices.mjs",
+      "src/lib/career-scopes.ts",
+      "src/lib/tracker-tools.ts",
+      "src/lib/career-tools.ts",
+      "src/lib/career-resume-tools.ts",
+      "scripts/apply-agent-mcp.mjs",
+      "src/app/api/mcp/route.ts"
+    ]
+  },
+  "karte": {
+    "repo": "Significant-Hobbies/karte",
+    "connections": {},
+    "catalogs": []
+  },
+  "starboard": {
+    "repo": "Codevetter/starboard",
+    "connections": {},
+    "catalogs": []
+  },
+  "ai-game": {
+    "repo": "Significant-Hobbies/aliveville",
+    "connections": {},
+    "catalogs": []
+  },
+  "app-health": {
+    "repo": "sass-maker/app-health",
+    "connections": {
+      "local/app-health": "local/fleet-owner/apps/backend/lib/dashboard-backend/mcp-rpc.mjs",
+      "direct/app-health": "apps/worker/src/analytics-mcp.ts"
+    },
+    "catalogs": [
+      "local/fleet-owner/apps/backend/cloudflare/fleet-owner-mcp.mjs"
+    ]
+  },
+  "motion": {
+    "repo": "Significant-Hobbies/motion",
+    "connections": {},
+    "catalogs": []
+  },
+  "web-playables": {
+    "repo": "Significant-Hobbies/web-playables",
+    "connections": {},
+    "catalogs": []
+  },
+  "what-it-takes-to-win": {
+    "repo": "Significant-Hobbies/what-it-takes-to-win",
+    "connections": {},
+    "catalogs": []
+  },
+  "sarthakagrawal-personal": {
+    "repo": "Significant-Hobbies/portfolio",
+    "connections": {},
+    "catalogs": []
+  },
+  "anchor": {
+    "repo": "Significant-Hobbies/anchor",
+    "connections": {},
+    "catalogs": []
+  },
+  "meme-lab": {
+    "repo": "Significant-Hobbies/meme-lab",
+    "connections": {
+      "local/meme-lab": "mcp/index.mjs"
+    },
+    "catalogs": [
+      "mcp/local-views.mjs"
+    ]
+  },
+  "nutrition-formula-engine": {
+    "repo": "Significant-Hobbies/nutrition-formula-engine",
+    "connections": {
+      "local/nutrition-formula-engine": "mcp/server.py"
+    },
+    "catalogs": [
+      "mcp/tool_catalog.py"
+    ]
+  },
+  "daddyrad": {
+    "repo": "Significant-Hobbies/daddyrad-mac",
+    "connections": {},
+    "catalogs": [
+      "Modules/storagedaddy/Sources/AgentBridge/AgentProtocol.swift",
+      "Modules/storagedaddy/Sources/AgentBridge/AgentMCP.swift",
+      "Modules/storagedaddy/Sources/StorageDaddyMCP/StorageDaddyMCP.swift"
+    ]
+  },
+  "techdata": {
+    "repo": "High-Signal-App/techdata",
+    "connections": {
+      "local/techdata": "scripts/techdata-local-mcp.ts"
+    },
+    "catalogs": [
+      "scripts/techdata-local-compare.ts",
+      "scripts/techdata-local-saved-views.ts",
+      "scripts/techdata-local-tray.ts",
+      "scripts/techdata-local-view-layout.ts",
+      "scripts/techdata-local-workbench-search.ts"
+    ]
+  },
+  "domain-inbox": {
+    "repo": "sass-maker/fleet-mail",
+    "connections": {
+      "local/domain-inbox": "cli/mcp.ts",
+      "direct/domain-inbox": "src/lib/server/mcp.ts"
+    },
+    "catalogs": [
+      "src/lib/mail/mcp-catalog.ts"
+    ]
+  },
+  "linkedin-insights": {
+    "repo": "Significant-Hobbies/linkedin-insights",
+    "connections": {},
+    "catalogs": []
+  }
+}

@@ -1,0 +1,126 @@
+ai-game Significant-Hobbies/aliveville
+anchor Significant-Hobbies/anchor
+anime-list Significant-Hobbies/anime-list
+anime-list src/assistant/discoveryTools.ts 6eb10852253e3aec3da0a2c4a06c3778a8af5494
+anime-list src/assistant/franchiseTools.ts 1f18b47bf57c6b353d2bbbabba4c93aceca017e1
+anime-list src/assistant/libraryTools.ts 37931dc92b996af08967419ae0c67cc079d33cf7
+anime-list src/assistant/register.ts d7b4b9a90ffbbf54ec6a52e2c906861d491acb19
+anime-list src/assistant/scheduleTools.ts 4aa90aeb77c4ec97b6e8c805dd531b95e8db4c13
+anime-list src/assistant/tools.ts dc58705ced49f470c8b4d1b71742f7b0b28e45cf
+anime-list src/worker/mcpCatalogContracts.ts 2a71fa56da9919b8aa0af4e07c9461f92b5913fc
+anime-list src/worker/mcpRoutes.ts 5001d43d3be6c80c357da58800cd639f24e2d451
+app-health apps/catalog-publisher/src/device-mcp-probe.ts protocol d9d2d4f7e266fa70affa993fe82087dd58f6d5b2c9375fc339e059ada60301e9
+app-health apps/worker/src/analytics-mcp.ts 7134b0fb5dd1610e01884a17e4072d8ccb0bf69c
+app-health direct/app-health -> apps/worker/src/analytics-mcp.ts
+app-health local/app-health -> local/fleet-owner/apps/backend/lib/dashboard-backend/mcp-rpc.mjs
+app-health local/fleet-owner/apps/backend/cloudflare/fleet-owner-mcp.mjs c531b4c73fc40f01ba95b4ed507b83b1bda05c86
+app-health local/fleet-owner/apps/backend/lib/dashboard-backend/mcp-rpc.mjs 7f6dbd95307289faf4aaec9b306bd836597f5754
+app-health sass-maker/app-health
+app-health scripts/verify-asset-routing.mjs protocol 67d09c63097073dd891e4837949e45ff650b86242866d4781873212e2ed34669
+calorie Significant-Hobbies/calorie
+calorie src/worker/icloud-mcp.ts db6bcb4cd56f9104697a652423f1b3779c7f2c89
+calorie src/worker/mcp.ts dbd28526c56932e9d6d272161aec19fdfbaccf44
+chatgpt-memory-insights sarthakagrawal927/chatgpt-memory-insights
+codevetter Codevetter/codevetter
+codevetter crates/codevetter-core/src/mcp/contracts.rs a3977adc7dfe11dbb5842e8b1e1b663bb8d5636e
+codevetter crates/codevetter-core/src/mcp/server/mod.rs 1bf52163a7b756106a5258cc41d5195e15ba971b
+codevetter crates/codevetter-core/src/mcp/server/tools.rs f0f893212ab531efa73cd9a37db7588fc024a246
+codevetter local/codevetter -> crates/codevetter-core/src/mcp/contracts.rs
+codevetter scripts/agent-plugin/mcp.py 14a56dd292e0b2dc2cfde2fcbfdc99a448a37e1e
+codevetter scripts/context-retrieval/adapters/mcp-client.mjs protocol 220e29f9b99fe8861ea6838a6a50ceb2f364ea57bc8cded07110088c52b12167
+codevetter scripts/core-tools/mcp-benchmark.mjs protocol 9564fa3afdd42355db43027e58c2c21c0ac9d0e8ba539ec55bb80c50ac0cf95b
+codevetter scripts/runtime-failure-capsule/mcp.mjs 1f4ae0e8041c523348051d833b1afa7358768fe5
+codevetter scripts/verification-receipts/mcp.mjs 43b7fe7b1966402b30c5f914209ed67fd7118850
+daddyrad Modules/storagedaddy/Sources/AgentBridge/AgentMCP.swift ca98654be2fabf8bdfb51f7abc4d44fca46d37b2
+daddyrad Modules/storagedaddy/Sources/AgentBridge/AgentProtocol.swift 7038c3c66ffa541c91c867d07cc1271333349ba5
+daddyrad Modules/storagedaddy/Sources/StorageDaddyMCP/StorageDaddyMCP.swift 721cdfb8d596d17a44b1e3fd9315f1c769b3c5e2
+daddyrad Significant-Hobbies/daddyrad-mac
+domain-inbox cli/mcp.ts 619e97394ede8587672e77b27e5be110b4765d99
+domain-inbox direct/domain-inbox -> src/lib/server/mcp.ts
+domain-inbox local/domain-inbox -> cli/mcp.ts
+domain-inbox sass-maker/fleet-mail
+domain-inbox src/lib/mail/mcp-catalog.ts 608a0dff9dc2a4c1e3ee7df89e4a85db17380956
+domain-inbox src/lib/server/mcp.ts 81ff9c7291fd07cfea7c45c8926248ff8efae3b3
+fleet-social local/fleet-social -> tools/mashup/src/mashup/extension/mcp.py
+fleet-social sass-maker/fleet-social
+fleet-social scripts/fleet-social-mcp-reads.mjs 996273e5846516cdcd846c7b5c236826c894cccf
+fleet-social scripts/fleet-social-mcp-views.mjs 80f239d55ce49edcece580ba0ebc56c9a3cf86f8
+fleet-social scripts/fleet-social-mcp.mjs 21760443bbfc6d605c9379908d380216f7adaae3
+fleet-social tools/mashup/src/mashup/extension/mcp.py 4f57a63d1f3c4b6abbeb64e6f3ef12206e8a30f8
+free-ai sass-maker/free-ai
+high-signal High-Signal-App/high-signal
+high-signal direct/high-signal -> workers/api/src/mcp.ts
+high-signal scripts/verify-mcp-consumer.mjs protocol 9d2d584985d1d19a5bacfe43a5bc67d670ec8b7ab2d9754957a1865f457df4ea
+high-signal workers/api/src/mcp.ts 3cf303d9b64029f9b5e8b828075fd42245cec652
+karte Significant-Hobbies/karte
+knowledge-base cloudflare/worker/scripts/kb-mcp.mjs 83ad75596a718a8b4128842d128e1dbdc2987b93
+knowledge-base local/knowledge-base -> cloudflare/worker/scripts/kb-mcp.mjs
+knowledge-base sass-maker/knowledge-base
+linkedin-insights Significant-Hobbies/linkedin-insights
+live Significant-Hobbies/live
+looptv Significant-Hobbies/looptv
+meme-lab Significant-Hobbies/meme-lab
+meme-lab local/meme-lab -> mcp/index.mjs
+meme-lab mcp/hosted-picker.mjs 1768d4f54e71d54623560ed4d0cdd284d361785c
+meme-lab mcp/index.mjs e4d90e0e3d48ed40cefa61b22871d7044a94ef6a
+meme-lab mcp/local-views.mjs cb6214a14e08e2bf363b944dfc879d36633313b3
+motion Significant-Hobbies/motion
+nutrition-formula-engine Significant-Hobbies/nutrition-formula-engine
+nutrition-formula-engine local/nutrition-formula-engine -> mcp/server.py
+nutrition-formula-engine mcp/public_workspace_writes.py f284a9822afd6664fbe5a40cc5eb37284d74f786
+nutrition-formula-engine mcp/server.py 50d8513b2ed1298c288f9e2922e22c68ba2c430c
+nutrition-formula-engine mcp/session_audit.py protocol 1c501101d52e3199a074c558518c260573f06039576e13f96c986928d3ab5d14
+nutrition-formula-engine mcp/tool_catalog.py 4cec89b2fef11d1828fa168b46adcf969a1f0db0
+pace HeyPace/pace
+pace leanring-buddy/PaceMCPClient.swift protocol 9ffc62226061ce21578fd0d7ca1cf067fb28a0fd02841fc4ed02e2b0047db892
+pace leanring-buddy/PaceSkillsView.swift protocol 4dd4b7defb5c4416d00e19d9d938358cb3ddda651bcdae92a628dd0b53cda9a1
+pace leanring-buddy/PaceUsageAnalyticsView.swift protocol 3e146c0518e82cda4d19e811c941ad02b65170bebb75a0893a2fe0d62a9b36b4
+pace local/pace -> mcp/server.py
+pace mcp/server.py 27ccca71c8d60ab422712ede6b91732d8cf12836
+pace scripts/audit-summary.py protocol f9656a0f91058a09adc21bb966d2d911f1b8e97f69d153128e609faf4548d167
+posttrainllm PostTrainLLM/posttrainllm
+posttrainllm local/posttrainllm -> scripts/mcp/server.py
+posttrainllm scripts/mcp/server.py e9e26b16280b86967e1a2c441c9762b58c4f7f2a
+rolepatch Significant-Hobbies/rolepatch
+rolepatch direct/rolepatch -> src/lib/resume-mcp.ts
+rolepatch local/rolepatch -> scripts/resume-mcp.mjs
+rolepatch scripts/apply-agent-mcp.mjs 31bac5c6cdbfe2dd5feaaa5f65036eeea84fea2f
+rolepatch scripts/resume-mcp.mjs 2cbfb4572508766cf8082209c9ade3ebb3567119
+rolepatch src/app/api/mcp/route.ts 268c756072f7f98789785e6472d42e3d0001746b
+rolepatch src/lib/career-resume-tools.ts 9427debcccf864945580a122c18bfb9a876ca528
+rolepatch src/lib/career-scopes.ts f8500e854a70e7d99024249a446a05ec48e586da
+rolepatch src/lib/career-tools.ts 6a5dd0fb32d67ff8e4b1132126926eadefcb4161
+rolepatch src/lib/mcp-choices.mjs 912d06679a15f8da86a1151ca6091ddbfcf507ce
+rolepatch src/lib/resume-mcp.ts 381ad603d8041c55f14b8c7d8f5fe9f8d11c8630
+rolepatch src/lib/tracker-tools.ts 19bc74a59f652bc1d2a341be6de0873f49500fcf
+saas-maker apps/mcp/local/daddyrad/Sources/DaddyDiagnostics/ToolCatalog.swift 929aef23ccb20cfbc8d447d9428e2e66f09c1854
+saas-maker apps/mcp/local/daddyrad/scripts/verify-mcp.py protocol 32754057398923847b3c7bd5420d8051a46c1213ea77991e6de57773149a5f32
+saas-maker apps/mcp/local/free-ai/index.mjs 851fb9eb78be390dae223423f87a5e7679d2ebf0
+saas-maker apps/mcp/src/apps.ts 037784af8eb6cfc64f743ad51e4e86d108ac0ccd
+saas-maker apps/mcp/src/hosted-views.ts 0408053554a6406bcb4a64a3f9e778c27fc4fc23
+saas-maker apps/mcp/src/monitor.ts protocol 20b195bb550f8945948e12285095824e931a6abfe5a0d0747a299cf9a1ed1506
+saas-maker apps/mcp/src/private-icloud/worker.ts dde489998387e899bf23fd63451767e4ebd958b4
+saas-maker apps/mcp/src/server.ts 825483851dc3cc3527b73f1c028f0150daf8ccb2
+saas-maker apps/mcp/src/submission-evals.ts protocol 51e3ca8e409f0f666ebbcaddc81540c386187be0ad3e4b0d2974060ae2b443b3
+saas-maker apps/mcp/src/tool-views.ts 56b1c46ea7a5dc7bc5912b623534c56804288d8a
+saas-maker apps/mcp/src/worker.ts a03f60480014baec0932a8a8f52ce38595ad1bde
+saas-maker apps/showcase/src/lib/public-mcp.ts ca5339644615267dd1268c0c4dc95a821551c330
+saas-maker direct/saas-maker -> apps/showcase/src/lib/public-mcp.ts
+saas-maker local/daddyrad -> apps/mcp/local/daddyrad/Sources/DaddyDiagnostics/ToolCatalog.swift
+saas-maker local/free-ai -> apps/mcp/local/free-ai/index.mjs
+saas-maker sass-maker/saas-maker
+sarthakagrawal-personal Significant-Hobbies/portfolio
+starboard Codevetter/starboard
+swe-interview-prep Significant-Hobbies/swe-interview-prep
+swe-interview-prep shared/learning-record/mcp-server.mjs 43bab01a2d8eece68433c3f91d977969d1851fe5
+swe-interview-prep shared/learning-record/tools.mjs 8a9ef8cd21ce0d05332e2ce5e8acbde0dbc10f3b
+techdata High-Signal-App/techdata
+techdata local/techdata -> scripts/techdata-local-mcp.ts
+techdata scripts/techdata-local-compare.ts e4ed3c1f9b5acd937d13e60ba37a049e4ab42002
+techdata scripts/techdata-local-mcp.ts 42f11d4d7ec155f65b673f76f3c919117dd5aadc
+techdata scripts/techdata-local-saved-views.ts b2974de7fa1458a7a2da9486f59eaf61d31fb009
+techdata scripts/techdata-local-tray.ts d8333e1e22eff2dbdb0c3d99703bc09518d7564f
+techdata scripts/techdata-local-view-layout.ts c53c3748c8180cb6b42dd2b5f6db73e073f4fd8d
+techdata scripts/techdata-local-workbench-search.ts 1fa9e68cb1e1aecfb5715e01181c70b8c88ca854
+web-playables Significant-Hobbies/web-playables
+what-it-takes-to-win Significant-Hobbies/what-it-takes-to-win
