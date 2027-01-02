@@ -1049,3 +1049,35 @@ test("Anchor direct monitoring follows staged read and explicitly activated iClo
       ["passed", "passed", "passed"]);
   }
 });
+
+test("monitor probes the discovered Starboard dialect and rejects mixed rollouts", async () => {
+  const route = HOSTED_ROUTES["/starboard/mcp"]!;
+  assert.ok(route.kind === "adapter");
+  const tools = Object.keys(route.app.tools).map(name => ({
+    name, inputSchema: {type:"object"}, securitySchemes:[{type:"noauth"}],
+    annotations: { readOnlyHint:true, destructiveHint:false },
+  }));
+  for (const mode of ["legacy", "mixed"]) {
+    const calls: string[] = [];
+    const receipt = await runProductionMonitor({ fetchImpl: async (input, init) => {
+      const req = new Request(input, init);
+      if (new URL(req.url).hostname === route.hosts[0] && req.method === "POST") {
+        const msg = await req.clone().json() as {method:string;id:number;params:{name:string}};
+        if (msg.method === "tools/list") {
+          const partial = presentTools(hostedViews(route.id)!, tools.slice(0,1));
+          return responseJson({jsonrpc:"2.0",id:msg.id,result:{
+            tools: mode === "mixed" ? [...partial, ...tools.slice(1)] : tools,
+          }});
+        }
+        if (msg.method === "tools/call") calls.push(msg.params.name);
+      }
+      return productionFetch(req);
+    }});
+    if (mode === "legacy") {
+      assert.equal(receipt.ok,true);
+      assert.ok(calls.includes("search_repositories"));
+      assert.ok(!calls.includes("find_repositories"));
+    } else assert.equal(receipt.checks.find(check => check.plugin === route.id &&
+      check.id === "tools-readonly")?.errorCode, "tool_catalog_parity_invalid");
+  }
+});

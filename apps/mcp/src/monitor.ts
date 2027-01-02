@@ -1,5 +1,5 @@
 import { hostedViews } from "./hosted-views.js";
-import { visibleCall } from "./tool-views.js";
+import { visibleCall, type ToolViews } from "./tool-views.js";
 import { CallToolResultSchema, InitializeResultSchema, JSONRPCResultResponseSchema, ListToolsResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { APP_DEFINITIONS } from "./apps.js";
 import { FLEET_QA_HEADER } from "./techdata-usage.js";
@@ -287,12 +287,6 @@ async function mcpPost(
   authorization?: string,
   protocolVersion = PROTOCOL_VERSION,
 ): Promise<Response> {
-  const target = new URL(url);
-  const hosted = url === SAAS_MAKER_FIRST_PARTY_MCP_URL ? HOSTED_ROUTES["/saas-maker/mcp"] : hostedRoute(target.pathname, target.hostname);
-  const views = hosted && hostedViews(hosted.id);
-  if (views && method === "tools/call" && typeof params.name === "string") {
-    params = visibleCall(views, params.name, params.arguments);
-  }
   return request(fetchImpl, url, {
     method: "POST",
     headers: mcpHeaders(authorization, protocolVersion),
@@ -377,6 +371,10 @@ async function toolsCheck(
   if (!ListToolsResultSchema.safeParse(result).success) throw new MonitorError("tools_result_invalid");
   if (result.nextCursor !== undefined) throw new MonitorError("tool_catalog_parity_invalid");
   if (!Array.isArray(result.tools) || result.tools.length === 0) throw new MonitorError("tools_empty");
+  // The scheduled monitor can lead a Worker rollout. Accept either exact
+  // catalog, never a mixture, and invoke the version actually advertised.
+  const groups = product && hostedViews(product);
+  const views = groups && result.tools.some(tool => Object.hasOwn(groups, tool.name)) ? groups : undefined;
   const names: string[] = [];
   for (const value of result.tools) {
     const tool = asRecord(value, "tool_shape_invalid");
@@ -389,7 +387,6 @@ async function toolsCheck(
     if (security.length !== 1 || asRecord(security[0], "tool_security_invalid").type !== "noauth") {
       throw new MonitorError("tool_security_invalid");
     }
-    const views = product && hostedViews(product);
     if (views && Object.hasOwn(views, tool.name)) {
       const options = asRecord(asRecord(tool.inputSchema, "tool_shape_invalid").properties, "tool_shape_invalid");
       const choices = views[tool.name]!.choices;
@@ -407,7 +404,8 @@ async function toolsCheck(
   if (JSON.stringify(names) !== JSON.stringify(expectedNames)) {
     throw new MonitorError("tool_catalog_parity_invalid");
   }
-  return { httpStatus: response.status, toolCount: names.length, toolNames: names };
+  return { httpStatus: response.status, toolCount: result.tools.length,
+    toolNames: result.tools.map(tool => String(tool.name)).sort(), grouped: Boolean(views) };
 }
 
 async function representativeCallCheck(
@@ -415,11 +413,9 @@ async function representativeCallCheck(
   mcpUrl: string,
   call: RepresentativeCall,
   minimumItems = 0,
+  views: ToolViews = {},
 ): Promise<MonitorEvidence> {
-  const response = await mcpPost(fetchImpl, mcpUrl, 3, "tools/call", {
-    name: call.name,
-    arguments: call.arguments,
-  });
+  const response = await mcpPost(fetchImpl, mcpUrl, 3, "tools/call", visibleCall(views, call.name, call.arguments));
   if (response.status !== 200) throw new MonitorError("tool_call_status_invalid");
   const payload = await json(response, "tool_call");
   const result = rpcResult(payload, 3, "tool_call_result_invalid");
@@ -446,6 +442,7 @@ async function paginationCheck(
   mcpUrl: string,
   call: PaginationCall,
   authorization?: string,
+  views: ToolViews = {},
 ): Promise<MonitorEvidence> {
   const pageSize = 2;
   const limitArgument = call.limitArgument ?? "limit";
@@ -455,10 +452,7 @@ async function paginationCheck(
       mcpUrl,
       id,
       "tools/call",
-      {
-        name: call.name,
-        arguments: { ...call.arguments, [limitArgument]: pageSize, offset },
-      },
+      visibleCall(views, call.name, { ...call.arguments, [limitArgument]: pageSize, offset }),
       authorization,
     );
     if (response.status !== 200) throw new MonitorError("pagination_status_invalid");
@@ -651,22 +645,24 @@ async function monitorRoute(
     const representative = REPRESENTATIVE_CALLS[route.id];
     if (!representative) throw new MonitorError("representative_call_missing");
     const pagination = PAGINATION_CALLS[route.id];
+    const catalog = check("tools-readonly", () =>
+      toolsCheck(fetchImpl, mcpUrl, route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])], route.id));
+    const views = catalog.then(result => result.evidence?.grouped ? hostedViews(route.id) : undefined);
     checks.push(
       check("initialize", () => initializeCheck(fetchImpl, mcpUrl)),
-      check("tools-readonly", () =>
-        toolsCheck(fetchImpl, mcpUrl, route.kind === "adapter" ? Object.keys(route.app.tools) : [...(route.allowedTools ?? [])], route.id)),
-      check("representative-read", () => representativeCallCheck(fetchImpl, mcpUrl, representative)),
+      catalog,
+      check("representative-read", async () => representativeCallCheck(fetchImpl, mcpUrl, representative, 0, await views)),
       check("mutation-absence", () => mutationAbsenceCheck(fetchImpl, mcpUrl, route.id)),
     );
     if (pagination) {
       checks.push(
-        check("pagination", () => paginationCheck(fetchImpl, mcpUrl, pagination)),
+        check("pagination", async () => paginationCheck(fetchImpl, mcpUrl, pagination, undefined, await views)),
       );
     }
     if (route.id === "techdata") {
       for (const [checkId, call] of Object.entries(TECHDATA_COLLECTION_CALLS)) {
-        checks.push(check(checkId, () =>
-          representativeCallCheck(fetchImpl, mcpUrl, call, 1)));
+        checks.push(check(checkId, async () =>
+          representativeCallCheck(fetchImpl, mcpUrl, call, 1, await views)));
       }
     }
   } else {
@@ -698,14 +694,16 @@ async function monitorRoute(
 function monitorFirstPartySaasMaker(fetchImpl: typeof fetch): Promise<ProductionMonitorCheck[]> {
   const app = APP_DEFINITIONS["saas-maker"];
   const url = SAAS_MAKER_FIRST_PARTY_MCP_URL;
+  const catalog = executeCheck("first-party-tools-readonly", app.id, () =>
+    toolsCheck(fetchImpl, url, Object.keys(app.tools), app.id));
+  const views = catalog.then(result => result.evidence?.grouped ? hostedViews(app.id) : undefined);
   return Promise.all([
     executeCheck("first-party-initialize", app.id, () => initializeCheck(fetchImpl, url, app.serverName)),
-    executeCheck("first-party-tools-readonly", app.id, () =>
-      toolsCheck(fetchImpl, url, Object.keys(app.tools), app.id)),
-    executeCheck("first-party-representative-read", app.id, () =>
-      representativeCallCheck(fetchImpl, url, saasMakerRepresentative, 1)),
-    executeCheck("first-party-pagination", app.id, () =>
-      paginationCheck(fetchImpl, url, saasMakerPagination)),
+    catalog,
+    executeCheck("first-party-representative-read", app.id, async () =>
+      representativeCallCheck(fetchImpl, url, saasMakerRepresentative, 1, await views)),
+    executeCheck("first-party-pagination", app.id, async () =>
+      paginationCheck(fetchImpl, url, saasMakerPagination, undefined, await views)),
   ]);
 }
 
