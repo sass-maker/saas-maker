@@ -54,7 +54,7 @@ const PUBLIC_EVALUATIONS: Readonly<Record<string, PublicEvaluationDefinition>> =
         shape: "item",
       },
     ],
-    negativeTools: ["list_watchlist", "list_manga_watchlist", "get_watchlist_enriched"],
+    negativeTools: ["get_watchlist", "get_watchlist_entry", "get_watchlist_stats"],
   },
   starboard: {
     positive: [

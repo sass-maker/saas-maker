@@ -132,7 +132,7 @@ async function nativeMcpResponse(
     "get_anime_stats", "get_manga_stats", "get_catalog_updates", "get_random_anime",
   ];
   const personalTools = [
-    "list_watchlist", "list_manga_watchlist", "list_watchlist_tags", "get_watchlist_enriched",
+    "get_watchlist", "get_watchlist_entry", "list_watchlist_tags", "get_watchlist_stats",
     "get_schedule_items", "get_schedule_timeline",
   ];
   return Response.json({
@@ -384,7 +384,7 @@ test("private OAuth tokens remain isolated across concurrent product calls", asy
     }, { authorization: "Bearer client-calorie" }), fetchImpl, authorizationFor(caloriePath)),
     handleHostedRequest(requestFor(animePath, {
       jsonrpc: "2.0", id: 4, method: "tools/call",
-      params: { name: "list_watchlist", arguments: { limit: 1 } },
+      params: { name: "get_watchlist", arguments: { limit: 1 } },
     }, { authorization: "Bearer client-anime" }), fetchImpl, authorizationFor(animePath)),
   ]);
   assert.equal(calorie.status, 200);
@@ -539,7 +539,7 @@ test("public Anime List exposes only catalog tools and rejects personal calls be
   let forwarded = false;
   const rejected = await handleHostedRequest(
     requestFor("/anime-list-public/mcp", {
-      jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_watchlist", arguments: {} },
+      jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "get_watchlist", arguments: {} },
     }),
     async () => {
       forwarded = true;
@@ -1066,13 +1066,18 @@ test("disabling Anime List writes keeps signed-in reads, filters listings and re
   const path = "/anime-list/mcp";
   const read = authorizationFor(path);
   const off = { writeProducts: ["anchor"] };
-  const listed = [{ name: "get_watchlist" }, { name: "remove_watchlist_entries" }, { name: "unknown" }];
+  const retired = ["list_watchlist", "list_manga_watchlist", "get_watchlist_enriched", "get_manga_watchlist_enriched"];
+  const listed = [...retired.map(name => ({name})), { name: "get_watchlist" }, { name: "remove_watchlist_entries" }, { name: "unknown" }];
   let calls = 0;
   const upstream: typeof fetch = async () => { calls++; return Response.json({ jsonrpc: "2.0", id: 41, result: { tools: listed } }); };
   const send = (method: string, params: object) => handleProductionRequest(requestFor(path, { jsonrpc: "2.0", id: 41, method, params }), upstream, read, undefined, off);
   assert.equal((await send("tools/call", { name: "get_watchlist", arguments: {} })).status, 200);
   const manifest = (await json(await send("tools/list", {}))).result as { tools: { name: string; securitySchemes: unknown }[] };
   assert.deepEqual(manifest.tools.map(t=>[t.name,t.securitySchemes]), [["get_watchlist",[{type:"oauth2",scopes:["anime-list.read"]}]]]);
+  for (const name of retired) {
+    const denied = await json(await send("tools/call", { name, arguments: {} }));
+    assert.equal((denied.result as {isError:boolean}).isError, true);
+  }
   const absent = await json(await send("tools/call", { name: "remove_watchlist_entries", arguments: {} }));
   assert.equal((absent.result as {isError:boolean}).isError, true);
   const alternate = await json(await send("resources/read", {}));
