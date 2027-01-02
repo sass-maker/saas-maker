@@ -1298,6 +1298,10 @@ for (const [id, before, after] of [
     const calls: unknown[] = [];
     const upstream: typeof fetch = async (input, init) => {
       const req = new Request(input, init);
+      if (route.kind === "adapter") {
+        calls.push([req.method, req.url]);
+        return Response.json({error:"fixture"}, {status:404});
+      }
       const {method, params} = await req.json() as {method:string; params:unknown};
       if (method === "tools/list") return Response.json({jsonrpc:"2.0",id:7,result:{tools:operations.map(name => {
         const required = route.toolScopes?.[name];
@@ -1310,6 +1314,10 @@ for (const [id, before, after] of [
     };
     const send = (method:string, params:unknown, grant = auth) => handleProductionRequest(
       requestFor(path, {jsonrpc:"2.0", id:7, method, params}), upstream, grant, undefined, {writeProducts});
+    if (id === "high-signal") {
+      const initialized = await json(await send("initialize", initializeRequest().params));
+      assert.match((initialized.result as {instructions:string}).instructions, /read_brief\.edition/);
+    }
     const list = await send("tools/list", {});
     assert.equal(list.status, 200);
     const {tools} = (await json(list)).result as {tools:Array<{name:string;securitySchemes:unknown;
@@ -1326,6 +1334,18 @@ for (const [id, before, after] of [
       if (route.kind === "adapter") {
         const msg = {method:"tools/call",params};
         assert.deepEqual((resolveMessage(views, msg) ?? msg).params,{name,arguments:args});
+        // Compare SDK validation, dispatched requests and errors for every
+        // operation with a synthetic missing upstream record.
+        const probe = async (call: unknown) => {
+          const response = await send("tools/call", call);
+          const payload = await json(response);
+          const result = payload.result as {structuredContent?: Record<string,unknown>};
+          if (result?.structuredContent) delete result.structuredContent.generatedAt;
+          return {status:response.status, payload, requests:calls.splice(0)};
+        };
+        const cached = await probe({name,arguments:{}});
+        assert.deepEqual(await probe(visibleCall(views,name,{})), cached, name);
+        if (name === "get_daily_brief") assert.equal(cached.requests.length,1);
         assert.equal(tool.annotations.readOnlyHint,true);
         assert.deepEqual(tool.securitySchemes,[{type:"noauth"}]);
         continue;
@@ -1357,7 +1377,10 @@ test("nested schemas retain references and cannot combine different grants", () 
   const views = hostedViews("anime-list")!;
   const schema = {type:"object", $defs:{id:{type:"integer"}},properties:{id:{$ref:"#/$defs/id"}}};
   const source = {name:"search_anime",inputSchema:schema,securitySchemes:[{type:"noauth"}]};
-  const [tool] = presentTools(views, [source]);
+  const [tool, standalone] = presentTools(views, [source,
+    {name:"set_franchise_monitor",description:"First use search_anime."}]);
+  assert.equal(standalone?.description, "First use search_titles.anime.");
+  assert.deepEqual(presentTools(views, [{name:"search_anime"}]), []);
   assert.match(JSON.stringify(tool), /#\/properties\/anime\/\$defs\/id/);
   assert.equal(schema.properties.id.$ref, "#/$defs/id");
   assert.throws(() => presentTools(views,[source,{...source,name:"search_manga",securitySchemes:[{type:"oauth2"}]}]),

@@ -78,10 +78,10 @@ export function presentTools(views: ToolViews, tools: Fields[]): Fields[] {
     for (const [key, target] of Object.entries(choices)) {
       const tool = remaining.get(target);
       if (!tool) continue;
-      const schema = tool.inputSchema;
-      if (!object(schema)) continue;
-      members.push(tool);
       remaining.delete(target);
+      const schema = tool.inputSchema;
+      if (!object(schema) || schema.type !== "object") continue;
+      members.push(tool);
       properties[key] = { ...nestedSchema(schema, key) as Fields, description: visibleInstructions(views, String(tool.description ?? tool.title ?? key)) };
     }
     if (!members.length) continue;
@@ -106,7 +106,12 @@ export function presentTools(views: ToolViews, tools: Fields[]): Fields[] {
       ...(schemes ? { securitySchemes: schemes, _meta: { securitySchemes: schemes } } : {}),
     });
   }
-  return [...result, ...remaining.values()];
+  for (const tool of remaining.values()) {
+    result.push(typeof tool.description === "string"
+      ? { ...tool, description: visibleInstructions(views, tool.description) }
+      : tool);
+  }
+  return result;
 }
 
 export function resolveMessage(views: ToolViews, message: unknown) {
