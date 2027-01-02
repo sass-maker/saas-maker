@@ -105,7 +105,8 @@ def verify(binary):
             snapshot = call("inspect_performance", {"snapshot": {}})
             assert snapshot["processes"] and all("pid" not in row and "name" not in row for row in snapshot["processes"])
             token = snapshot["processes"][0]["processToken"]
-            history = call("performance_process_history", {"process_token": token})
+            history = call("inspect_performance", {"history": {"process_token": token}})
+            assert history == call("performance_process_history", {"process_token": token})
             assert history["evidence"] == "unavailable"
             skills = call("context_skills", {"runtime": "Codex"})
             assert skills["total"] == 1 and skills["skills"][0]["policies"][0]["mode"] == "Manual only"
@@ -125,9 +126,9 @@ def verify(binary):
             assert route["matchedRuleIndex"] == 0 and route["otherMatchingRuleIndices"] == [1] and route["target"]["browser"] == "chrome"
             assert "hidden" not in json.dumps(route)
             before = call("performance_capture", {"seconds": 3})
-            after = call("performance_capture", {"seconds": 3})
+            after = call("inspect_performance", {"capture": {"seconds": 3}})
             assert before["sampleCount"] >= 2 and after["sampleCount"] >= 2
-            comparison = call("performance_compare", {"before_id": before["captureID"], "after_id": after["captureID"]})
+            comparison = call("inspect_performance", {"compare": {"before_id": before["captureID"], "after_id": after["captureID"]}})
             assert comparison["evidence"] == "derived" and "do not establish identical workloads" in comparison["limits"]
             call("performance_compare", {"before_id": "missing", "after_id": after["captureID"]}, expected_error=True)
             call("performance_snapshot", {"limit": 999}, expected_error=True)
