@@ -24,6 +24,18 @@ deliberately unavailable.
 Secure MCP Tunnel is not required for this phase. Device-only products need an
 approved local or cloud data boundary before adding a hosted connection.
 
+## Find a connection
+
+From `apps/mcp`, run `pnpm run connections` for the product inventory or
+`pnpm run connections anchor` for one product. After building, run
+`node scripts/connections.mjs` for JSON without package manager output.
+
+Each product groups its gateway routes, directly monitored HTTP endpoints
+and local CI targets. Aliases share one gateway entry. Prepared routes may
+be inactive. The inventory describes source configuration only. Use the
+monitor for availability and the authorized client for enabled tools.
+Grouping never combines grants or exposes a new endpoint.
+
 ## Local DaddyRad connection
 
 [DaddyRad](local/daddyrad/README.md) is the local Swift stdio
@@ -55,7 +67,7 @@ hosts; the planned-hostnames section below remains separate.
 | Paths | `https://hobbies-mcp.significanthobbies.com/paths/mcp` | None | Public profiles, timelines, comparisons, counts and random discovery |
 | Research Papers | `https://papers-mcp.highsignal.app/research-papers/mcp` | None | Approved public hot, sleeper, and reading-path exports only |
 | SWE Interview Prep | `https://learn-mcp.significanthobbies.com/swe-interview-prep/mcp` | OAuth, `swe-interview-prep.read`; writes `swe-interview-prep.write` after activation | Native learning-record server: adaptive daily priority, curriculum search, profile, knowledge state, courses, sessions, resources, assessments and curriculum gaps |
-| Anchor | `https://mcp.significanthobbies.com/anchor/mcp` | OAuth, `anchor.read`; mutations also require `anchor.write` | Explicitly shared account planner/history and targeted native command receipts; Codex owner flow qualified, ChatGPT refresh pending |
+| Anchor | `https://mcp.significanthobbies.com/anchor/mcp` | OAuth, `anchor.read`; activated writes require `anchor.icloud.write` | Anchor Account only. Hosted journal and device commands depend on enrollment and grants. |
 
 TechData's Research Papers tools cover workbench filters and sorting, the
 published hot and sleeper rankings, reading paths, top cited works, and author

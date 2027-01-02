@@ -15,6 +15,7 @@
     "types:check": "wrangler types --include-runtime false --check",
     "dev:worker": "wrangler dev",
     "deploy": "node scripts/deploy.mjs",
+    "connections": "pnpm run build && node scripts/connections.mjs",
     "doctor": "pnpm run build && node dist/doctor.js",
     "monitor:production": "pnpm run build && node dist/run-monitor.js",
     "eval:submission:public": "pnpm run build && node dist/run-submission-evals.js",

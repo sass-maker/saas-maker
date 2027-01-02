@@ -1,5 +1,11 @@
 # SaaS Maker MCP Connections
 
+## Connection inventory (2027-01-02)
+
+`pnpm run connections` groups gateway, direct and local entries by product.
+Anchor uses only the hosted account connection. Until rollout of the App Health
+reader in sass-maker/app-health#347, publication includes an unverified retired row for older collectors. No local Anchor probe runs.
+
 ## Paths (2026-12-27)
 
 The anonymous `/paths/mcp` adapter uses versioned public exports on paths.significanthobbies.com. Five read-only tools support discovery, evidence review, comparisons, descriptive counts and random selection. No account access or writes.

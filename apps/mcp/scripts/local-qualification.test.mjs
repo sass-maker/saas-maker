@@ -55,36 +55,36 @@ const fakeGithub = ({ stale = [], fail = [], skipped = [], inaccessible = [], mi
 test("qualifies only allowlisted completed CI steps at current main revision", async () => {
   const { requests, fetchImpl } = fakeGithub();
   const rows = await collectLocalQualification({ fetchImpl, checkedAt });
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 13);
   assert.ok(rows.every(row => row.status === "passed" && row.sourceRevision === head && row.runRevision === head && row.step));
-  assert.equal(requests.length, 41);
+  assert.equal(requests.length, 38);
   assert.equal(requests.filter(path => path === "/repos/sass-maker/saas-maker/git/ref/heads/main").length, 1);
   assert.deepEqual(redactLocalQualification(rows), rows);
 });
 
 test("distinguishes stale CI, fixture failures, missing or skipped steps, and inaccessible data", async () => {
   const { requests, fetchImpl } = fakeGithub({
-    stale: ["daddyrad", "anchor"], fail: ["pace"], skipped: ["meme-lab"],
+    stale: ["daddyrad", "posttrainllm"], fail: ["pace"], skipped: ["meme-lab"],
     inaccessible: ["High-Signal-App/techdata"], missingStep: ["app-health"], badRun: ["rolepatch"],
   });
   const rows = await collectLocalQualification({ fetchImpl, checkedAt });
   const project = id => rows.find(row => row.projectId === id);
   assert.equal(project("pace").status, "failed");
-  assert.equal(project("anchor").status, "stale");
-  assert.equal(project("anchor").runRevision, olderHead);
+  assert.equal(project("posttrainllm").status, "stale");
+  assert.equal(project("posttrainllm").runRevision, olderHead);
   assert.equal(project("daddyrad").step, null);
   for (const id of ["meme-lab", "techdata", "app-health", "rolepatch"]) {
     assert.equal(project(id).status, "unverified");
     assert.equal(project(id).step, null);
   }
   assert.equal(project("techdata").sourceRevision, null);
-  assert.ok(requests.length < 41);
+  assert.ok(requests.length < 38);
   assert.deepEqual(redactLocalQualification(rows), rows);
 });
 
 test("unavailable GitHub metadata preserves all rows without asserting device status", async () => {
   const rows = await collectLocalQualification({ fetchImpl: async () => { throw new Error("unavailable"); }, checkedAt });
-  assert.equal(rows.length, 14);
+  assert.equal(rows.length, 13);
   assert.ok(rows.every(row => row.status === "unverified" && row.sourceRevision === null && row.runId === null && row.step === null));
 });
 
@@ -112,11 +112,11 @@ test("appending preserves the protected receipt mode and existing content", asyn
   try {
     await writeFile(receiptPath, JSON.stringify({ checks: [{ evidence: "original" }] }), { mode: 0o600 });
     const { fetchImpl } = fakeGithub();
-    assert.equal(await appendLocalQualification(receiptPath, { fetchImpl, checkedAt }), 14);
+    assert.equal(await appendLocalQualification(receiptPath, { fetchImpl, checkedAt }), 13);
     assert.equal((await stat(receiptPath)).mode & 0o777, 0o600);
     const receipt = JSON.parse(await readFile(receiptPath, "utf8"));
     assert.deepEqual(receipt.checks, [{ evidence: "original" }]);
-    assert.equal(receipt.localQualification.length, 14);
+    assert.equal(receipt.localQualification.length, 13);
   } finally {
     await unlink(receiptPath);
     await rmdir(directory);
@@ -136,7 +136,11 @@ test("flagged wire extension is redacted, complete, and fail-closed", async () =
   const augmented = { ...receipt, localQualification: rows.map(row => ({ ...row, logs: "private evidence" })) };
   assert.deepEqual(buildPublication(augmented, env), buildPublication(receipt, env));
   const publication = buildPublication(augmented, enabled);
-  assert.deepEqual(publication.localQualification, rows);
+  assert.deepEqual(publication.localQualification, [...rows, {
+    projectId: "anchor", repo: "Significant-Hobbies/anchor", workflow: "native-review.yml",
+    checkedAt, status: "unverified", runId: null, sourceRevision: null, runRevision: null, step: null,
+  }]);
+  assert.equal(rows.some(row => row.projectId === "anchor"), false);
   assert.deepEqual(publication.summary, receipt.summary);
   assert.ok(!JSON.stringify(publication).includes("private evidence"));
   assert.deepEqual(buildPublication(receipt, enabled), buildPublication(receipt, env));
@@ -151,4 +155,14 @@ test("flagged wire extension is redacted, complete, and fail-closed", async () =
   ]) {
     assert.throws(() => buildPublication({ ...receipt, localQualification: invalid }, enabled), /MCP/);
   }
+});
+
+test("inventory groups product transports and keeps Anchor hosted only", async () => {
+  const { connectionInventory } = await import("./connection-inventory.mjs");
+  const inventory = connectionInventory();
+  assert.deepEqual(inventory.anchor.map(row => row.endpoint), ["https://mcp.significanthobbies.com/anchor/mcp"]);
+  assert.deepEqual(inventory["app-health"].map(row => row.transport), ["gateway", "direct", "local"]);
+  assert.equal(inventory["saas-maker"].find(row => row.transport === "gateway").endpoint, null);
+  assert.equal(inventory["anime-list"].length, 2);
+  assert.equal(Object.values(inventory).flat().filter(row => row.transport === "local").length, localTargets.length);
 });
