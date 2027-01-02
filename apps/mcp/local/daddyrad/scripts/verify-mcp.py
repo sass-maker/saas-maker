@@ -86,7 +86,10 @@ def verify(binary):
             process.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
             process.stdin.flush()
             tools = request("tools/list", {})["tools"]
-            assert len(tools) == 13
+            assert len(tools) == 8
+            options = {tool["name"]: set(tool["inputSchema"]["properties"]) for tool in tools}
+            assert options["read_activity"] == {"apps", "browser", "overview"}
+            assert options["inspect_performance"] == {"snapshot", "history", "capture", "compare"}
             assert [tool["name"] for tool in tools if not tool["annotations"]["readOnlyHint"]] == ["smart_cleanup_review"]
             assert all(not tool["annotations"]["destructiveHint"] for tool in tools)
             capabilities = call("daddy_capabilities")
@@ -95,7 +98,11 @@ def verify(binary):
             assert not capabilities["smartCleanup"]
             for name in ("smart_cleanup_review", "smart_cleanup_summary", "activity_overview", "browser_history", "device_usage"):
                 call(name, expected_error=True)
-            snapshot = call("performance_snapshot")
+            for key in ("overview", "apps", "browser"):
+                call("read_activity", {key: {}}, expected_error=True)
+            for args in ({}, {"snapshot": {}, "history": {}}, {"snapshot": {"limit": 999}}, {"review": {}}):
+                call("inspect_performance", args, expected_error=True)
+            snapshot = call("inspect_performance", {"snapshot": {}})
             assert snapshot["processes"] and all("pid" not in row and "name" not in row for row in snapshot["processes"])
             token = snapshot["processes"][0]["processToken"]
             history = call("performance_process_history", {"process_token": token})

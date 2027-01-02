@@ -21,7 +21,8 @@ public actor Diagnostics {
 
     public func call(_ name: String, arguments: [String: Value] = [:]) async -> CallTool.Result {
         do {
-            guard let tool = ToolCatalog.tools.first(where: { $0.name == name }),
+            let (name, arguments) = try ToolCatalog.resolve(name, arguments)
+            guard let tool = ToolCatalog.operations.first(where: { $0.name == name }),
                   case .object(let schema) = tool.inputSchema, case .object(let props) = schema["properties"],
                   arguments.keys.allSatisfy({ props[$0] != nil }) else { throw DiagnosticError("Unknown tool or argument.") }
             let payload: Value

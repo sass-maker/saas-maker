@@ -93,18 +93,22 @@ Check source counts, `partial` and `unavailable` before inferring inactivity.
 
 ## Tools
 
-| Tool | Evidence and use |
+For a grouped operation, pass one named object. For example, call
+`inspect_performance` with `{"snapshot":{"limit":5}}`. Original operation
+names remain callable for existing clients.
+
+| Tool or option | Evidence and use |
 | --- | --- |
 | `daddy_capabilities` | Selected scopes, privacy mode, engines and limits. |
 | `smart_cleanup_summary` | Read exported cleanup totals and history with `--smart-cleanup`. |
 | `smart_cleanup_review` | Open DaddyRad and request review with `--smart-cleanup`. No cleanup is performed. |
-| `activity_overview` | Top apps and sites in one time window. |
-| `browser_history` | Recent visits or ranked domains, filtered by browser or domain including subdomains. |
-| `device_usage` | App totals or sessions by bundle ID, with overlapping intervals counted once in total time. |
-| `performance_snapshot` | Native system CPU/memory/thermal and top processes; default 15, maximum 50. CPU rates may need a second sample. |
-| `performance_process_history` | Resident-memory trend for a snapshot's opaque process token. Request snapshots every 10–20 seconds; gaps over 30 seconds reset continuity. |
-| `performance_capture` | 3–120 seconds of native sampling with existing diagnostic and fan-investigation analysis. |
-| `performance_compare` | Resource comparison for two retained capture IDs. Measurement comparability does not establish identical work or causation. |
+| `read_activity.overview` | Top apps and sites in one time window. |
+| `read_activity.browser` | Recent visits or ranked domains, filtered by browser or domain including subdomains. |
+| `read_activity.apps` | App totals or sessions by bundle ID, with overlapping intervals counted once in total time. |
+| `inspect_performance.snapshot` | Native system CPU/memory/thermal and top processes; default 15, maximum 50. CPU rates may need a second sample. |
+| `inspect_performance.history` | Resident-memory trend for a snapshot's opaque process token. Request snapshots every 10–20 seconds; gaps over 30 seconds reset continuity. |
+| `inspect_performance.capture` | 3–120 seconds of native sampling with existing diagnostic and fan-investigation analysis. |
+| `inspect_performance.compare` | Resource comparison for two retained capture IDs. Measurement comparability does not establish identical work or causation. |
 | `context_skills` | Runtime exposure, manual/implicit policy and conflicts. Optional runtime filter and pagination, maximum 50 rows. |
 | `storage_analyze` | Metadata classification and project ownership/review consequences inside a selected storage root; maximum 50 findings. |
 | `browser_explain_route` | First matching rule, other matching rules, fallback and profile support for supplied `RouterConfig`. |
