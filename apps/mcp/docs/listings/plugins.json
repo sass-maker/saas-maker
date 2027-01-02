@@ -168,12 +168,12 @@
         "positive": [
           {
             "prompt": "Show one available anime from the public catalog.",
-            "expectedTool": "search_anime",
+            "expectedTool": "search_titles",
             "expectedResult": "A bounded page of public anime records."
           },
           {
             "prompt": "Show one available manga from the public catalog.",
-            "expectedTool": "search_manga",
+            "expectedTool": "search_titles",
             "expectedResult": "A bounded page of public manga records."
           },
           {
@@ -183,12 +183,12 @@
           },
           {
             "prompt": "Pick one random anime.",
-            "expectedTool": "get_random_anime",
+            "expectedTool": "search_titles",
             "expectedResult": "A bounded random public anime result."
           },
           {
             "prompt": "Show details for the first anime result.",
-            "expectedTool": "get_anime_detail",
+            "expectedTool": "get_title",
             "expectedResult": "One exact public anime detail selected by the prior identifier."
           }
         ],
@@ -236,27 +236,27 @@
         "positive": [
           {
             "prompt": "Find public TypeScript repositories related to MCP.",
-            "expectedTool": "search_repositories",
+            "expectedTool": "find_repositories",
             "expectedResult": "A bounded public repository page with provenance and pagination."
           },
           {
             "prompt": "Show the first repository in more detail.",
-            "expectedTool": "get_repository",
+            "expectedTool": "inspect_repositories",
             "expectedResult": "One public catalog entry matching the prior stable identifier."
           },
           {
             "prompt": "Preview https://github.com/modelcontextprotocol/typescript-sdk.",
-            "expectedTool": "preview_project",
+            "expectedTool": "inspect_repositories",
             "expectedResult": "A read-only public GitHub project preview that is not saved."
           },
           {
             "prompt": "Show public adoption evidence for React.",
-            "expectedTool": "inspect_tool_adoption",
+            "expectedTool": "explore_adoption",
             "expectedResult": "Bounded evidence-backed tool adoption records."
           },
           {
             "prompt": "Search public repositories for zzz-no-review-match-zzz.",
-            "expectedTool": "search_repositories",
+            "expectedTool": "find_repositories",
             "expectedResult": "A successful empty page without fabricated repositories."
           }
         ],
@@ -373,27 +373,27 @@
         "positive": [
           {
             "prompt": "Find public hands-on hobbies for weekends.",
-            "expectedTool": "search_hobbies",
+            "expectedTool": "explore_hobbies",
             "expectedResult": "A bounded public hobby taxonomy page."
           },
           {
             "prompt": "Find public experiences involving the Northern Lights.",
-            "expectedTool": "search_experiences",
+            "expectedTool": "explore_experiences",
             "expectedResult": "A bounded page of public experience ideas."
           },
           {
             "prompt": "Show the first experience and its first steps.",
-            "expectedTool": "get_experience",
+            "expectedTool": "explore_experiences",
             "expectedResult": "One public experience selected by the prior slug."
           },
           {
             "prompt": "Show an available public hobby timeline.",
-            "expectedTool": "search_public_timelines",
+            "expectedTool": "explore_timelines",
             "expectedResult": "Only timelines whose current visibility is PUBLIC."
           },
           {
             "prompt": "Search hobbies for zzz-no-review-match-zzz.",
-            "expectedTool": "search_hobbies",
+            "expectedTool": "explore_hobbies",
             "expectedResult": "A successful empty page without fabricated hobbies."
           }
         ],
@@ -441,17 +441,17 @@
         "positive": [
           {
             "prompt": "Show current hot research papers.",
-            "expectedTool": "list_hot_papers",
+            "expectedTool": "browse_paper_rankings",
             "expectedResult": "A bounded page from the approved public hot-paper export."
           },
           {
             "prompt": "Show under-recognized papers worth reading.",
-            "expectedTool": "list_sleepers",
+            "expectedTool": "browse_paper_rankings",
             "expectedResult": "A bounded page from the approved public sleeper export."
           },
           {
             "prompt": "Show only arXiv papers in the current hot list.",
-            "expectedTool": "list_hot_papers",
+            "expectedTool": "browse_paper_rankings",
             "expectedResult": "A source-filtered bounded result when source metadata is available."
           },
           {
@@ -461,7 +461,7 @@
           },
           {
             "prompt": "List hot papers starting far beyond the available records.",
-            "expectedTool": "list_hot_papers",
+            "expectedTool": "browse_paper_rankings",
             "expectedResult": "A successful empty page without fabricated papers."
           }
         ],
@@ -512,27 +512,27 @@
         "positive": [
           {
             "prompt": "What should I learn today?",
-            "expectedTool": "get_daily_learning_priority",
+            "expectedTool": "review_learning",
             "expectedResult": "One product-owned recovery, retention, or progression priority with rationale, evidence, and a deep link."
           },
           {
             "prompt": "Show my SWE interview-prep progress.",
-            "expectedTool": "get_learning_progress",
+            "expectedTool": "review_learning",
             "expectedResult": "The signed-in account's read-only mastery, review, drill, and recent-activity summary."
           },
           {
             "prompt": "Quiz me on my current concept before we move on.",
-            "expectedTool": "get_current_learning_check",
+            "expectedTool": "review_learning",
             "expectedResult": "Answer-free prompts for the current concept, asked one at a time, plus the exact product action for evidence-backed completion."
           },
           {
             "prompt": "Find systems topics in the SWE interview curriculum.",
-            "expectedTool": "search_curriculum",
+            "expectedTool": "explore_curriculum",
             "expectedResult": "A bounded mixed curriculum page matching systems."
           },
           {
             "prompt": "Search the curriculum for zzz-no-review-match-zzz.",
-            "expectedTool": "search_curriculum",
+            "expectedTool": "explore_curriculum",
             "expectedResult": "A successful empty page without fabricated topics."
           }
         ],
@@ -581,27 +581,27 @@
         "positive": [
           {
             "prompt": "Find public SaaS Maker products related to CodeVetter.",
-            "expectedTool": "search_public_products",
+            "expectedTool": "explore_studio",
             "expectedResult": "A bounded page from the privacy-checked public product catalog."
           },
           {
             "prompt": "Show the public CodeVetter product record.",
-            "expectedTool": "get_public_product",
+            "expectedTool": "explore_studio",
             "expectedResult": "The exact public product identified by codevetter."
           },
           {
             "prompt": "List SaaS Maker's public agent surfaces.",
-            "expectedTool": "list_public_surfaces",
+            "expectedTool": "explore_studio",
             "expectedResult": "A bounded list of published agent-readable surfaces."
           },
           {
             "prompt": "List SaaS Maker's published learnings.",
-            "expectedTool": "list_public_learnings",
+            "expectedTool": "explore_studio",
             "expectedResult": "A bounded page of public learning articles."
           },
           {
             "prompt": "Search public products for zzz-no-review-match-zzz.",
-            "expectedTool": "search_public_products",
+            "expectedTool": "explore_studio",
             "expectedResult": "A successful empty page without fabricated products."
           }
         ],

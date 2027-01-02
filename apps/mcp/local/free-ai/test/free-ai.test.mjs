@@ -76,7 +76,7 @@ test("local MCP tools filter and page a fetched snapshot and use exact IDs", asy
   const client = new Client({ name: "free-ai-local-test", version: "1.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
-    const listed = await client.callTool({ name: "list_free_ai_models", arguments: { type: "chat", tool_calling: true, limit: 1, offset: 0 } });
+    const listed = await client.callTool({ name: "free_ai_models", arguments: { list: { type: "chat", tool_calling: true, limit: 1, offset: 0 } } });
     const result = listed.structuredContent;
     assert.deepEqual(result.items.map(({ id }) => id), ["chat-one"]);
     assert.equal(result.total, 1);
@@ -93,7 +93,7 @@ test("local MCP tools filter and page a fetched snapshot and use exact IDs", asy
     assert.deepEqual(embedding.structuredContent.items.map(({ id }) => id), ["embed-one"]);
     assert.equal(embedding.structuredContent.items[0].dimensions, 1024);
 
-    const detail = await client.callTool({ name: "get_free_ai_model", arguments: { id: "embed-one" } });
+    const detail = await client.callTool({ name: "free_ai_models", arguments: { detail: { id: "embed-one" } } });
     assert.equal(detail.structuredContent.item.id, "embed-one");
     assert.equal(detail.structuredContent.item.type, "embedding");
     const badLimit = await client.callTool({ name: "list_free_ai_models", arguments: { limit: 51 } });
@@ -102,6 +102,10 @@ test("local MCP tools filter and page a fetched snapshot and use exact IDs", asy
     assert.equal(badId.isError, true);
     const missing = await client.callTool({ name: "get_free_ai_model", arguments: { id: "not-present" } });
     assert.equal(missing.isError, true);
+    for (const args of [{}, {list:{},detail:{id:"embed-one"}}, {list:{limit:51}}, {list:{},other:{}}]) {
+      const invalid = await client.callTool({name:"free_ai_models",arguments:args});
+      assert.equal(invalid.isError,true);
+    }
     assert.equal(calls, 5);
   } finally {
     await client.close();
@@ -133,7 +137,7 @@ test("routing status is anonymous and preserves the reported fallback order", as
   const client = new Client({ name: "free-ai-routing-test", version: "1.0.0" });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
-    const result = await client.callTool({ name: "get_free_ai_routing_status", arguments: {} });
+    const result = await client.callTool({ name: "free_ai_routing", arguments: { status: {} } });
     assert.equal(result.isError, undefined);
     assert.deepEqual(result.structuredContent.routing, routing);
     assert.equal(result.structuredContent.source.url, FREE_AI_ROUTING_STATUS_URL);
@@ -216,12 +220,10 @@ test("routing ledger is fixed-origin, explicitly project-scoped, bounded, and pr
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(tools.map(({ name }) => name), [
-      "list_free_ai_models", "get_free_ai_model", "get_free_ai_routing_ledger", "get_free_ai_routing_status",
-      "get_free_ai_provider_stats",
-      "get_free_ai_benchmark_optimizer",
+      "free_ai_models", "free_ai_routing", "get_free_ai_benchmark_optimizer",
     ]);
     const populated = await client.callTool({
-      name: "get_free_ai_routing_ledger", arguments: { project_id: "meme-lab", days: 2 },
+      name: "free_ai_routing", arguments: { ledger: { project_id: "meme-lab", days: 2 } },
     });
     assert.notEqual(populated.isError, true);
     assert.equal(populated.structuredContent.source.service, "Free AI");
@@ -334,8 +336,8 @@ test("provider stats expose only the public status table and preserve unavailabl
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.find(({ name }) => name === "get_free_ai_provider_stats").annotations.readOnlyHint, true);
-    const result = await client.callTool({ name: "get_free_ai_provider_stats", arguments: {} });
+    assert.equal(tools.find(({ name }) => name === "free_ai_routing").annotations.readOnlyHint, true);
+    const result = await client.callTool({ name: "free_ai_routing", arguments: { providers: {} } });
     assert.equal(result.isError, undefined);
     assert.deepEqual(result.structuredContent, {
       source: { service: "Free AI", url: FREE_AI_PROVIDER_STATS_URL, retrievedAt: "2026-12-02T15:00:00.000Z" },

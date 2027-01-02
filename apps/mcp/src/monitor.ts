@@ -288,7 +288,7 @@ async function mcpPost(
   protocolVersion = PROTOCOL_VERSION,
 ): Promise<Response> {
   const target = new URL(url);
-  const hosted = hostedRoute(target.pathname, target.hostname);
+  const hosted = url === SAAS_MAKER_FIRST_PARTY_MCP_URL ? HOSTED_ROUTES["/saas-maker/mcp"] : hostedRoute(target.pathname, target.hostname);
   const views = hosted && hostedViews(hosted.id);
   if (views && method === "tools/call" && typeof params.name === "string") {
     params = visibleCall(views, params.name, params.arguments);
@@ -701,7 +701,7 @@ function monitorFirstPartySaasMaker(fetchImpl: typeof fetch): Promise<Production
   return Promise.all([
     executeCheck("first-party-initialize", app.id, () => initializeCheck(fetchImpl, url, app.serverName)),
     executeCheck("first-party-tools-readonly", app.id, () =>
-      toolsCheck(fetchImpl, url, Object.keys(app.tools))),
+      toolsCheck(fetchImpl, url, Object.keys(app.tools), app.id)),
     executeCheck("first-party-representative-read", app.id, () =>
       representativeCallCheck(fetchImpl, url, saasMakerRepresentative, 1)),
     executeCheck("first-party-pagination", app.id, () =>
@@ -721,18 +721,57 @@ const HIGH_SIGNAL_TOOLS = [
 ];
 // RolePatch composes resume, tracker, career and career-resume MCP tools.
 // The catalog is public, even though private operations need account consent.
+// During independent releases accept either complete contract. Never accept
+// a mixture of legacy names and grouped tools or a partial group.
+const ROLEPATCH_OPTIONS: Record<string, Record<string,string>> = {
+  rolepatch_resume_utilities: {
+    job: "rolepatch_resolve_job",
+    keywords: "rolepatch_check_keywords",
+    pdf: "rolepatch_render_resume_pdf"
+  },
+  rolepatch_read_career: {
+    profiles: "rolepatch_profiles_list",
+    profile: "rolepatch_profiles_get",
+    records: "rolepatch_career_records_list",
+    record: "rolepatch_career_records_get"
+  },
+  rolepatch_edit_career: {
+    create_profile: "rolepatch_profiles_create",
+    update_profile: "rolepatch_profiles_update",
+    archive_profile: "rolepatch_profiles_archive",
+    save_record: "rolepatch_career_records_upsert",
+    import_records: "rolepatch_career_records_bulk_upsert",
+    delete_record: "rolepatch_career_records_delete"
+  },
+  rolepatch_read_applications: {
+    applications: "rolepatch_applications_list",
+    application: "rolepatch_applications_get",
+    events: "rolepatch_application_events_list"
+  },
+  rolepatch_edit_applications: {
+    create: "rolepatch_applications_create",
+    update: "rolepatch_applications_update",
+    delete: "rolepatch_applications_delete",
+    import: "rolepatch_applications_bulk_upsert",
+    add_event: "rolepatch_application_events_add"
+  },
+  rolepatch_read_materials: {
+    materials: "rolepatch_materials_list",
+    material: "rolepatch_materials_get",
+    versions: "rolepatch_resume_versions_list",
+    version: "rolepatch_resume_versions_get"
+  },
+  rolepatch_edit_materials: {
+    save_material: "rolepatch_materials_upsert",
+    delete_material: "rolepatch_materials_delete",
+    save_version: "rolepatch_resume_versions_save",
+    update_version: "rolepatch_resume_versions_update",
+    archive_version: "rolepatch_resume_versions_archive"
+  }
+};
 const ROLEPATCH_TOOLS = [
-  "rolepatch_resume_profiles", "rolepatch_resolve_job", "rolepatch_tailor_resume",
-  "rolepatch_render_resume_pdf", "rolepatch_check_keywords", "rolepatch_applications_list",
-  "rolepatch_applications_get", "rolepatch_applications_create", "rolepatch_applications_update",
-  "rolepatch_applications_delete", "rolepatch_applications_bulk_upsert", "rolepatch_application_events_list",
-  "rolepatch_application_events_add", "rolepatch_materials_list", "rolepatch_materials_get",
-  "rolepatch_materials_upsert", "rolepatch_materials_delete", "rolepatch_profiles_list",
-  "rolepatch_profiles_get", "rolepatch_profiles_create", "rolepatch_profiles_update",
-  "rolepatch_profiles_archive", "rolepatch_career_records_list", "rolepatch_career_records_get",
-  "rolepatch_career_records_upsert", "rolepatch_career_records_bulk_upsert", "rolepatch_career_records_delete",
-  "rolepatch_generate_resume", "rolepatch_resume_versions_list", "rolepatch_resume_versions_get",
-  "rolepatch_resume_versions_save", "rolepatch_resume_versions_update", "rolepatch_resume_versions_archive",
+  "rolepatch_resume_profiles", "rolepatch_tailor_resume", "rolepatch_generate_resume",
+  ...Object.values(ROLEPATCH_OPTIONS).flatMap(options => Object.values(options)),
 ];
 const ROLEPATCH_SCOPES = [
   "resume", "profile:read", "profile:write", "answers:sensitive",
@@ -840,6 +879,23 @@ async function directToolsCheck(
     }
     return tool.name;
   });
+  if (url === ROLEPATCH_MCP && names.some(name => Object.hasOwn(ROLEPATCH_OPTIONS, name))) {
+    const operations = result.tools.flatMap(value => {
+      const tool = asRecord(value, "tool_shape_invalid");
+      const name = String(tool.name);
+      if (!Object.hasOwn(ROLEPATCH_OPTIONS, name)) return [name];
+      const options = ROLEPATCH_OPTIONS[name]!;
+      const keys = Object.keys(asRecord(asRecord(tool.inputSchema, "tool_shape_invalid").properties, "tool_shape_invalid"));
+      if (keys.length !== Object.keys(options).length || keys.some(key => !Object.hasOwn(options,key))) {
+        throw new MonitorError("tool_catalog_parity_invalid");
+      }
+      return Object.values(options);
+    });
+    if (!Object.keys(ROLEPATCH_OPTIONS).every(name => names.includes(name))) {
+      throw new MonitorError("tool_catalog_parity_invalid");
+    }
+    names.splice(0, names.length, ...operations);
+  }
   if (new Set(names).size !== names.length || !expected.every((name) => names.includes(name)) ||
       names.length !== expected.length) {
     throw new MonitorError("tool_catalog_parity_invalid");

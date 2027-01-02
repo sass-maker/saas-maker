@@ -2,6 +2,96 @@ import { animeViews, group, type ToolViews } from "./tool-views.js";
 
 const views = new Map<string, ToolViews>([
   ["anime-list", animeViews],
+  ["swe-interview-prep", {
+    review_learning: group("Check today's priority, progress, profile or assessment history", {
+      priority: "get_daily_learning_priority", progress: "get_learning_progress",
+      check: "get_current_learning_check", baseline: "get_initial_assessment_plan",
+      attempts: "get_recent_attempts", profile: "get_learning_profile", knowledge: "get_knowledge_state",
+      assessments: "get_assessment_history",
+    }),
+    explore_curriculum: group("Find lessons, roadmaps, resources and curriculum gaps", {
+      search: "search_curriculum", lesson: "get_curriculum_item", roadmaps: "list_learning_roadmaps",
+      resource: "get_learning_resource", resources: "list_learning_resources", gaps: "list_curriculum_gaps",
+    }),
+    read_coursework: group("Read courses, learning sessions and study history", {
+      course: "get_course", courses: "list_courses", session: "get_learning_session", history: "get_learning_history",
+    }),
+    explore_practice: group("Browse system design cases, scale tools and Software Wars", {
+      status: "get_software_wars_status", leaderboard: "get_software_wars_leaderboard",
+      scale: "browse_scale_toolkit", cases: "search_system_design_cases", detail: "get_system_design_case",
+    }),
+    plan_learning: group("Update the learning profile, priority or a course", {
+      profile: "update_learning_profile", priority: "override_daily_learning_priority",
+      create_course: "create_course", edit_course: "update_course",
+    }),
+    record_study: group("Start, update or complete a learning session or submit an assessment", {
+      start: "start_learning_session", update: "update_learning_session", complete: "complete_learning_session",
+      assessment: "submit_assessment",
+    }),
+    maintain_curriculum: group("Save learning resources or report and update curriculum gaps", {
+      save_resource: "save_learning_resource", edit_resource: "update_learning_resource",
+      report_gap: "report_curriculum_gap", edit_gap: "update_curriculum_gap",
+    }),
+  }],
+  ["starboard", {
+    find_repositories: group("Search repositories, find related projects or check catalog updates", {
+      search: "search_repositories", related: "get_related_repositories", updates: "list_catalog_updates",
+    }),
+    inspect_repositories: group("Inspect, preview or compare public projects", {
+      detail: "get_repository", preview: "preview_project", compare: "compare_repositories",
+    }),
+    explore_adoption: group("Inspect tool adoption or list repositories using a tool", {
+      evidence: "inspect_tool_adoption", repositories: "list_repositories_using_tool",
+    }),
+  }],
+  ["significant-hobbies", {
+    explore_hobbies: group("Find hobbies or open one by ID", { search: "search_hobbies", detail: "get_hobby" }),
+    explore_experiences: group("Find experiences or open one by ID", { search: "search_experiences", detail: "get_experience", collection: "get_experience_collection", article: "get_public_journal_article" }),
+    explore_timelines: group("Find public timelines or open one by ID", {
+      search: "search_public_timelines", detail: "get_public_timeline",
+    }),
+  }],
+  ["saas-maker", {
+    explore_funding: group("Find public funding programs or read a program", {
+      search: "search_public_funding_programs", detail: "get_public_funding_program",
+    }),
+    explore_launchdesk: group("Find launch destinations or read a listing", {
+      search: "search_public_launchdesk_destinations", detail: "get_public_launchdesk_destination",
+    }),
+    explore_studio: group("Read public products, surfaces and published learnings", {
+      search: "search_public_products", product: "get_public_product",
+      surfaces: "list_public_surfaces", learnings: "list_public_learnings",
+    }),
+  }],
+  ["paths", {
+    explore_lives: group("Find or open a public biography", {
+      search: "search_lives", detail: "get_life", random: "random_life",
+    }),
+    analyze_lives: group("Compare biographies or count patterns across the archive", {
+      compare: "compare_lives", patterns: "find_patterns",
+    }),
+  }],
+  ["setline", {
+    read_training_plan: group("Review the training programme or workout templates", {
+      programme: "get_training_programme", templates: "list_workout_templates",
+    }),
+    review_workouts: group("Read workout history, a session or progress", {
+      history: "list_workout_history", session: "get_workout_session", progress: "get_progress_summary",
+    }),
+  }],
+  ["research-papers", {
+    browse_paper_rankings: group("Read published hot or sleeper paper rankings", {
+      hot: "list_hot_papers", sleepers: "list_sleepers",
+    }),
+  }],
+  ["anime-list-public", {
+    search_titles: group("Search the public anime or manga catalog or pick a random anime", {
+      anime: "search_anime", manga: "search_manga", random: "get_random_anime",
+    }),
+    get_title: group("Look up a public anime or manga title", {
+      anime: "get_anime_detail", manga: "get_manga_detail",
+    }),
+  }],
   ["high-signal", {
     read_brief: group("Read a daily brief or a section, or find available dates", {
       edition: "get_daily_brief", dates: "list_public_brief_dates", section: "browse_daily_brief_section",

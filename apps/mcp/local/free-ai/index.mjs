@@ -1,3 +1,4 @@
+import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { resolve } from "node:path";
@@ -323,7 +324,14 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     { capabilities: { tools: {} }, instructions: "Local read-only access to Free AI's anonymous public model catalogue, current routing status, provider statistics, the published benchmark fixture, and project-scoped aggregate routing ledger. These tools issue only fixed-origin GET requests to ai-gateway.sassmaker.com; they never call inference or use credentials. The ledger is limited to explicit meme-lab and knowledge-base project IDs and at most seven days. Its privacy fields state that prompt text and request IDs are not stored. An empty cohort means no matching aggregate rows were returned for that requested window; it does not establish service health or activity outside the window. Model capabilities and routing fields are source-declared, not independently verified." },
   );
 
-  server.registerTool("list_free_ai_models", {
+  const operations = new Map();
+  function operation(name, config, run) {
+    // Cached calls still use the original SDK validation and handler.
+    server.registerTool(name, config, run);
+    operations.set(name, { config, run });
+  }
+
+  operation("list_free_ai_models", {
     title: "List Free AI models",
     description: "List models from Free AI's anonymous public /v1/models catalogue. Filter by exact provider, model type, text, or published capabilities/status. Offset and limit page the current retrieved snapshot because the source endpoint itself has no pagination. Capability and routing fields are source-declared, not independently verified.",
     inputSchema: listInput,
@@ -339,7 +347,7 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     return toolResponse(listOutput.parse({ source, items, total: filtered.length, limit, offset, hasMore: offset + items.length < filtered.length }));
   });
 
-  server.registerTool("get_free_ai_model", {
+  operation("get_free_ai_model", {
     title: "Get Free AI model",
     description: "Look up one model by exact public catalogue ID. The full catalogue is retrieved and matched locally because Free AI publishes no per-model lookup endpoint. Capability and routing fields are source-declared, not independently verified.",
     inputSchema: { id: z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9._:/-]+$/) },
@@ -352,7 +360,7 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     return toolResponse(detailOutput.parse({ source, item }));
   });
 
-  server.registerTool("get_free_ai_routing_ledger", {
+  operation("get_free_ai_routing_ledger", {
     title: "Get Free AI project routing ledger",
     description: "Read Free AI's public aggregate routing ledger for exactly one supported project (meme-lab or knowledge-base) and a bounded 1–7 day window. This fixed-origin GET never calls inference and returns no prompt text or request IDs. An empty coverage cohort is shown as empty with its requested project, window, and zero counts; it is not evidence that the service is healthy or that there was no traffic outside that window.",
     inputSchema: {
@@ -366,7 +374,7 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     return toolResponse(routingLedgerOutput.parse({ source, ledger }));
   });
 
-  server.registerTool("get_free_ai_routing_status", {
+  operation("get_free_ai_routing_status", {
     title: "Get Free AI routing status",
     description: "Read Free AI's current public fallback order and each model's reported status, latency, headroom, reasons, and cooldown. This GET calls no model and uses no provider quota. Status is reported by the source at its generation time.",
     inputSchema: {},
@@ -380,7 +388,7 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     };
   });
 
-  server.registerTool("get_free_ai_provider_stats", {
+  operation("get_free_ai_provider_stats", {
     title: "Get Free AI provider statistics",
     description: "Read the public provider table from the Free AI status page. Returns model availability, routing attempts, success rates, average latency, and public quota status in descending attempt order. Missing measurements and latency or success without attempt history are null. This GET runs no model inference.",
     inputSchema: {},
@@ -394,7 +402,7 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     };
   });
 
-  server.registerTool("get_free_ai_benchmark_optimizer", {
+  operation("get_free_ai_benchmark_optimizer", {
     title: "Get Free AI benchmark and workload routing fixture",
     description: "Read the public Benchmark & Cost Optimizer fixture. Returns model comparisons, workload route recommendations, published experiment examples, and the cost basis. These are synthetic benchmark examples with the fixture's generation timestamp.",
     inputSchema: {},
@@ -421,6 +429,38 @@ export function createFreeAiServer({ fetchImpl = fetch, now = () => new Date() }
     };
   });
 
+  const tools = [];
+  function group(name, title, members) {
+    const options = Object.entries(members).map(([key, target]) => {
+      const { config, run } = operations.get(target);
+      return { key, run, config, schema: z.strictObject(config.inputSchema).describe(config.description) };
+    });
+    const inputSchema = z.strictObject(Object.fromEntries(options.map(({key, schema}) => [key, schema.optional()])));
+    const description = title + ". Supply exactly one named option with its arguments.";
+    const annotations = options[0].config.annotations;
+    server.registerTool(name, { title, description, inputSchema, annotations }, async args => {
+      const selected = options.filter(({key}) => Object.hasOwn(args, key));
+      if (selected.length !== 1) throw new Error("Supply exactly one supported option.");
+      const {key, run, config} = selected[0];
+      const response = await run(args[key]);
+      config.outputSchema.parse(response.structuredContent);
+      return response;
+    });
+    tools.push({ name, title, description, annotations, inputSchema: {
+      ...z.toJSONSchema(inputSchema, { io: "input" }), minProperties: 1, maxProperties: 1,
+    }});
+  }
+  group("free_ai_models", "Browse Free AI models or inspect one by ID", {
+    list: "list_free_ai_models", detail: "get_free_ai_model",
+  });
+  group("free_ai_routing", "Inspect routing status, providers or the public project ledger", {
+    status: "get_free_ai_routing_status", providers: "get_free_ai_provider_stats", ledger: "get_free_ai_routing_ledger",
+  });
+  const benchmark = "get_free_ai_benchmark_optimizer";
+  const {config} = operations.get(benchmark);
+  tools.push({ ...config, name: benchmark, inputSchema: {type:"object",properties:{}},
+    outputSchema: z.toJSONSchema(config.outputSchema) });
+  server.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools }));
   return server;
 }
 
