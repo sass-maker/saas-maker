@@ -75,7 +75,7 @@ function scan(repo, ref, remote) {
   if (!files.length) throw Error("No source files in " + repo);
   const input = files.map(file => file.oid + "\n").join("");
   // One batch for the selected blobs, regardless of repository size.
-  if (remote) git(repo, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--stdin", "origin"], input);
+  if (remote) git(repo, ["fetch", "--quiet", "--refetch", "--no-filter", "--no-tags", "--no-write-fetch-head", "--stdin", "origin"], input);
   const data = git(repo, ["cat-file", "--batch"], input);
   let offset = 0;
   for (const file of files) {
