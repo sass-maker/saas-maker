@@ -107,13 +107,13 @@ export async function publishMonitor(receipt, { env = process.env, fetchImpl = f
   async function send(body) {
     try {
       return await fetchImpl(endpoint, {
-      method: "POST",
+        method: "POST",
         body,
         redirect: "error",
         signal: AbortSignal.timeout(30_000),
         headers: { authorization: "Bearer " + token, "content-type": "application/json" },
       });
-      } catch { throw new Error("Monitor publication request failed"); }
+    } catch { throw new Error("Monitor publication request failed"); }
   }
   let result = await send(body);
   // The deployed v1 collector rejects the entire batch for a new plugin.
