@@ -32,3 +32,14 @@
   Run `pnpm check:daddyrad`
   on macOS for changes to this connection. Keep the exact engine revisions in
   `Package.swift` and `engine-revisions.json` aligned.
+
+
+## MCP discovery changes
+
+Run `pnpm run capabilities` before adding a tool. Search the existing operations
+and options in `capabilities.lock`. Prefer a typed option within an existing
+task when authority and effects match. Explain any new top-level name, its
+owner, classification and grants in the PR. Include an example of a denied call.
+Review the exact contract diff and update only the intended lines. Never
+refresh the baseline just to clear a failure. Run `pnpm check` before landing.
+See [the review workflow](README.md#review-mcp-capabilities).

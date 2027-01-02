@@ -36,6 +36,40 @@ be inactive. The inventory describes source configuration only. Use the
 monitor for availability and the authorized client for enabled tools.
 Grouping never combines grants or exposes a new endpoint.
 
+## Review MCP capabilities
+
+From `apps/mcp`, run `pnpm run capabilities` to check the reviewed registry.
+The existing MCP CI job runs the same check through `pnpm check`.
+Use `pnpm run connections` to locate a product across transports.
+
+Preview the difference between two sets of scopes offline.
+
+```sh
+pnpm run capabilities swe-interview-prep swe-interview-prep.read
+pnpm run capabilities swe-interview-prep swe-interview-prep.read swe-interview-prep.write --include-gated
+```
+
+The second preview includes staged operations. These are source projections.
+Runtime discovery also depends on product activation, the upstream catalog
+and user consent. The preview never grants access or calls a service.
+
+1. Look up the task and handler in `capabilities.lock`. Each operation row
+   records the connection, tool and optional choice, handler, adapter operation
+   or native dispatch, required scopes and activation status.
+2. Keep one owner repository and a conservative data class per connection in
+   `capability-owners.json`. Classes are public, personal, sensitive or operator.
+   Mixed connections use the most restrictive applicable classification.
+3. Reuse the existing task when possible. Keep options with different grants
+   separate. Test authorized and denied calls, including cached callers.
+4. Run the check again. Inspect the reported additions and removals, then edit
+   only the intended lock entries. Explain why an existing operation cannot
+   serve the task and include the change in advertised names in the PR.
+
+The check compares exact mappings and detects copied adapter bindings.
+Human review still decides semantic overlap. External connections are tracked
+at the connection level. Their own repositories verify tool-level contracts.
+Personal Apps remains prepared with no declared operation list.
+
 ## Local DaddyRad connection
 
 [DaddyRad](local/daddyrad/README.md) is the local Swift stdio

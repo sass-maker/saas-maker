@@ -3,14 +3,18 @@ import { FLEET_OWNER_MCP_RESOURCE, HOSTED_ROUTES, requestHostedRoute } from "../
 import { localTargets } from "./local-qualification.mjs";
 
 // Group by product without combining authorization boundaries or inferring live status.
+export function gatewayRoutes() {
+  const owner = new URL(FLEET_OWNER_MCP_RESOURCE);
+  return [...Object.entries(HOSTED_ROUTES), [owner.pathname, requestHostedRoute(owner, true)]];
+}
+
 export function connectionInventory() {
   const products = new Map();
   function add(product, connection) {
     if (!products.has(product)) products.set(product, []);
     products.get(product).push(connection);
   }
-  const owner = new URL(FLEET_OWNER_MCP_RESOURCE);
-  const routes = [...Object.entries(HOSTED_ROUTES), [owner.pathname, requestHostedRoute(owner, true)]];
+  const routes = gatewayRoutes();
   const productByRoute = new Map([["anime-list-public", "anime-list"], ["fleet-owner", "app-health"]]);
   for (const [path, route] of routes) {
     const product = productByRoute.get(route.id) ?? route.id;
